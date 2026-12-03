@@ -1,0 +1,58 @@
+# fx-intake
+
+Pipeline stage 1: the target directory becomes a byte-sorted list of files and a ledger of everything not scanned. Track A.
+
+```rust
+let plan = fx_intake::plan(root, &fx_intake::Config::default())?;
+for job in plan.jobs() {
+    match job {
+        Ok(job) => { /* extractors read job.input() */ }
+        Err(skip) => { /* goes to skipped.ndjson */ }
+    }
+}
+// plan.skipped(): what the walk listed but will not read.
+```
+
+| Phase | What it does | Memory |
+|---|---|---|
+| `plan` | Walks the tree once with an explicit stack, without following or reading anything, then sorts | The sorted path list |
+| `Plan::read` | Opens the file without following links and checks it is the planned file; reads it up to the byte budget, digests it with SHA-256 and classifies it | One file |
+
+`Plan::read` takes `&self`, so the pipeline (A-06) can read on several threads if measurement says it helps.
+
+## What lands in the ledger
+
+| Reason | When | Outcome |
+|---|---|---|
+| `symlink` | A symbolic link or junction; listed, never followed (D15) | skipped |
+| `vcs-metadata` | `.git`, `.hg`, `.svn`, `.bzr`, directory or file; listed once | skipped |
+| `not-regular-file` | A FIFO, socket or device | skipped |
+| `too-large` | Above `max_file_bytes` when planned, or grown past it when read | skipped |
+| `too-deep` | The first directory below `max_depth` | skipped |
+| `unreadable` | The OS refused to list or open it | skipped |
+| `unrepresentable-path` | A name that is not UTF-8, holds `\` or a control character, or makes the path too long (Q-E6) | skipped |
+| `normalization-collision` | Sibling names with one NFC form: both skipped, never merged (D14) | skipped |
+| `case-collision` | Sibling names equal but for case: both scanned, and both noted (D13) | scanned |
+| `changed-during-scan` | Gone, or no longer the regular file that was planned | skipped |
+
+Ledger paths are names as they are on disk. Paths in facts are NFC.
+
+## Path classes
+
+`classify` uses the path and, for generated code, the first KiB of the file. The precedence is vendor > generated > test > example > docs > prod. Classes are labels, never filters (R2). The rule tables are in `src/class.rs`, with a test for each rule and for its near misses.
+
+## Known limits
+
+- **Windows:** stable Rust has no file identity there yet. A directory above a file that is swapped for a junction after planning is not detected, although the file itself is never followed. Linux confinement (ADR-0004) is planned to close this class; Windows confinement comes later.
+- **OneDrive and deduplicated files** are reparse points that are not links. They are reopened normally so the file system serves their content. CI does not test this path.
+- **The plan holds every path:** about 100 bytes per file. At millions of files, spill the sorted list to disk (v0.3, ARCHITECTURE §6).
+- **No `.gitignore` handling:** nothing is dropped silently (R2). A linear-time matcher comes later (ADR-0004).
+
+## Tests
+
+```sh
+cargo test -p fx-intake
+```
+
+- `src/class.rs`: the class rules and their near misses.
+- `tests/hostile.rs`: the hostile-repo suite (HARNESS L9): byte order, budgets, VCS metadata, links, links swapped in after planning, collisions, odd names, special files, unreadable directories. It runs in `test` on Linux, Windows and macOS. Cases a file system cannot hold check what that file system does instead.

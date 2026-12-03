@@ -21,7 +21,7 @@ GitHub Actions. Every gate in [HARNESS.md](HARNESS.md) has a job here. Action ve
 
 `fmt`, `clippy`, `test (ubuntu)`, `test (windows)`, `test (macos)`, `probes`, `corpus-small`, `finding-diff`, `determinism`, `scale-pr`, `hostile-repos`, `schemas`, `docs-numbers`, `no-exec-no-net`, `deny`, `osv-scanner`. Add `dependency-review` and `codeql` the day the repo goes public (or Code Security is licensed).
 
-**Live now (W0-3):** `fmt`, `clippy`, `test` (3 OSes), `golden-ids` (an independent Node implementation of the ADR-0007 id recipe must print the values `determinism.rs` pins), `deny`, `osv-scanner`. A job is added by the queue item that first gives it something to check (R28); until then it is not a required check. `cargo-deny`'s advisories check reads the RustSec database, so there is no separate `audit` job.
+**Live now (W0-3):** `fmt`, `clippy`, `test` (3 OSes), `golden-ids` (an independent Node implementation of the ADR-0007 id recipe must print the values `determinism.rs` pins), `deny`, `osv-scanner`. A job is added by the queue item that first gives it something to check (R28); until then it is not a required check. The hostile-repo suite (`crates/fx-intake/tests/hostile.rs`) runs inside `test` on all three OSes rather than in its own job. `cargo-deny`'s advisories check reads the RustSec database, so there is no separate `audit` job.
 
 **Minutes [E]:** private repositories bill macOS minutes at 10× and Windows at 2×. If the monthly allowance runs short, move `test (macos)` to pushes on `main` and the nightly run, and keep Linux and Windows on every PR.
 
