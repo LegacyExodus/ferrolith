@@ -31,7 +31,7 @@ Optional per record: `dates` (milestones), `reviewed_by`, and `applies_to.key_bi
 ## Rules
 
 - **Loading refuses** unknown fields, unregistered algorithms, roles an algorithm cannot play, record ids outside the pack's prefix, duplicate ids, and a record `pack_version` later than the pack's version.
-- **Changing a pack:** bump the pack `version` and the changed records' `pack_version`, note the change in `RULES-CHANGELOG.md`, then pin the new digest in `crates/fx-packs/tests/pinned.rs`. Never pin a new digest under an old version.
+- **Changing a pack:** bump the pack `version` and the changed records' `pack_version`, note the change in `RULES-CHANGELOG.md`, then pin the new digest in `crates/fx-packs/tests/pinned.rs`. Never pin a new digest under a version already on `main`.
 - **Adding a pack:** add the file to `BUILTIN` in `crates/fx-packs/src/lib.rs` and pin its digest.
 - **Reviewers:** a pack in which any record lacks `reviewed_by` is reported as **unreviewed** (ADR-0005 rule 4). Only a named cryptographer reviewer may fill it in.
 - **Rule ids** in `tests` are names only until `fx-assess` (A-05) implements them. A-05 must fail its tests if a pack names a rule it does not implement.

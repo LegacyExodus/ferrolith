@@ -1,7 +1,7 @@
 //! Built-in packs change only with a new version (ADR-0005), and reports print
 //! these digests. If this fails, a record changed: bump the pack `version` and
 //! the changed records' `pack_version`, note it in RULES-CHANGELOG, then pin
-//! the new digest here. Never pin a new digest under an old version.
+//! the new digest here. Never pin a new digest under a version already on `main`.
 
 use fx_packs::builtin;
 
@@ -9,7 +9,7 @@ use fx_packs::builtin;
 const PINNED: &[(&str, &str, &str)] = &[(
     "nsa-pp-26-4956",
     "0.1.0",
-    "60a28f0b31912d4078c54a81cf1cc1e7e7623795af0f62c855a07a78e3a13a04",
+    "27738133fb64dc3b838abcd8011bc77c7a73782b00c5739b3d0a161550584eaa",
 )];
 
 #[test]

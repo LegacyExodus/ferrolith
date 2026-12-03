@@ -51,7 +51,7 @@ impl Pack {
     }
 
     /// SHA-256 over the canonical form: id, version, then each record as one
-    /// JSON line in id order. Reports print it (D11).
+    /// JSON line (sorted keys, no `schema_version`) in id order. Reports print it (D11).
     pub fn digest(&self) -> Digest256 {
         self.digest
     }
@@ -190,11 +190,21 @@ pub fn load(file: &str, text: &str) -> Result<Pack, PackError> {
 fn digest(id: &str, version: &PackVersion, records: &[PackRecord]) -> Digest256 {
     let mut bytes = format!("ferrolith/pack/v1\n{id}\n{version}\n").into_bytes();
     for r in records {
-        let line = serde_json::to_vec(r).expect("a checked record serializes");
-        bytes.extend_from_slice(&line);
+        bytes.extend_from_slice(&canonical(r));
         bytes.push(b'\n');
     }
     Digest256::of(&bytes)
+}
+
+/// One record as a JSON line with sorted keys and no `schema_version`. The
+/// digest names what the pack says, so a contract version bump alone (such as
+/// a new registry id, ADR-0008 rule 5) leaves every pack digest unchanged.
+fn canonical(r: &PackRecord) -> Vec<u8> {
+    let mut value = serde_json::to_value(r).expect("a checked record serializes");
+    if let serde_json::Value::Object(fields) = &mut value {
+        fields.remove("schema_version");
+    }
+    serde_json::to_vec(&value).expect("a JSON value serializes")
 }
 
 /// `MAJOR.MINOR.PATCH` as numbers; [`PackVersion`] guarantees the shape.
@@ -262,6 +272,16 @@ contexts = []
         let a = load("demo.toml", MINIMAL).expect("loads").digest();
         let b = load("demo.toml", &with("Second.", "Second!")).expect("loads").digest();
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn the_digest_ignores_the_contract_version() {
+        let p = load("demo.toml", MINIMAL).expect("loads");
+        for r in p.records() {
+            let line = String::from_utf8(canonical(r)).expect("JSON is UTF-8");
+            assert!(!line.contains("schema_version"), "{line}");
+            assert!(line.contains(r.id.as_str()), "{line}");
+        }
     }
 
     #[test]
