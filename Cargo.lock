@@ -106,6 +106,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-intake"
+version = "0.0.0"
+dependencies = [
+ "fx-core",
+ "libc",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,20 @@
+[package]
+name = "fx-intake"
+description = "Ferrolith intake: a byte-sorted, no-follow walk of the target, path classes, budgets and the skip ledger"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+fx-core.workspace = true
+unicode-normalization.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# O_NOFOLLOW and friends differ by OS and architecture; never hard-code them.
+libc.workspace = true
+
+[lints]
+workspace = true

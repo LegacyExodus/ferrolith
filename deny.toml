@@ -16,6 +16,8 @@ confidence-threshold = 0.93
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Workspace path dependencies of unpublished crates are not wildcards.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
