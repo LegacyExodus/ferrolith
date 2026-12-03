@@ -11,19 +11,19 @@ use std::borrow::Cow;
 
 /// The LF view of a text file: CRLF becomes LF; everything else is kept.
 pub fn lf_view(raw: &[u8]) -> Cow<'_, [u8]> {
-    if !raw.windows(2).any(|w| w == b"\r\n") {
+    // SIMD search (memchr); a file without CRLF is borrowed, not copied.
+    let mut crlf = memchr::memmem::find_iter(raw, b"\r\n").peekable();
+    if crlf.peek().is_none() {
         return Cow::Borrowed(raw);
     }
     let mut out = Vec::with_capacity(raw.len());
-    let mut i = 0;
-    while i < raw.len() {
-        if raw[i] == b'\r' && raw.get(i + 1) == Some(&b'\n') {
-            i += 1;
-            continue;
-        }
-        out.push(raw[i]);
-        i += 1;
+    let mut from = 0;
+    for at in crlf {
+        // Keep everything up to the CR, drop the CR, keep the LF.
+        out.extend_from_slice(&raw[from..at]);
+        from = at + 1;
     }
+    out.extend_from_slice(&raw[from..]);
     Cow::Owned(out)
 }
 
@@ -151,12 +151,7 @@ impl LineIndex {
     /// Indexes `view`. Only LF ends a line.
     pub fn new(view: &[u8]) -> Self {
         let mut starts = vec![0];
-        starts.extend(
-            view.iter()
-                .enumerate()
-                .filter(|(_, b)| **b == b'\n')
-                .map(|(i, _)| i as u64 + 1),
-        );
+        starts.extend(memchr::memchr_iter(b'\n', view).map(|i| i as u64 + 1));
         Self { starts }
     }
 
@@ -173,6 +168,72 @@ impl LineIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::strategy::Just;
+
+    /// The byte loop `lf_view` replaced (A-22): the reference it must equal.
+    fn lf_view_reference(raw: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(raw.len());
+        let mut i = 0;
+        while i < raw.len() {
+            if raw[i] == b'\r' && raw.get(i + 1) == Some(&b'\n') {
+                i += 1;
+                continue;
+            }
+            out.push(raw[i]);
+            i += 1;
+        }
+        out
+    }
+
+    /// The iterator `LineIndex::new` replaced (A-22).
+    fn starts_reference(view: &[u8]) -> Vec<u64> {
+        let mut starts = vec![0];
+        starts.extend(
+            view.iter()
+                .enumerate()
+                .filter(|(_, b)| **b == b'\n')
+                .map(|(i, _)| i as u64 + 1),
+        );
+        starts
+    }
+
+    proptest::proptest! {
+        /// Bytes drawn mostly from CR, LF and a letter, so CRLF, lone CR,
+        /// CRCRLF and runs at both ends all occur.
+        #[test]
+        fn lf_view_equals_the_byte_loop(raw in proptest::collection::vec(
+            proptest::prop_oneof![Just(b'\r'), Just(b'\n'), Just(b'a'), proptest::num::u8::ANY],
+            0..300,
+        )) {
+            let fast = lf_view(&raw);
+            let reference = lf_view_reference(&raw);
+            proptest::prop_assert_eq!(fast.as_ref(), reference.as_slice());
+            proptest::prop_assert_eq!(matches!(fast, Cow::Borrowed(_)), !raw.windows(2).any(|w| w == b"\r\n"));
+        }
+
+        #[test]
+        fn line_starts_equal_the_byte_loop(view in proptest::collection::vec(
+            proptest::prop_oneof![Just(b'\n'), Just(b'x'), proptest::num::u8::ANY],
+            0..300,
+        )) {
+            proptest::prop_assert_eq!(LineIndex::new(&view).starts, starts_reference(&view));
+        }
+    }
+
+    #[test]
+    fn lf_view_handles_long_inputs_across_simd_blocks() {
+        // CRLF at every offset modulo 64 crosses any SIMD block boundary.
+        let mut raw = Vec::new();
+        for (i, letter) in (0..4096_usize).zip((b'a'..=b'z').cycle()) {
+            raw.push(letter);
+            if i % 63 == 0 {
+                raw.extend_from_slice(b"\r\n");
+            }
+        }
+        let view = lf_view(&raw);
+        assert_eq!(view.as_ref(), lf_view_reference(&raw).as_slice());
+        assert_eq!(LineIndex::new(&view).starts, starts_reference(&view));
+    }
 
     #[test]
     fn lf_view_only_rewrites_crlf() {
