@@ -12,6 +12,7 @@
 #[macro_use]
 mod macros;
 
+mod algo;
 mod confidence;
 mod error;
 mod extract;
@@ -25,6 +26,7 @@ pub mod schema;
 mod skip;
 mod span;
 
+pub use algo::{ALGORITHMS, Algorithm};
 pub use confidence::{Confidence, UnresolvedReason};
 pub use error::ContractError;
 pub use extract::{DraftStep, ExtractError, Extractor, FactDraft, FactSink, FileInput, LimitKind, Limits};

@@ -135,9 +135,12 @@ pub fn payload(rng: &mut Rng) -> Payload {
         });
         params.insert(name, value);
     }
+    // The role is one the algorithm can play (ADR-0008).
+    let algorithm = resolved(rng, |r| AlgorithmId::new(*r.pick(ALGS)).expect("alg"));
+    let roles = algorithm.value.as_ref().map_or(Role::ALL, |a| a.info().roles);
     Payload::CryptoUse(CryptoUse {
-        algorithm: resolved(rng, |r| AlgorithmId::new(*r.pick(ALGS)).expect("alg")),
-        role: resolved(rng, |r| *r.pick(Role::ALL)),
+        algorithm,
+        role: resolved(rng, |r| *r.pick(roles)),
         params,
         provider: resolved(rng, |r| ProviderId::new(*r.pick(PROVIDERS)).expect("provider")),
         symbol: if rng.chance(2) {
