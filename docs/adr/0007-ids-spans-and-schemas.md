@@ -1,0 +1,78 @@
+# ADR-0007: Ids, spans and the schema contract
+
+- **Status:** Proposed in the contract-freeze PR. Accepted when both tracks approve it (R25).
+- **Context:** ARCHITECTURE §4 sketched the ids as BLAKE3 hashes and left the exact recipe, the span rules and the schema policy open. Track B's extractors and Track A's merge, assess and report stages all depend on them. LegacyExodus shipped random ids once (ADR-0003). Changing an id recipe after users hold baselines breaks every diff (Q-W3). This ADR fixes the recipe before any extractor exists. The code is `crates/fx-core`.
+
+## Decision
+
+1. **Hash: SHA-256 (FIPS 180-4).** Ids are its first 128 bits, so 32 hex characters.
+   - Anyone can recompute an id or a span digest with stock tools (`sha256sum`, OpenSSL, Node, Python). Replayable evidence is what we sell.
+   - It is an approved hash, so a compliance buyer never asks why the evidence tool uses an unapproved one.
+   - The RustCrypto `sha2` crate builds offline on our machines. BLAKE3's speed is not needed: we hash each fact, not the whole repository, for ids.
+   - Whole-file and manifest digests are decided with `fx-intake` and the report digest (Q-E5). CNSA 2.0 lists SHA-384 or SHA-512 for hashing **[K: confirm against the CNSA 2.0 table]**.
+
+2. **Preimage format.** `id = SHA-256(domain ‖ 0x00 ‖ fields)[0..16]`. Each field is a tag (u16, big-endian), a length (u64, big-endian) and the bytes. A field whose value is absent is omitted, so a new optional field leaves existing ids unchanged.
+
+   | Id | Domain | Fields |
+   |---|---|---|
+   | `FactId` | `ferrolith/fact-id/v1` | 1 kind; 2 path (NFC, UTF-8); 3 span digest (32 bytes); 4 payload values; 5 occurrence (u32) |
+   | `FindingId` | `ferrolith/finding-id/v1` | 1 rule id; 2 the sorted fact ids, 16 bytes each, concatenated |
+
+   **Payload values**, in the same field format:
+   - `crypto-use`: 1 algorithm; 2 role; 3 one nested field per parameter, in name order (1 name; 2 integer as u64, or 3 text); 4 provider; 5 symbol.
+   - `dependency`: 1 ecosystem; 2 name; 3 version.
+
+   **Left out on purpose:**
+   - **Byte offsets.** An edit elsewhere in the file keeps every id (Q-W3).
+   - **Confidence, `via`, context, derivation.** Better resolution in a later engine version keeps the id.
+
+   **Occurrence.** Facts in one file with the same kind, payload values and span digest are numbered 0, 1, 2… in byte order. Two identical calls are two facts, never one (R2).
+
+   **Golden values.** These are pinned in `tests/determinism.rs` and checked by an independent Node.js implementation written from this ADR (`tests/golden/check-ids.js`). A change to them is a contract change.
+
+3. **Spans.**
+   - Text files are read through their **LF view**: every CRLF becomes LF, and nothing else changes (a lone CR stays).
+   - Offsets are bytes in that view (u64). Lines and columns start at 1, and columns count characters (SARIF `unicodeCodePoints`).
+   - Every span carries the SHA-256 of the bytes it covers, so a reviewer can check a span against the file. A fact's id can be recomputed from its own record (`Fact::check`).
+   - Binary files (DER, PKCS#12) use raw bytes and have no lines.
+   - Extractors give byte ranges only. `FactSink` adds the file, span, lines, path class, occurrence and id, so no extractor computes them differently.
+
+4. **One encoding of "unknown".** Every resolved field is `{value, via, confidence}`. The value and `via` are `null` exactly when the confidence is `unresolved{reason}`.
+   - This refines ADR-0006: an unknown usage context is an unresolved value with reason `no-context-signal`, not a tenth enum member.
+   - Free-text reasons are not allowed; reasons are a closed list that grows additively.
+
+5. **Paths.**
+   - `RelPath` is relative, with `/` separators, in NFC, with no empty, `.` or `..` segments and no backslash or control characters.
+   - Records must already be in NFC when read.
+   - Intake reports names that differ only by case or normalization as collisions (D13, D14). Non-UTF-8 names are Q-E6.
+
+6. **Schema policy.**
+   - One bundle (`crates/fx-core/schemas/ferrolith.schema.json`, JSON Schema 2020-12) defines `Fact`, `Finding`, `PackRecord` and `SkipRecord`. `fx schema` will print it.
+   - One `schema_version` (`"1.0"`) is written into every record.
+   - Readers are strict: unknown fields and other versions are refused.
+   - **Additive changes** (new optional fields omitted when absent, new enum values, new fact kinds) bump the minor version. Anything else bumps the major version and needs this ADR revised.
+   - The schema is hand-written. Tests keep it and the types in step:
+     - property tests validate generated records and round-trip them;
+     - every vocabulary is compared value by value;
+     - mutation tests show the schema and `fx-core` both refuse bad records;
+     - the test validator refuses any schema keyword it does not implement, so it cannot pass a record by ignoring a rule.
+   - CI's `schemas` job will add an independent validator.
+   - `fx-core` also checks what no schema can express: NFC, real calendar dates, sorted and unique lists, `null` exactly when unresolved, and ids that match content.
+
+7. **Contents of 1.0.**
+   - Fact kinds are `crypto-use` and `dependency`. Certificates and TLS group order are expressed as `crypto-use` with parameters (`key-bits`, `curve`, `position`…), unless the freeze decides on a `certificate` kind (Q-E8).
+   - `SkipRecord` is the line format of `skipped.ndjson` (R12). Each reason has exactly one outcome: `skipped`, `partial` (an extractor stopped, and its earlier facts are kept) or `scanned` (a notice, such as a case collision).
+   - The v0.2 finding fields (`waived`, `compensated`, `prerequisites`, `obstacle`) are deliberately absent until their features exist (R9). They will arrive as additive fields.
+
+## Consequences
+
+- One SHA-256 per fact and per derivation span: negligible next to parsing.
+- Span digests add about 80 bytes per fact before compression.
+- The merge stage, the MCP server and the v0.2 derivation checker can verify ids without the repository.
+- **Open risk (Q-T5):** a digest, and so an id, over a short secret can be brute-forced. Facts about secret material may need an omitted or keyed digest. This must be decided before any extractor emits them (R13).
+- Building the contract found a serde limitation: unit variants of an internally tagged enum accept unknown fields even with `deny_unknown_fields`. `Confidence` and `Route` are read through strict wire structs, and regression tests cover both.
+- **Rejected:**
+  - BLAKE3, for the reasons in decision 1.
+  - Canonical JSON from serde for ids. A crate feature such as `serde_json/preserve_order` could change every id silently.
+  - Offsets in ids, which churn on every edit.
+  - `schemars`, which is not available offline here. Code-first schemas would still need the same instance tests.

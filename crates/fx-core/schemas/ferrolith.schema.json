@@ -1,0 +1,276 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ferrolith:schema:1.0",
+  "title": "Ferrolith records, schema version 1.0",
+  "description": "One bundle for every record fx-core writes or reads. Validate a record against #/$defs/Fact, #/$defs/Finding, #/$defs/PackRecord or #/$defs/SkipRecord. Written by hand; fx-core's schema tests keep it and the Rust types in step (ADR-0007). fx-core also checks what a schema cannot: NFC paths, calendar dates, sorted lists and ids that match content.",
+  "$defs": {
+    "SchemaVersion": { "const": "1.0" },
+    "FactId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "FindingId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "Digest256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "RelPath": {
+      "description": "Relative path: '/' separators, NFC, no empty, '.' or '..' segments, no backslash or control characters.",
+      "type": "string",
+      "maxLength": 4096,
+      "pattern": "^(?:[^/.\\\\\\u0000-\\u001F\\u007F-\\u009F][^/\\\\\\u0000-\\u001F\\u007F-\\u009F]*|\\.[^/.\\\\\\u0000-\\u001F\\u007F-\\u009F][^/\\\\\\u0000-\\u001F\\u007F-\\u009F]*|\\.\\.[^/\\\\\\u0000-\\u001F\\u007F-\\u009F]+)(?:/(?:[^/.\\\\\\u0000-\\u001F\\u007F-\\u009F][^/\\\\\\u0000-\\u001F\\u007F-\\u009F]*|\\.[^/.\\\\\\u0000-\\u001F\\u007F-\\u009F][^/\\\\\\u0000-\\u001F\\u007F-\\u009F]*|\\.\\.[^/\\\\\\u0000-\\u001F\\u007F-\\u009F]+))*$"
+    },
+    "AlgorithmId": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
+    "ParamName": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
+    "ProviderId": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
+    "StepId": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
+    "RuleId": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
+    "ClauseId": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
+    "ProfileId": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
+    "ExtractorId": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
+    "Symbol": { "type": "string", "maxLength": 256, "pattern": "^[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+$" },
+    "PackageName": { "type": "string", "maxLength": 256, "pattern": "^[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+$" },
+    "PackageVersion": { "type": "string", "maxLength": 128, "pattern": "^[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+$" },
+    "ParamText": { "type": "string", "maxLength": 256, "pattern": "^[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+$" },
+    "Text": { "type": "string", "maxLength": 1000, "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$" },
+    "Date": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" },
+    "PackVersion": { "type": "string", "maxLength": 32, "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+
+    "PathClass": { "enum": ["prod", "test", "vendor", "generated", "example", "docs"] },
+    "UsageContext": { "enum": ["tls", "ssh", "jose", "saml", "ipsec", "x509-pki", "code-signing", "hpke", "custom"] },
+    "Via": { "enum": ["literal", "constant", "import", "config", "library-default", "structure", "heuristic", "runtime"] },
+    "Role": { "enum": ["key-establishment", "digital-signature", "asymmetric-encryption", "symmetric-encryption", "hash", "mac", "kdf", "rng"] },
+    "Ecosystem": { "enum": ["npm", "cargo", "go", "pypi", "maven"] },
+    "Compliance": { "enum": ["non-compliant", "interim", "compliant", "not-applicable"] },
+    "Severity": { "enum": ["critical", "high", "medium", "low", "info"] },
+    "Effect": { "enum": ["support-and-prefer", "exclusive", "deprecated", "disallowed"] },
+    "Outcome": { "enum": ["skipped", "partial", "scanned"] },
+    "SkipReason": {
+      "enum": [
+        "symlink", "not-regular-file", "vcs-metadata", "too-large", "too-deep", "unreadable", "unrepresentable-path",
+        "normalization-collision", "case-collision", "changed-during-scan", "limit-exceeded", "malformed", "contract-violation"
+      ]
+    },
+    "UnresolvedReason": {
+      "enum": [
+        "dynamic-value", "unresolved-import", "config-indirection", "ambiguous", "limit-exceeded", "parse-error",
+        "unsupported-syntax", "encrypted", "unknown-oid", "no-context-signal", "no-deployment-evidence", "not-proven"
+      ]
+    },
+
+    "Confidence": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["state"], "properties": { "state": { "const": "proven" } } },
+        { "type": "object", "additionalProperties": false, "required": ["state"], "properties": { "state": { "const": "inferred" } } },
+        { "type": "object", "additionalProperties": false, "required": ["state"], "properties": { "state": { "const": "candidate" } } },
+        {
+          "type": "object", "additionalProperties": false, "required": ["state", "reason"],
+          "properties": { "state": { "const": "unresolved" }, "reason": { "$ref": "#/$defs/UnresolvedReason" } }
+        },
+        { "type": "object", "additionalProperties": false, "required": ["state"], "properties": { "state": { "const": "observed" } } }
+      ]
+    },
+
+    "ResolvedAlgorithm": {
+      "description": "value and via are null exactly when confidence is unresolved.",
+      "type": "object", "additionalProperties": false, "required": ["value", "via", "confidence"],
+      "properties": {
+        "value": { "oneOf": [{ "$ref": "#/$defs/AlgorithmId" }, { "type": "null" }] },
+        "via": { "oneOf": [{ "$ref": "#/$defs/Via" }, { "type": "null" }] },
+        "confidence": { "$ref": "#/$defs/Confidence" }
+      }
+    },
+    "ResolvedRole": {
+      "type": "object", "additionalProperties": false, "required": ["value", "via", "confidence"],
+      "properties": {
+        "value": { "oneOf": [{ "$ref": "#/$defs/Role" }, { "type": "null" }] },
+        "via": { "oneOf": [{ "$ref": "#/$defs/Via" }, { "type": "null" }] },
+        "confidence": { "$ref": "#/$defs/Confidence" }
+      }
+    },
+    "ResolvedProvider": {
+      "type": "object", "additionalProperties": false, "required": ["value", "via", "confidence"],
+      "properties": {
+        "value": { "oneOf": [{ "$ref": "#/$defs/ProviderId" }, { "type": "null" }] },
+        "via": { "oneOf": [{ "$ref": "#/$defs/Via" }, { "type": "null" }] },
+        "confidence": { "$ref": "#/$defs/Confidence" }
+      }
+    },
+    "ResolvedParam": {
+      "type": "object", "additionalProperties": false, "required": ["value", "via", "confidence"],
+      "properties": {
+        "value": { "oneOf": [{ "type": "integer", "minimum": 0 }, { "$ref": "#/$defs/ParamText" }, { "type": "null" }] },
+        "via": { "oneOf": [{ "$ref": "#/$defs/Via" }, { "type": "null" }] },
+        "confidence": { "$ref": "#/$defs/Confidence" }
+      }
+    },
+    "ResolvedContext": {
+      "type": "object", "additionalProperties": false, "required": ["value", "via", "confidence"],
+      "properties": {
+        "value": { "oneOf": [{ "$ref": "#/$defs/UsageContext" }, { "type": "null" }] },
+        "via": { "oneOf": [{ "$ref": "#/$defs/Via" }, { "type": "null" }] },
+        "confidence": { "$ref": "#/$defs/Confidence" }
+      }
+    },
+
+    "Pos": {
+      "type": "object", "additionalProperties": false, "required": ["line", "col"],
+      "properties": { "line": { "type": "integer", "minimum": 1 }, "col": { "type": "integer", "minimum": 1 } }
+    },
+    "LineRange": {
+      "type": "object", "additionalProperties": false, "required": ["start", "end"],
+      "properties": { "start": { "$ref": "#/$defs/Pos" }, "end": { "$ref": "#/$defs/Pos" } }
+    },
+    "Span": {
+      "description": "Byte offsets in the file's LF view (raw bytes for binary files), a SHA-256 of the covered bytes, and lines for text files.",
+      "type": "object", "additionalProperties": false, "required": ["start", "end", "digest"],
+      "properties": {
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0 },
+        "digest": { "$ref": "#/$defs/Digest256" },
+        "lines": { "$ref": "#/$defs/LineRange" }
+      }
+    },
+    "Step": {
+      "type": "object", "additionalProperties": false, "required": ["step"], "dependentRequired": { "span": ["file"] },
+      "properties": {
+        "step": { "$ref": "#/$defs/StepId" },
+        "file": { "$ref": "#/$defs/RelPath" },
+        "span": { "$ref": "#/$defs/Span" },
+        "fact": { "$ref": "#/$defs/FactId" }
+      }
+    },
+
+    "CryptoUse": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "algorithm", "role", "params", "provider"],
+      "properties": {
+        "kind": { "const": "crypto-use" },
+        "algorithm": { "$ref": "#/$defs/ResolvedAlgorithm" },
+        "role": { "$ref": "#/$defs/ResolvedRole" },
+        "params": { "type": "object", "propertyNames": { "$ref": "#/$defs/ParamName" }, "additionalProperties": { "$ref": "#/$defs/ResolvedParam" } },
+        "provider": { "$ref": "#/$defs/ResolvedProvider" },
+        "symbol": { "$ref": "#/$defs/Symbol" }
+      }
+    },
+    "Dependency": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "ecosystem", "name", "version"],
+      "properties": {
+        "kind": { "const": "dependency" },
+        "ecosystem": { "$ref": "#/$defs/Ecosystem" },
+        "name": { "$ref": "#/$defs/PackageName" },
+        "version": { "$ref": "#/$defs/PackageVersion" }
+      }
+    },
+    "Payload": { "oneOf": [{ "$ref": "#/$defs/CryptoUse" }, { "$ref": "#/$defs/Dependency" }] },
+
+    "Fact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "id", "file", "span", "occurrence", "payload", "context", "confidence", "derivation", "path_class"],
+      "properties": {
+        "schema_version": { "$ref": "#/$defs/SchemaVersion" },
+        "id": { "$ref": "#/$defs/FactId" },
+        "file": { "$ref": "#/$defs/RelPath" },
+        "span": { "$ref": "#/$defs/Span" },
+        "occurrence": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "payload": { "$ref": "#/$defs/Payload" },
+        "context": { "$ref": "#/$defs/ResolvedContext" },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "derivation": { "type": "array", "items": { "$ref": "#/$defs/Step" } },
+        "path_class": { "$ref": "#/$defs/PathClass" }
+      }
+    },
+
+    "Route": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["kind"], "properties": { "kind": { "const": "network-policy" } } },
+        { "type": "object", "additionalProperties": false, "required": ["kind"], "properties": { "kind": { "const": "source-change" } } },
+        { "type": "object", "additionalProperties": false, "required": ["kind"], "properties": { "kind": { "const": "provider-update" } } },
+        { "type": "object", "additionalProperties": false, "required": ["kind"], "properties": { "kind": { "const": "hardware-refresh" } } },
+        {
+          "type": "object", "additionalProperties": false, "required": ["kind", "reason"],
+          "properties": { "kind": { "const": "unknown" }, "reason": { "$ref": "#/$defs/UnresolvedReason" } }
+        }
+      ]
+    },
+    "Evidence": {
+      "type": "object", "additionalProperties": false, "required": ["facts", "derivation"],
+      "properties": {
+        "facts": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/FactId" } },
+        "derivation": { "type": "array", "items": { "$ref": "#/$defs/Step" } }
+      }
+    },
+    "Finding": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "schema_version", "id", "rule", "requirement", "file", "span", "path_class", "evidence", "confidence",
+        "compliance", "route", "severity_by_profile", "score_permille"
+      ],
+      "properties": {
+        "schema_version": { "$ref": "#/$defs/SchemaVersion" },
+        "id": { "$ref": "#/$defs/FindingId" },
+        "rule": { "$ref": "#/$defs/RuleId" },
+        "requirement": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/ClauseId" } },
+        "file": { "$ref": "#/$defs/RelPath" },
+        "span": { "$ref": "#/$defs/Span" },
+        "path_class": { "$ref": "#/$defs/PathClass" },
+        "evidence": { "$ref": "#/$defs/Evidence" },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "compliance": { "$ref": "#/$defs/Compliance" },
+        "route": { "$ref": "#/$defs/Route" },
+        "severity_by_profile": {
+          "type": "object", "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/ProfileId" }, "additionalProperties": { "$ref": "#/$defs/Severity" }
+        },
+        "score_permille": { "type": "integer", "minimum": 0, "maximum": 1000 }
+      }
+    },
+
+    "Milestone": {
+      "type": "object", "additionalProperties": false, "required": ["date", "effect"],
+      "properties": { "date": { "$ref": "#/$defs/Date" }, "effect": { "$ref": "#/$defs/Effect" } }
+    },
+    "SourceRef": {
+      "type": "object", "additionalProperties": false, "required": ["document", "version", "section"],
+      "properties": { "document": { "$ref": "#/$defs/Text" }, "version": { "$ref": "#/$defs/Text" }, "section": { "$ref": "#/$defs/Text" } }
+    },
+    "BitsRange": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": { "min": { "type": "integer", "minimum": 0 }, "max": { "type": "integer", "minimum": 0 } }
+    },
+    "AppliesTo": {
+      "type": "object", "additionalProperties": false, "required": ["algorithms", "roles", "contexts"],
+      "properties": {
+        "algorithms": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/AlgorithmId" } },
+        "roles": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/Role" } },
+        "contexts": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/UsageContext" } },
+        "key_bits": { "$ref": "#/$defs/BitsRange" }
+      }
+    },
+    "Reviewer": {
+      "type": "object", "additionalProperties": false, "required": ["name", "date"],
+      "properties": { "name": { "$ref": "#/$defs/Text" }, "date": { "$ref": "#/$defs/Date" } }
+    },
+    "PackRecord": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "id", "source", "summary", "applies_to", "dates", "tests", "profiles", "pack_version"],
+      "properties": {
+        "schema_version": { "$ref": "#/$defs/SchemaVersion" },
+        "id": { "$ref": "#/$defs/ClauseId" },
+        "source": { "$ref": "#/$defs/SourceRef" },
+        "summary": { "$ref": "#/$defs/Text" },
+        "applies_to": { "$ref": "#/$defs/AppliesTo" },
+        "dates": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/Milestone" } },
+        "tests": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/RuleId" } },
+        "profiles": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/ProfileId" } },
+        "reviewed_by": { "$ref": "#/$defs/Reviewer" },
+        "pack_version": { "$ref": "#/$defs/PackVersion" }
+      }
+    },
+
+    "SkipRecord": {
+      "description": "One line of skipped.ndjson. fx-core also checks that the outcome follows from the reason and that exactly the partial records name an extractor.",
+      "type": "object", "additionalProperties": false, "required": ["schema_version", "path", "outcome", "reason"],
+      "properties": {
+        "schema_version": { "$ref": "#/$defs/SchemaVersion" },
+        "path": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "outcome": { "$ref": "#/$defs/Outcome" },
+        "reason": { "$ref": "#/$defs/SkipReason" },
+        "extractor": { "$ref": "#/$defs/ExtractorId" }
+      }
+    }
+  }
+}

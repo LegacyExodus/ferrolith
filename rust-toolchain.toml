@@ -1,0 +1,5 @@
+# D10 (ADR-0003): one pinned toolchain for every machine and runner.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

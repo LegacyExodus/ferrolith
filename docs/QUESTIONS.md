@@ -82,6 +82,7 @@ The living register. Each question has one resolver and a date it is needed by. 
 | Q-T2 | Can a malicious repository attack the scanner? | E | v0.1 | open |
 | Q-T3 | Will the report stand up in FedRAMP, PCI or SOC 2 audits? | DP, O | v0.3 | open |
 | Q-T4 | When, if ever, may an AI agent patch cryptography? | O | v0.4+ | open |
+| Q-T5 | Span digests and ids are computed over the covered bytes. Over a short, low-entropy secret (a hard-coded password or key literal) they can be brute-forced. Should facts about secret material use an omitted or keyed digest? (ADR-0007) | O, CA | Before any extractor emits secret facts (`fx-lang-js`, Track B day 10) | open |
 | Q-L1 | Is Ferrolith export-controlled (EAR and others)? | L | Before a public alpha | open |
 | Q-L2 | Wording that maps to NSA guidance without implying endorsement | L, O | Website v1 | open |
 | Q-L3 | Liability for a wrong finding; E&O insurance | L | Before the first paid pilot | open |
@@ -105,3 +106,8 @@ The living register. Each question has one resolver and a date it is needed by. 
 | Q-E2 | Does `rmcp` meet the read-only MCP needs without pulling async into engine crates? **[K]** | Track A | Track A day 13 | open |
 | Q-E3 | Landlock and seccomp on GitHub's Ubuntu runners: available, or test in a container? **[K]** | Track A | Track A day 14 | open |
 | Q-E4 | Per-file size caps (4 MiB source, 1 MiB config, 256 KiB cert): tuned against the corpus | E | Week 2 | open |
+| Q-E5 | Whole-file and report digests: SHA-256 like ids, or SHA-384 to match CNSA 2.0's hash guidance? (ADR-0007 §1) | O, CA | `fx-intake` (Track A day 2) | **proposed in A-01: SHA-256.** A content digest is an identity, not a signature, so it should match the ids; CNSA 2.0's SHA-384 guidance is for signatures and key derivation. `FileJob::digest` is one type, so switching is one line. Owner to confirm |
+| Q-E6 | File names that are not valid UTF-8: skip with reason `unrepresentable-path`, or a lossless escape in `RelPath`? | E, P | `fx-intake` (Track A day 2) | **proposed in A-01: skip, listed `unrepresentable-path`** with a lossy name. Such names are rare in real repositories and cannot be stable ids across OSes. Owner to confirm |
+| Q-E7 | Packs are YAML (ADR-0005), but no YAML crate is available offline here. Choose one (a download needs the owner's OK), or write packs in TOML or JSON? | O | `fx-packs` (Track A day 3) | open |
+| Q-E8 | Certificate facts: `crypto-use` with parameters (validity dates, CA flag, MTC extension), or a separate `certificate` fact kind? | P, Track A | Contract freeze, before `fx-x509` | open |
+| Q-E9 | Lockfiles outgrow the caps: a large monorepo's `package-lock.json` is often several MB **[E]**, above both the 1 MiB config cap and intake's 4 MiB default. Give lockfiles their own cap, or stream-parse them? A skipped lockfile loses every dependency fact (listed `too-large`, never silent) | E, Track B | Before the npm lockfile extractor | open |

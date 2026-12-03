@@ -1,0 +1,2 @@
+# One style for both tracks; CI runs `cargo fmt --check`.
+max_width = 120

@@ -1,0 +1,18 @@
+# Determinism and scanner-safety rules that the compiler can check.
+# A crate that truly needs one of these outside its outputs allows it locally,
+# with the reason in a comment, and the reviewer checks it (PR-REVIEW.md).
+
+disallowed-types = [
+  { path = "std::collections::HashMap", reason = "D1 (ADR-0003): iteration order is random; use BTreeMap or a sorted Vec" },
+  { path = "std::collections::HashSet", reason = "D1 (ADR-0003): iteration order is random; use BTreeSet or a sorted Vec" },
+  { path = "std::process::Command", reason = "R11: never run the target or any tool during analysis" },
+  { path = "std::net::TcpStream", reason = "R11 (ADR-0004): no network in the engine" },
+  { path = "std::net::UdpSocket", reason = "R11 (ADR-0004): no network in the engine" },
+]
+
+disallowed-methods = [
+  { path = "std::time::SystemTime::now", reason = "D6 and R16: no clocks in facts, findings or unit tests" },
+  { path = "std::time::Instant::now", reason = "D4: budgets are bytes, depth and nodes, never time" },
+  { path = "std::env::var", reason = "D6: no environment data in facts" },
+  { path = "std::env::var_os", reason = "D6: no environment data in facts" },
+]
