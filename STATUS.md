@@ -7,17 +7,17 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 ## Track A: engine, packs, outputs, CI
 
 - **Last updated:** 2026-12-03
-- **Merged since last update:** none. Merging is the owner's (R22).
+- **Merged since last update:** #1 contract freeze (e3eaf0a, 2026-12-03). Merging is the owner's (R22).
 - **Open PRs, one stack; merge in this order with a merge commit (not squash), one at a time, CI green before the next:**
-  1. [#1](https://github.com/raitaskeen/ferrolith/pull/1) contract freeze: `fx-core`, ADR-0007, `SkipRecord`. Needs both people's approval (R25) and the freeze decisions in the PR.
-  2. [#3](https://github.com/raitaskeen/ferrolith/pull/3) CI: fmt, clippy, rustdoc, tests on 3 OSes, golden ids, deny, osv-scanner, Dependabot. After it merges: the `main` ruleset (W0-4), with the check names in [CI-CD.md](docs/CI-CD.md).
+  1. ~~[#1](https://github.com/raitaskeen/ferrolith/pull/1) contract freeze~~: merged. #3 now targets `main`.
+  2. [#3](https://github.com/raitaskeen/ferrolith/pull/3) CI: fmt, clippy, rustdoc, tests on 3 OSes, golden ids, deny, osv-scanner, Dependabot.
   3. [#4](https://github.com/raitaskeen/ferrolith/pull/4) `fx-intake` (A-01): no-follow walk, budgets, path classes, skip ledger, hostile-repo suite.
   4. [#2](https://github.com/raitaskeen/ferrolith/pull/2) this queue, the agent loop ([docs/AGENT-LOOP.md](docs/AGENT-LOOP.md)) and this status.
-  5. [#5](https://github.com/raitaskeen/ferrolith/pull/5) W0-10: stricter lints, clippy on Linux and Windows, overflow checks in release.
+  5. [#5](https://github.com/raitaskeen/ferrolith/pull/5) W0-10: stricter lints, clippy on Linux and Windows, overflow checks in release. After it merges: the `main` ruleset (W0-4), with the check names in [CI-CD.md](docs/CI-CD.md). Not earlier: #5 renames the `clippy` check.
   6. [#6](https://github.com/raitaskeen/ferrolith/pull/6) W0-11: algorithm registry, [ADR-0008](docs/adr/0008-algorithm-registry.md). Changes the contract, so it needs both people (R25); review it with #1.
   7. [#7](https://github.com/raitaskeen/ferrolith/pull/7) A-03: `fx-packs` TOML loader, the NSA PP-26-4956 pack (31 records, unreviewed).
 - **Verified:**
-  - CI green on Linux, Windows and macOS for #2, #3 and #4.
+  - CI green on Linux, Windows and macOS for #2 to #7.
   - Locally on Windows, on `a/A-03-packs`: fmt, clippy, rustdoc, deny and the workspace tests are clean; 62 tests (fx-core 39, fx-intake 16, fx-packs 7). Golden ids unchanged.
 - **Not verified:**
   - an independent JSON Schema validator;
@@ -26,7 +26,7 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 - **Decisions waiting on the owner:**
   - Q-E5 (proposed: SHA-256);
   - Q-E6 (proposed: skip and list);
-  - W0-4 (`main` ruleset, after #3 merges).
+  - W0-4 (`main` ruleset, after #5 merges).
 - **Next, in order:**
   1. A-02 `fx-vocab` prefilter (ready);
   2. A-05 `fx-assess`: must implement every rule id the NSA pack names (after #7 merges);
