@@ -7,18 +7,19 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 ## Track A: engine, packs, outputs, CI
 
 - **Last updated:** 2026-12-03
-- **Merged since last update:** #1 contract freeze (e3eaf0a, 2026-12-03). Merging is the owner's (R22).
-- **Open PRs, one stack; merge in this order with a merge commit (not squash), one at a time, CI green before the next:**
-  1. ~~[#1](https://github.com/raitaskeen/ferrolith/pull/1) contract freeze~~: merged. #3 now targets `main`.
-  2. [#3](https://github.com/raitaskeen/ferrolith/pull/3) CI: fmt, clippy, rustdoc, tests on 3 OSes, golden ids, deny, osv-scanner, Dependabot.
-  3. [#4](https://github.com/raitaskeen/ferrolith/pull/4) `fx-intake` (A-01): no-follow walk, budgets, path classes, skip ledger, hostile-repo suite.
-  4. [#2](https://github.com/raitaskeen/ferrolith/pull/2) this queue, the agent loop ([docs/AGENT-LOOP.md](docs/AGENT-LOOP.md)) and this status.
-  5. [#5](https://github.com/raitaskeen/ferrolith/pull/5) W0-10: stricter lints, clippy on Linux and Windows, overflow checks in release. After it merges: the `main` ruleset (W0-4), with the check names in [CI-CD.md](docs/CI-CD.md). Not earlier: #5 renames the `clippy` check.
-  6. [#6](https://github.com/raitaskeen/ferrolith/pull/6) W0-11: algorithm registry, [ADR-0008](docs/adr/0008-algorithm-registry.md). Changes the contract, so it needs both people (R25); review it with #1.
-  7. [#7](https://github.com/raitaskeen/ferrolith/pull/7) A-03: `fx-packs` TOML loader, the NSA PP-26-4956 pack (31 records, unreviewed).
-- **Verified:**
-  - CI green on Linux, Windows and macOS for #2 to #7.
-  - Locally on Windows, on `a/A-03-packs`: fmt, clippy, rustdoc, deny and the workspace tests are clean; 62 tests (fx-core 39, fx-intake 16, fx-packs 7). Golden ids unchanged.
+- **Merged on 2026-12-03** (merging is the owner's, R22):
+  - [#1](https://github.com/raitaskeen/ferrolith/pull/1) contract freeze (W0-1);
+  - [#3](https://github.com/raitaskeen/ferrolith/pull/3) CI (W0-3);
+  - [#4](https://github.com/raitaskeen/ferrolith/pull/4) `fx-intake` (A-01);
+  - [#2](https://github.com/raitaskeen/ferrolith/pull/2) queue and agent loop (W0-2);
+  - [#5](https://github.com/raitaskeen/ferrolith/pull/5) stricter lints (W0-10);
+  - [#6](https://github.com/raitaskeen/ferrolith/pull/6) algorithm registry (W0-11);
+  - [#7](https://github.com/raitaskeen/ferrolith/pull/7) `fx-packs` and the NSA pack (A-03).
+- **`main` ruleset is live** (W0-4): PRs only, the 9 CI checks required, no force-push or deletion ([CI-CD.md](docs/CI-CD.md) §2).
+- **Open PRs:**
+  - this status refresh (W0-4);
+  - Dependabot [#8](https://github.com/raitaskeen/ferrolith/pull/8), `sha2` 0.10 → 0.11. It is on hold: local builds would need two crates from crates.io (`sha2-0.11.3`, 34 KB, and `block-buffer-0.12.1`, 16 KB), and downloads need the owner's OK.
+- **Verified:** CI green on `main` after every merge (Linux, Windows, macOS). Locally on Windows: 62 tests (fx-core 39, fx-intake 16, fx-packs 7); golden ids unchanged.
 - **Not verified:**
   - an independent JSON Schema validator;
   - the OneDrive and deduplicated-file read path on Windows (fx-intake README);
@@ -26,12 +27,12 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 - **Decisions waiting on the owner:**
   - Q-E5 (proposed: SHA-256);
   - Q-E6 (proposed: skip and list);
-  - W0-4 (`main` ruleset, after #5 merges).
+  - the download for #8.
 - **Next, in order:**
   1. A-02 `fx-vocab` prefilter (ready);
-  2. A-05 `fx-assess`: must implement every rule id the NSA pack names (after #7 merges);
-  3. A-06 pipeline (after #4 merges);
-  4. A-04 CNSA 2.0 and IR 8547 records (needs W0-7 notes).
+  2. A-05 `fx-assess`: must implement every rule id the NSA pack names (ready);
+  3. A-06 pipeline (ready);
+  4. A-04 CNSA 2.0 and IR 8547 records (needs the W0-7 notes).
 - **Working rules:** [AGENT-LOOP.md](docs/AGENT-LOOP.md); claim from [QUEUE.md](docs/QUEUE.md) (R27).
 - **Tools on the owner's PC** (checked 2026-12-03; check before installing anything):
   - **Installed:** rustc/cargo 1.100.0 with clippy and rustfmt, cargo-deny, cargo-audit, cargo-nextest, Node 24, Bun, gh, git, Python.
