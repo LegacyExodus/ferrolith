@@ -47,7 +47,7 @@
    - Intake reports names that differ only by case or normalization as collisions (D13, D14). Non-UTF-8 names are Q-E6.
 
 6. **Schema policy.**
-   - One bundle (`crates/fx-core/schemas/ferrolith.schema.json`, JSON Schema 2020-12) defines `Fact`, `Finding` and `PackRecord`. `fx schema` will print it.
+   - One bundle (`crates/fx-core/schemas/ferrolith.schema.json`, JSON Schema 2020-12) defines `Fact`, `Finding`, `PackRecord` and `SkipRecord`. `fx schema` will print it.
    - One `schema_version` (`"1.0"`) is written into every record.
    - Readers are strict: unknown fields and other versions are refused.
    - **Additive changes** (new optional fields omitted when absent, new enum values, new fact kinds) bump the minor version. Anything else bumps the major version and needs this ADR revised.
@@ -61,6 +61,7 @@
 
 7. **Contents of 1.0.**
    - Fact kinds are `crypto-use` and `dependency`. Certificates and TLS group order are expressed as `crypto-use` with parameters (`key-bits`, `curve`, `position`…), unless the freeze decides on a `certificate` kind (Q-E8).
+   - `SkipRecord` is the line format of `skipped.ndjson` (R12). Each reason has exactly one outcome: `skipped`, `partial` (an extractor stopped, and its earlier facts are kept) or `scanned` (a notice, such as a case collision).
    - The v0.2 finding fields (`waived`, `compensated`, `prerequisites`, `obstacle`) are deliberately absent until their features exist (R9). They will arrive as additive fields.
 
 ## Consequences

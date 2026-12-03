@@ -1,7 +1,8 @@
 //! Ferrolith's shared contract.
 //!
 //! Every type that crosses a crate boundary lives here (ARCHITECTURE §3):
-//! ids, facts, findings, evidence, pack records and the [`Extractor`] trait.
+//! ids, facts, findings, evidence, pack records, the skip ledger and the
+//! [`Extractor`] trait.
 //! Changing this crate changes the contract. That needs its own PR, reviewed
 //! by both tracks (R25). [ADR-0007] covers ids, spans and the schema policy.
 //!
@@ -21,6 +22,7 @@ mod name;
 mod pack;
 mod path;
 pub mod schema;
+mod skip;
 mod span;
 
 pub use confidence::{Confidence, UnresolvedReason};
@@ -37,6 +39,7 @@ pub use name::{
 };
 pub use pack::{AppliesTo, BitsRange, Date, Effect, Milestone, PackRecord, PackVersion, Reviewer, SourceRef};
 pub use path::RelPath;
+pub use skip::{Outcome, SkipReason, SkipRecord};
 pub use span::{ByteRange, LineIndex, LineRange, Pos, Span, lf_view};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};

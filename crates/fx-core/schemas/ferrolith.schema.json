@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:ferrolith:schema:1.0",
   "title": "Ferrolith records, schema version 1.0",
-  "description": "One bundle for every record fx-core writes or reads. Validate a record against #/$defs/Fact, #/$defs/Finding or #/$defs/PackRecord. Written by hand; fx-core's schema tests keep it and the Rust types in step (ADR-0007). fx-core also checks what a schema cannot: NFC paths, calendar dates, sorted lists and ids that match content.",
+  "description": "One bundle for every record fx-core writes or reads. Validate a record against #/$defs/Fact, #/$defs/Finding, #/$defs/PackRecord or #/$defs/SkipRecord. Written by hand; fx-core's schema tests keep it and the Rust types in step (ADR-0007). fx-core also checks what a schema cannot: NFC paths, calendar dates, sorted lists and ids that match content.",
   "$defs": {
     "SchemaVersion": { "const": "1.0" },
     "FactId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
@@ -21,6 +21,7 @@
     "RuleId": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
     "ClauseId": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
     "ProfileId": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
+    "ExtractorId": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
     "Symbol": { "type": "string", "maxLength": 256, "pattern": "^[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+$" },
     "PackageName": { "type": "string", "maxLength": 256, "pattern": "^[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+$" },
     "PackageVersion": { "type": "string", "maxLength": 128, "pattern": "^[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+$" },
@@ -37,6 +38,13 @@
     "Compliance": { "enum": ["non-compliant", "interim", "compliant", "not-applicable"] },
     "Severity": { "enum": ["critical", "high", "medium", "low", "info"] },
     "Effect": { "enum": ["support-and-prefer", "exclusive", "deprecated", "disallowed"] },
+    "Outcome": { "enum": ["skipped", "partial", "scanned"] },
+    "SkipReason": {
+      "enum": [
+        "symlink", "not-regular-file", "vcs-metadata", "too-large", "too-deep", "unreadable", "unrepresentable-path",
+        "normalization-collision", "case-collision", "changed-during-scan", "limit-exceeded", "malformed", "contract-violation"
+      ]
+    },
     "UnresolvedReason": {
       "enum": [
         "dynamic-value", "unresolved-import", "config-indirection", "ambiguous", "limit-exceeded", "parse-error",
@@ -250,6 +258,18 @@
         "profiles": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/ProfileId" } },
         "reviewed_by": { "$ref": "#/$defs/Reviewer" },
         "pack_version": { "$ref": "#/$defs/PackVersion" }
+      }
+    },
+
+    "SkipRecord": {
+      "description": "One line of skipped.ndjson. fx-core also checks that the outcome follows from the reason and that exactly the partial records name an extractor.",
+      "type": "object", "additionalProperties": false, "required": ["schema_version", "path", "outcome", "reason"],
+      "properties": {
+        "schema_version": { "$ref": "#/$defs/SchemaVersion" },
+        "path": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "outcome": { "$ref": "#/$defs/Outcome" },
+        "reason": { "$ref": "#/$defs/SkipReason" },
+        "extractor": { "$ref": "#/$defs/ExtractorId" }
       }
     }
   }

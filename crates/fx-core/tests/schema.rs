@@ -49,6 +49,17 @@ proptest! {
     }
 
     #[test]
+    fn skip_records_match_the_schema(seed in any::<u64>()) {
+        let mut rng = Rng::new(seed);
+        let reason = *rng.pick(SkipReason::ALL);
+        let extractor = (reason.outcome() == Outcome::Partial).then(|| ExtractorId::new("x509").expect("id"));
+        let path = rng.pick(&["src/a.ts", "café/�.pem", "a b/c
+d"]).to_string();
+        let record = SkipRecord::new(path, reason, extractor).map_err(|e| TestCaseError::fail(e.to_string()))?;
+        assert_record("#/$defs/SkipRecord", &record, SkipRecord::check)?;
+    }
+
+    #[test]
     fn pack_records_match_the_schema(seed in any::<u64>()) {
         let record = pack_record(&mut Rng::new(seed));
         assert_record("#/$defs/PackRecord", &record, PackRecord::check)?;
@@ -90,6 +101,8 @@ fn every_vocabulary_matches_the_schema() {
         list("UnresolvedReason"),
         wire(UnresolvedReason::ALL, UnresolvedReason::as_str)
     );
+    assert_eq!(list("Outcome"), wire(Outcome::ALL, Outcome::as_str));
+    assert_eq!(list("SkipReason"), wire(SkipReason::ALL, SkipReason::as_str));
 
     let branches = |def: &str, key: &str| -> Vec<String> {
         bundle["$defs"][def]["oneOf"]
@@ -333,6 +346,43 @@ fn bad_pack_records_are_refused() {
         mutate(&mut bad);
         assert!(
             rust_refuses::<PackRecord>(&bad, PackRecord::check),
+            "fx-core accepted: {name}"
+        );
+    }
+}
+
+#[test]
+fn bad_skip_records_are_refused() {
+    let good = serde_json::to_value(SkipRecord::new("deploy/key.pem", SkipReason::Symlink, None).expect("valid"))
+        .expect("json");
+    assert_eq!(validate("#/$defs/SkipRecord", &good), Ok(()));
+    let both: &[Mutation] = &[
+        ("empty path", |v| v["path"] = json!("")),
+        ("unknown reason", |v| v["reason"] = json!("ignored")),
+        ("unknown outcome", |v| v["outcome"] = json!("dropped")),
+        ("unknown field", |v| v["note"] = json!("free text")),
+        ("bad extractor id", |v| v["extractor"] = json!("X509 Parser")),
+    ];
+    for (name, mutate) in both {
+        let mut bad = good.clone();
+        mutate(&mut bad);
+        assert!(validate("#/$defs/SkipRecord", &bad).is_err(), "schema accepted: {name}");
+        assert!(
+            rust_refuses::<SkipRecord>(&bad, SkipRecord::check),
+            "fx-core accepted: {name}"
+        );
+    }
+    let only_rust: &[Mutation] = &[
+        ("outcome that does not follow from the reason", |v| {
+            v["outcome"] = json!("scanned")
+        }),
+        ("extractor on a skipped record", |v| v["extractor"] = json!("x509")),
+    ];
+    for (name, mutate) in only_rust {
+        let mut bad = good.clone();
+        mutate(&mut bad);
+        assert!(
+            rust_refuses::<SkipRecord>(&bad, SkipRecord::check),
             "fx-core accepted: {name}"
         );
     }

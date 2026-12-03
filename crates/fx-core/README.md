@@ -8,6 +8,7 @@ The shared contract: every type that crosses a crate boundary.
 | `finding` | `Finding`, `Evidence`, `Compliance`, `Route`, `Severity` |
 | `pack` | `PackRecord` and its parts (ADR-0005) |
 | `confidence` | `Confidence`, `UnresolvedReason` (ADR-0001) |
+| `skip` | `SkipRecord`, `SkipReason`, `Outcome`: the `skipped.ndjson` ledger (R12) |
 | `extract` | The `Extractor` trait, `FileInput`, `Limits`, `FactSink` |
 | `hash`, `span`, `path`, `name` | Ids, spans in the LF view, relative paths, validated names (ADR-0007) |
 | `schema` | The JSON Schema bundle, `schemas/ferrolith.schema.json` |
