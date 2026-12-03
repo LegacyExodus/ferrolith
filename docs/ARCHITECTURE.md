@@ -177,7 +177,7 @@ ADR-0003 has the full table. In brief:
 
 ## 9. Requirement packs (ADR-0005)
 
-YAML records with a JSON Schema. Each record holds:
+TOML records (Q-E7), each an fx-core `PackRecord`, the same contract the JSON Schema describes. Each record holds:
 - id;
 - source document, version and section;
 - a paraphrased summary (never copied text);

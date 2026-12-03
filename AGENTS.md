@@ -12,7 +12,7 @@ Ferrolith is a deterministic, offline Rust scanner that inventories cryptography
 | Output, ids, ordering, report | [ADR-0003](docs/adr/0003-determinism.md); [ADR-0007](docs/adr/0007-ids-spans-and-schemas.md); ARCHITECTURE §4 and §7 | `cargo xtask determinism` |
 | Speed or memory | [ADR-0002](docs/adr/0002-concurrency-and-memory.md); HARNESS L7 | `cargo xtask scale 10k` (A/B only) |
 | Intake, parsers, paths, sandbox | [ADR-0004](docs/adr/0004-scanner-isolation.md); ARCHITECTURE §8 | Hostile-repo tests; fuzz the parser |
-| Packs and standards | [ADR-0005](docs/adr/0005-requirement-packs.md); `docs/standards/`; the source document | Pack schema check |
+| Packs and standards | [packs/README](packs/README.md); [ADR-0005](docs/adr/0005-requirement-packs.md); `docs/standards/`; the source document | `cargo test -p fx-packs` (pinned digests) |
 | CI, release | [CI-CD](docs/CI-CD.md) | — |
 | Reviewing a PR | [PR-REVIEW](docs/PR-REVIEW.md) | — |
 | Picking work (claim first, R27) | [QUEUE](docs/QUEUE.md) | `git ls-remote --heads origin "*/<ID>-*"` |

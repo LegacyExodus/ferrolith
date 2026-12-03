@@ -1,0 +1,484 @@
+# NSA Cybersecurity Advisory PP-26-4956, version 1.0 (December 2026).
+# Summaries are our paraphrase, never the advisory's text (ADR-0005). The
+# advisory may not be used for advertising or endorsement: reports say the
+# checklist "maps to" it, never that NSA endorses anything.
+# Read in full on 2026-12-03; notes in the planning repository, Edition 3 §2.3.
+# Unreviewed until a named cryptographer reviews it (reviewed_by).
+# Sorting: algorithms and rule ids by bytes; roles and contexts in fx-core's
+# declared order (tls, ssh, jose, saml, ipsec, x509-pki, code-signing, ...).
+
+[pack]
+id = "nsa-pp-26-4956"
+title = "NSA PP-26-4956: Immediate Actions to Push Toward Post-Quantum"
+version = "0.1.0"
+
+# ---- Action 1: inventory ----
+
+[[record]]
+id = "nsa-pp-26-4956/a1-inventory"
+summary = "Inventory where cryptography is used across TLS, IPsec, SSH, PKI and certificates, code signing, Wi-Fi and identity credentials, internal and internet-facing, recording the algorithms used for key establishment, signatures and certificates."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 1"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = []
+
+[[record]]
+id = "nsa-pp-26-4956/a1-flag-dsa"
+summary = "Flag DSA: neither CNSA 2.0 nor CNSA 1.0 approves it."
+tests = ["cnsa-alg-not-approved"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 1"
+[record.applies_to]
+algorithms = ["dsa"]
+roles = []
+contexts = []
+
+[[record]]
+id = "nsa-pp-26-4956/a1-flag-curves"
+summary = "Flag ECDH and ECDSA on any curve other than P-384 or P-521, and on curves that cannot be resolved. X25519 and X448 count as ECDH on other curves."
+tests = ["cnsa-alg-not-approved"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 1"
+[record.applies_to]
+algorithms = ["ecdh", "ecdh-brainpoolp256r1", "ecdh-brainpoolp384r1", "ecdh-brainpoolp512r1", "ecdh-p256", "ecdh-secp256k1", "ecdsa", "ecdsa-brainpoolp256r1", "ecdsa-brainpoolp384r1", "ecdsa-brainpoolp512r1", "ecdsa-p256", "ecdsa-secp256k1", "x25519", "x448"]
+roles = []
+contexts = []
+
+[[record]]
+id = "nsa-pp-26-4956/a1-flag-eddsa"
+summary = "Flag EdDSA: neither CNSA 2.0 nor CNSA 1.0 approves it."
+tests = ["cnsa-alg-not-approved"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 1"
+[record.applies_to]
+algorithms = ["ed25519", "ed448"]
+roles = []
+contexts = []
+
+[[record]]
+id = "nsa-pp-26-4956/a1-flag-dh"
+summary = "Flag deprecated Diffie-Hellman groups: moduli below the 3072 bits CNSA 1.0 requires."
+tests = ["cnsa-alg-not-approved"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 1; Appendix, CNSA 1.0 table"
+[record.applies_to]
+algorithms = ["dh"]
+roles = []
+contexts = []
+[record.applies_to.key_bits]
+max = 3071
+
+[[record]]
+id = "nsa-pp-26-4956/a1-flag-pairing"
+summary = "Flag pairing-based cryptography: neither CNSA suite approves it."
+tests = ["cnsa-alg-not-approved"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 1"
+[record.applies_to]
+algorithms = ["bls12-381", "bn254"]
+roles = []
+contexts = []
+
+[[record]]
+id = "nsa-pp-26-4956/a1-exposure"
+summary = "Mark the systems that hold long-lived data, are mission-critical, face the internet or are widely depended on, so they move first."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 1"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = []
+
+[[record]]
+id = "nsa-pp-26-4956/a1-product-list"
+summary = "Keep a simple list of products with make, model and patch level, their owners, and where each algorithm is used."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 1"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = []
+
+# ---- Action 2: TLS ----
+
+[[record]]
+id = "nsa-pp-26-4956/a2-tls13"
+summary = "Move TLS to version 1.3 with approved profiles."
+tests = ["tls-version-below-1.3"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 2"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = ["tls"]
+
+[[record]]
+id = "nsa-pp-26-4956/a2-pq-enabled"
+summary = "Turn on post-quantum key establishment wherever the product supports it; otherwise use the strongest approved classical option. TLS 1.3 sets key establishment apart from cipher suites, so both need checking."
+tests = ["tls-pq-off"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 2 and its footnote"
+[record.applies_to]
+algorithms = []
+roles = ["key-establishment"]
+contexts = ["tls"]
+
+[[record]]
+id = "nsa-pp-26-4956/a2-hybrid-rfc10024"
+summary = "Configure post-quantum/traditional hybrid key establishment as RFC 10024 specifies."
+tests = ["hybrid-not-rfc10024"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 2"
+[record.applies_to]
+algorithms = []
+roles = ["key-establishment"]
+contexts = ["tls"]
+
+[[record]]
+id = "nsa-pp-26-4956/a2-weak-ec-groups"
+summary = "Stop offering elliptic-curve groups other than the approved ones."
+tests = ["weak-groups-offered"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 2"
+[record.applies_to]
+algorithms = ["ecdh", "ecdh-brainpoolp256r1", "ecdh-brainpoolp384r1", "ecdh-brainpoolp512r1", "ecdh-p256", "ecdh-secp256k1", "x25519", "x448"]
+roles = ["key-establishment"]
+contexts = ["tls", "ipsec"]
+
+[[record]]
+id = "nsa-pp-26-4956/a2-deprecated-dh"
+summary = "Remove deprecated Diffie-Hellman options, such as IKE groups 22 to 24."
+tests = ["weak-groups-offered"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 2"
+[record.applies_to]
+algorithms = ["dh"]
+roles = ["key-establishment"]
+contexts = ["tls", "ipsec"]
+[record.applies_to.key_bits]
+max = 3071
+
+[[record]]
+id = "nsa-pp-26-4956/a2-validate"
+summary = "Validate the new TLS settings and document them."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 2"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = ["tls"]
+
+[[record]]
+id = "nsa-pp-26-4956/a2-tls12-fallback"
+summary = "Where TLS 1.3 is not possible, run TLS 1.2 under CNSA 1.0, and record the servers that cannot move."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 2"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = ["tls"]
+
+# ---- Action 3: post-quantum CAs and roots ----
+
+[[record]]
+id = "nsa-pp-26-4956/a3-pq-roots"
+summary = "Stand up post-quantum certificate authorities and roots of trust, or engage the provider that runs them."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 3"
+[record.applies_to]
+algorithms = []
+roles = ["digital-signature"]
+contexts = ["x509-pki"]
+
+[[record]]
+id = "nsa-pp-26-4956/a3-root-rsa-size"
+summary = "Roots use RSA-3072 or larger as their base size; 2048 only where legacy systems require it."
+tests = ["root-base-below-3k-p384"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 3"
+[record.applies_to]
+algorithms = ["rsa"]
+roles = ["digital-signature"]
+contexts = ["x509-pki"]
+[record.applies_to.key_bits]
+max = 3071
+
+[[record]]
+id = "nsa-pp-26-4956/a3-root-ec-curve"
+summary = "Elliptic-curve roots use P-384 as their base size; this flags curves below 384 bits and curves that cannot be resolved."
+tests = ["root-base-below-3k-p384"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 3"
+[record.applies_to]
+algorithms = ["ecdsa", "ecdsa-brainpoolp256r1", "ecdsa-p256", "ecdsa-secp256k1"]
+roles = ["digital-signature"]
+contexts = ["x509-pki"]
+
+# ---- Action 4: certificates, PKI and code signing ----
+
+[[record]]
+id = "nsa-pp-26-4956/a4-review"
+summary = "Review every X.509 certificate, certificate authority, chain and identity credential."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 4"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = ["x509-pki"]
+
+[[record]]
+id = "nsa-pp-26-4956/a4-reissue"
+summary = "Reissue certificates signed with algorithms that are not approved, such as DSA, EdDSA, or ECDSA on curves other than P-384 and P-521."
+tests = ["cert-alg-not-approved"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 4"
+[record.applies_to]
+algorithms = ["dsa", "ecdsa", "ecdsa-brainpoolp256r1", "ecdsa-brainpoolp384r1", "ecdsa-brainpoolp512r1", "ecdsa-p256", "ecdsa-secp256k1", "ed25519", "ed448"]
+roles = ["digital-signature"]
+contexts = ["x509-pki"]
+
+[[record]]
+id = "nsa-pp-26-4956/a4-reissue-rsa"
+summary = "Reissue certificates whose RSA keys are below 3072 bits."
+tests = ["cert-alg-not-approved"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 4; Appendix, CNSA 1.0 table"
+[record.applies_to]
+algorithms = ["rsa"]
+roles = ["digital-signature"]
+contexts = ["x509-pki"]
+[record.applies_to.key_bits]
+max = 3071
+
+[[record]]
+id = "nsa-pp-26-4956/a4-resign"
+summary = "Re-sign software, firmware and update packages with approved algorithms."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 4"
+[record.applies_to]
+algorithms = []
+roles = ["digital-signature"]
+contexts = ["code-signing"]
+
+[[record]]
+id = "nsa-pp-26-4956/a4-old-anchors"
+summary = "Remove references to retired chains and trust anchors once replacements are issued."
+tests = ["trust-anchor-stale"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 4"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = ["x509-pki"]
+
+[[record]]
+id = "nsa-pp-26-4956/a4-owners"
+summary = "Record who owns each certificate and each signing process."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 4"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = ["x509-pki", "code-signing"]
+
+[[record]]
+id = "nsa-pp-26-4956/a4-fixed-credentials"
+summary = "Add credentials that cannot be changed to the mitigation plan."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 4"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = ["x509-pki"]
+
+# ---- Action 5: software and firmware updates ----
+
+[[record]]
+id = "nsa-pp-26-4956/a5-updates"
+summary = "Apply vendor updates that enable post-quantum cryptography after testing them, widely deployed, internet-facing and shared systems first; contact vendors that have no update."
+tests = ["sup-pqc-unknown"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 5"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = []
+
+[[record]]
+id = "nsa-pp-26-4956/a5-no-classic-defaults"
+summary = "After an upgrade, configure only the approved profile and leave no classical defaults in place."
+tests = ["pq-capable-but-classic-default"]
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 5"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = []
+
+[[record]]
+id = "nsa-pp-26-4956/a5-non-upgradable"
+summary = "Record the products that cannot be upgraded."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 5"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = []
+
+# ---- Action 6: systems that cannot move ----
+
+[[record]]
+id = "nsa-pp-26-4956/a6-mitigation-plan"
+summary = "For each system that cannot move, write a mitigation plan naming the product, the algorithm, its mission criticality and the path (POA&M, hardware refresh or both); CNSA 1.0 may serve as an interim step."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 6"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = []
+
+[[record]]
+id = "nsa-pp-26-4956/a6-isolate"
+summary = "Isolate systems that cannot move, by segmentation or restricted network paths."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 6"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = []
+
+[[record]]
+id = "nsa-pp-26-4956/a6-live-detection"
+summary = "Detect residual weak cryptography in live traffic, and use that detection to confirm that changes worked."
+profiles = ["nss"]
+pack_version = "0.1.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 6"
+[record.applies_to]
+algorithms = []
+roles = []
+contexts = []

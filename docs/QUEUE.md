@@ -41,8 +41,8 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | W0-7 | O | Standards notes: IR 8547 tables, CNSA 2.0 tables, RFC 10024, CNSA 2.0 FAQ | — | `docs/standards/` | Every note cites its section | ready |
 | W0-8 | Any | Competitor trials: CBOMkit, IBM Quantum Safe Explorer (if its licence allows), Cloudflare's prompts (public code or a local model only) | — | `docs/competitors.md` | Strengths and misses recorded | ready |
 | W0-9 | O | 10 interview requests; 3 advisor candidates | — | Outside the repo | Sent | ready |
-| W0-10 | A | Stricter lints: lossy casts, catch-all enum arms, `unwrap`, printing in libraries, `#[expect]` with reasons; clippy on Linux and Windows; overflow checks in release | W0-3 | `Cargo.toml`, `clippy.toml`, `.github/workflows/ci.yml`, lint-only fixes | Clippy clean on both OSes; golden ids unchanged | in review |
-| W0-11 | A+B | Algorithm registry (ADR-0008): registered ids only, role check, schema enum generated from it | W0-1 | `crates/fx-core`, `docs/adr/0008-*` | Both people approve; schema and registry equal | in review |
+| W0-10 | A | Stricter lints: lossy casts, catch-all enum arms, `unwrap`, printing in libraries, `#[expect]` with reasons; clippy on Linux and Windows; overflow checks in release | W0-3 | `Cargo.toml`, `clippy.toml`, `.github/workflows/ci.yml`, lint-only fixes | Clippy clean on both OSes; golden ids unchanged | in review #5 |
+| W0-11 | A+B | Algorithm registry (ADR-0008): registered ids only, role check, schema enum generated from it | W0-1 | `crates/fx-core`, `docs/adr/0008-*` | Both people approve; schema and registry equal | in review #6 |
 
 ## 3. Track A: engine, packs, outputs, CI
 
@@ -50,9 +50,9 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 |---|---|---|---|---|---|
 | A-01 | `fx-intake`: byte-sorted walk, path classes, byte budget, skip ledger, symlinks, case and normalization collisions (D3, D13-D15) | W0-1; Q-E5, Q-E6 (defaults proposed in the PR) | `crates/fx-intake` | Hostile-repo tests pass on 3 OSes | in review #4 |
 | A-02 | `fx-vocab`: Aho-Corasick prefilter over API names, OIDs, PEM headers and algorithm strings | W0-1 | `crates/fx-vocab` | No probe's file is ever filtered out | ready |
-| A-03 | `fx-packs`: loader, digest, NSA PP-26-4956 records | W0-1; Q-E7 | `crates/fx-packs`, `packs/nsa/` | Every record cites its section | blocked: Q-E7 |
+| A-03 | `fx-packs`: loader, digest, NSA PP-26-4956 records | W0-1, W0-11; Q-E7 (TOML) | `crates/fx-packs`, `packs/nsa/` | Every record cites its section | in review #7 |
 | A-04 | CNSA 2.0 and 1.0 records; IR 8547 date records (only clauses read) | A-03, W0-7 | `packs/` | Reviewed by the partner | blocked: A-03 |
-| A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts | blocked: A-03 |
+| A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts; a test fails if any built-in pack names a rule id it does not implement | blocked: A-03 |
 | A-06 | Pipeline: rayon workers, bounded channel, shard writer, k-way merge (ADR-0002). ARCHITECTURE §3 names no crate for it; the proposal is `fx-pipeline` | A-01 | `crates/fx-pipeline` | `--threads 1` equals N threads byte for byte | blocked: A-01 |
 | A-07 | Determinism matrix job | A-06 | `.github/` | Required and green | blocked: A-06 |
 | A-08 | `fx-report`: findings JSON and NDJSON, CSV inventory | A-05 | `crates/fx-report` | Schema-validated | blocked: A-05 |
