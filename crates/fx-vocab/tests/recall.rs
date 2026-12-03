@@ -205,8 +205,15 @@ fn the_first_hit_explains_a_pass() {
     assert_eq!(hit.at, 22);
 }
 
-/// Measures the pass rate over a real tree: set `FX_VOCAB_CORPUS` to a
-/// directory and run `cargo test -p fx-vocab -- --ignored --nocapture`.
+/// Measures the pass rate over a real tree, and audits what it skips.
+///
+/// Set `FX_VOCAB_CORPUS` to a directory and run
+/// `cargo test -p fx-vocab --release -- --ignored --nocapture`.
+///
+/// **Recall audit:** every skipped text file is searched with [`AUDIT`],
+/// broad patterns that are deliberately not prefilter terms. Each hit is
+/// printed with its context, for a person to judge: a real crypto use there
+/// is a vocabulary miss and needs a new term and a recall test.
 #[test]
 #[ignore = "measurement; needs FX_VOCAB_CORPUS"]
 #[expect(
@@ -217,20 +224,36 @@ fn measure_pass_rate() {
     let root = std::env::var_os("FX_VOCAB_CORPUS").expect("set FX_VOCAB_CORPUS");
     let plan = fx_intake::plan(std::path::Path::new(&root), &fx_intake::Config::default()).expect("plan");
     let p = prefilter();
+    let audit: Vec<(&str, regex::bytes::Regex)> = AUDIT
+        .iter()
+        .map(|(name, re)| (*name, regex::bytes::Regex::new(re).expect("valid audit pattern")))
+        .collect();
     let (mut text, mut passed, mut bytes) = (0_u32, 0_u32, 0_usize);
     let mut spent = std::time::Duration::ZERO;
     let mut by_term = std::collections::BTreeMap::<&str, u32>::new();
+    let mut audit_hits = std::collections::BTreeMap::<&str, u32>::new();
     for job in plan.jobs().flatten() {
-        if job.is_text() {
-            text += 1;
-            let input = job.input();
-            bytes += input.bytes().len();
-            let clock = std::time::Instant::now();
-            let hit = p.first_hit(input.bytes());
-            spent += clock.elapsed();
-            if let Some(hit) = hit {
-                passed += 1;
-                *by_term.entry(hit.term.text).or_default() += 1;
+        if !job.is_text() {
+            continue;
+        }
+        text += 1;
+        let input = job.input();
+        bytes += input.bytes().len();
+        let clock = std::time::Instant::now();
+        let hit = p.first_hit(input.bytes());
+        spent += clock.elapsed();
+        if let Some(hit) = hit {
+            passed += 1;
+            *by_term.entry(hit.term.text).or_default() += 1;
+            continue;
+        }
+        for (name, re) in &audit {
+            if let Some(m) = re.find(input.bytes()) {
+                *audit_hits.entry(name).or_default() += 1;
+                let from = m.start().saturating_sub(50);
+                let to = (m.end() + 50).min(input.bytes().len());
+                let context = String::from_utf8_lossy(&input.bytes()[from..to]).replace(char::is_whitespace, " ");
+                println!("audit\t{name}\t{}\t{context}", job.path());
             }
         }
     }
@@ -239,4 +262,25 @@ fn measure_pass_rate() {
     let mut top: Vec<(&str, u32)> = by_term.into_iter().collect();
     top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
     println!("first-hit terms: {:?}", &top[..top.len().min(25)]);
+    println!("audit hits in skipped files, to judge by hand: {audit_hits:?}");
 }
+
+/// Broad crypto-indicative patterns for the recall audit. They are not
+/// prefilter terms on purpose: they are too noisy to pass files on, but a
+/// person reading their hits in skipped files finds vocabulary misses.
+const AUDIT: &[(&str, &str)] = &[
+    ("sign or verify call", r"\.(sign|verify)\s*\("),
+    ("digest call", r"(?i)\bdigest\s*\("),
+    ("secure random", r"randomBytes|getRandomValues|SecureRandom"),
+    ("nonce or salt", r"(?i)\b(nonce|salt)\b"),
+    ("ciphertext or plaintext", r"(?i)\b(ciphertext|plaintext)\b"),
+    ("signer or verifier", r"(?i)\b(signer|verifier|signingkey)\b"),
+    ("PEM or DER", r"\b(PEM|DER)\b"),
+    ("KDF, KEM or MAC", r"\b(KDF|KEM|MAC)\b"),
+    (
+        "lowercase run-on (A-8)",
+        r"(?i)[a-z](rsa|dsa|ecdsa|aes|hmac)(key|pub|priv|sign|sig|enc|dec|oaep|pss|gcm|cbc)",
+    ),
+    ("hash call", r"(?i)\bhash\s*\("),
+    ("entropy", r"(?i)\bentropy\b"),
+];

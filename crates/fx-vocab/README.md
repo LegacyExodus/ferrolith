@@ -21,6 +21,7 @@ A false pass costs time; a false skip is a silent miss (R2).
   - **Where a word ends:** before a non-letter, or before a hump (`rsaKey`). Digits may follow (`aes256`).
   - **Not recognized:** lowercase run-ons such as `getrsakey` (assumption A-8).
   - **Accepted false passes:** all-caps words such as `DESIGN` or `CSRF_DESC`, where `DES` is followed by a capital. Treating them as misses would also lose all-caps run-ons such as `AESKW`. Others measured on real code: minified identifiers named `dh` or `Dh`, the HTML `<keygen>` element in renderer tag lists, and CSS class names containing `subtle`. Narrowing `dh` to upper case would cut about 0.7% of files but could miss `generateKeyPair('dh', …)`.
+- **Registry:** every registered algorithm id (ADR-0008) is a term automatically. Ids of 3 bytes or fewer get `Word`.
 
 ## Measured (2026-12-03, Windows, release build)
 
@@ -30,7 +31,26 @@ A false pass costs time; a false skip is a silent miss (R2).
 | LegacyExodus engine source (TypeScript) | 156 | 26 (17%); 16 of them call `createHash` | 1 MB in 3 ms |
 
 The machine is shared and runs hot, so the times are indicative only (L7).
-- **Registry:** every registered algorithm id (ADR-0008) is a term automatically. Ids of 3 bytes or fewer get `Word`.
+
+## Recall audit (2026-12-04)
+
+A skipped file is a possible silent miss, so the skips are audited with patterns the prefilter does **not** use: sign and verify calls, digest and hash calls, secure random, nonce and salt, ciphertext and plaintext, signer and verifier, PEM and DER, KDF, KEM and MAC, entropy, and lowercase run-ons (A-8). The hits were judged by hand, grouped by package, reading each one's context.
+
+| Tree | Skipped files audited | Audit hits | Real crypto missed |
+|---|---|---|---|
+| The npm `node_modules` above | 42,275 | 421 | 0 |
+| LegacyExodus engine source | 130 | 0 | 0 |
+
+The 421 hits, by class:
+
+- **nonce or salt (243):** Content-Security-Policy nonces passed to `<script>` and `<style>` (Next.js, React DOM, Base UI, Hono). The nonce itself is made elsewhere, in files that pass.
+- **KDF, KEM or MAC (93):** the letters `MAC` inside base64 source-map mappings (Babel, Next.js).
+- **sign or verify call (30):** `Math.sign(`.
+- **hash call (18):** URL `hash` getters and a djb2 string hash.
+- **entropy (14), ciphertext or plaintext (9), digest call (4), signer or verifier (10):** prose, CSS `plaintext`, ETag plumbing whose hash function comes from a caller that passes, PKCE type declarations whose implementation passes, and BLAKE3 internal wrappers whose package's other 49 files pass.
+- **Lowercase run-ons:** none, so assumption A-8 held on both trees.
+
+A Node script and the Rust audit in `tests/recall.rs` found the same counts in every class. This audit samples recall; the gate that proves it is differential: full extraction with and without the prefilter must give the same facts (QUEUE A-17, once the first extractor runs).
 
 ## Changing the vocabulary
 
@@ -44,7 +64,7 @@ The machine is shared and runs hot, so the times are indicative only (L7).
 $env:FX_VOCAB_CORPUS = "C:\path\to\tree"; cargo test -p fx-vocab --release -- --ignored --nocapture
 ```
 
-This prints how many text files pass and which terms let them through.
+This prints how many text files pass, which terms let them through, and every audit hit in a skipped file (`audit\t<pattern>\t<path>\t<context>`), to judge by hand.
 
 ## Not here yet
 

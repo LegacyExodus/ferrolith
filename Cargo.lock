@@ -137,6 +137,7 @@ dependencies = [
  "aho-corasick",
  "fx-core",
  "fx-intake",
+ "regex",
 ]
 
 [[package]]
