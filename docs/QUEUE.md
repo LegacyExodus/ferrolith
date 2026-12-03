@@ -43,6 +43,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | W0-9 | O | 10 interview requests; 3 advisor candidates | — | Outside the repo | Sent | ready |
 | W0-10 | A | Stricter lints: lossy casts, catch-all enum arms, `unwrap`, printing in libraries, `#[expect]` with reasons; clippy on Linux and Windows; overflow checks in release | W0-3 | `Cargo.toml`, `clippy.toml`, `.github/workflows/ci.yml`, lint-only fixes | Clippy clean on both OSes; golden ids unchanged | done #5 |
 | W0-11 | A+B | Algorithm registry (ADR-0008): registered ids only, role check, schema enum generated from it | W0-1 | `crates/fx-core`, `docs/adr/0008-*` | Both people approve; schema and registry equal | done #6 |
+| W0-12 | A | Delivery modes (CLI, binary, GitHub Action, subscription) and the stack profile in the plan, at the owner's request | — | `docs/PLAN.md`, `docs/QUEUE.md`, `docs/QUESTIONS.md`, `docs/ARCHITECTURE.md` | Owner merges | claimed |
 
 ## 3. Track A: engine, packs, outputs, CI
 
