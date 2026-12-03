@@ -97,6 +97,8 @@ The living register. Each question has one resolver and a date it is needed by. 
 | Q-B3 | Selling to US federal suppliers from Pakistan: through which partners? | L, O | Before federal pitches | open |
 | Q-B4 | Why pay when Cloudflare's discovery prompts are free? (answer: evidence, ground truth, reproducibility, traceability, offline; shown in the X23 benchmark) | O, E | v0.3 benchmark | open |
 | Q-B5 | Should the open ground-truth benchmark (X23) be public from day one, and under which licence? | O, L | v0.3 | open |
+| Q-B6 | Subscription: what is paid on top of the free Apache-2.0 engine (organization view, signed pack feed, waivers and audit exports, SSO, support)? Blocks A-21 (PLAN §10.3) | O, DP | v0.3 | open |
+| Q-B7 | Where do uploads live (region, data residency), and is a self-hosted service offered to regulated buyers from the start? | O, DP, L | v0.3 | open |
 
 ## Engineering (added during the build)
 
