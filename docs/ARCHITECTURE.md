@@ -24,7 +24,7 @@ The base document. Decisions are recorded in [adr/](adr/); this page explains ho
 
 | Stage | Threads | Input → output | Memory bound |
 |---|---|---|---|
-| 1 Intake | 1 | Directory → sorted `FileJob`s (relative path, bytes, BLAKE3 digest, path class, budget decision) | One file buffer at a time plus the sorted path list |
+| 1 Intake | 1 | Directory → sorted `FileJob`s (relative path, bytes, content digest (Q-E5), path class, budget decision) | One file buffer at a time plus the sorted path list |
 | 2 Extract | N | `FileJob` → sorted `Fact`s for that file; per-file arena freed after the file | N × per-worker cap |
 | 3 Shard writer | 1 | Fact batches → sorted runs on disk (`zstd` NDJSON) | One batch per worker in flight (bounded channel, capacity 2N) |
 | 4 Merge | 1 | Runs → `facts.ndjson.zst` sorted by `FactId` | One record per run |
@@ -72,19 +72,20 @@ out/
 
 ```text
 Fact {
-  id: FactId,               // blake3(kind, rel_path_nfc, normalized span hash, payload) → 128-bit
+  id: FactId,               // SHA-256/128 over kind, NFC path, span digest, payload values, occurrence (ADR-0007)
   kind: FactKind,           // CryptoCall, CertInfo, TlsSetting, DepVersion, ConfigKey, Summary...
   file: RelPath,            // '/' separators, NFC for ids (raw bytes kept for digests)
-  span: Span,               // byte offsets in the LF view, plus line:col
+  span: Span,               // byte offsets in the LF view, line:col, SHA-256 of the covered bytes
+  occurrence: u32,          // numbers identical uses in one file by position; never merged (R2)
   payload: ...,             // algorithm, parameters, role, provider (each with how it was resolved)
-  context: Tls | Ssh | Jose | Saml | Ipsec | X509Pki | CodeSigning | Hpke | Custom | Unknown,  // ADR-0006
+  context: Tls | Ssh | Jose | Saml | Ipsec | X509Pki | CodeSigning | Hpke | Custom,  // ADR-0006; unknown = unresolved value (ADR-0007)
   confidence: Proven | Inferred | Candidate | Unresolved{reason} | Observed,
   derivation: [Step],       // how this fact was established (X1)
   path_class: Prod | Test | Vendor | Generated | Example | Docs,
 }
 
 Finding {
-  id: FindingId,            // blake3(rule_id, fact ids) → stable across versions unless the rule changes
+  id: FindingId,            // SHA-256/128 over rule id and sorted fact ids: stable unless the rule changes
   rule: RuleId, requirement: [ClauseRef], facts: [FactId],
   compliance: NonCompliant | Interim | Compliant | NotApplicable,
   route: S | P | H | N | Unknown{reason},
@@ -96,7 +97,7 @@ Finding {
 }
 ```
 
-Every schema has a `schema_version`. `fx schema` prints the JSON Schemas; agents never guess fields.
+Every record carries `schema_version`. The JSON Schema bundle is `crates/fx-core/schemas/ferrolith.schema.json`; `fx schema` prints it, and agents never guess fields. Ids, spans and the versioning policy: [ADR-0007](adr/0007-ids-spans-and-schemas.md).
 
 ---
 
