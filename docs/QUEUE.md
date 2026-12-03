@@ -63,6 +63,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-13 | Scale gate | A-06, A-11 | `crates/fx-bench`, `.github/` | Required | blocked: A-11 |
 | A-14 | `fx-mcp`, read-only | A-11 | `crates/fx-mcp` | Driven end to end by Claude Code | blocked: A-11 |
 | A-15 | Linux self-sandbox; network-deny test | A-11 | `crates/fx-cli` | Sandbox test green | blocked: A-11 |
+| A-16 | `fx-vocab` spelling map: surface spellings, JOSE and TLS names, OIDs → registry ids, with the role where a name alone is ambiguous (ADR-0008 §4) | A-02 | `crates/fx-vocab` | Every mapped id is registered; each table cites its source (RFC 7518, IANA TLS groups, OID registries) | blocked: A-02 |
 
 ## 4. Track B: extractors, corpus, evidence
 

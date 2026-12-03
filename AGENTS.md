@@ -9,6 +9,7 @@ Ferrolith is a deterministic, offline Rust scanner that inventories cryptography
 | **Every session** | This file; [STATUS.md](STATUS.md) | `git fetch`; rebase |
 | New rule, extractor, bug in findings | [ARCHITECTURE](docs/ARCHITECTURE.md) §2-4; [HARNESS](docs/HARNESS.md) §2-5; [ADR-0001](docs/adr/0001-evidence-states-and-derivations.md) | `cargo xtask probes`, `cargo xtask corpus small` |
 | Algorithm ids, a new curve or parameter set | [ADR-0008](docs/adr/0008-algorithm-registry.md); `fx_core::ALGORITHMS` | `cargo test -p fx-core` |
+| Crypto terms, the prefilter | [fx-vocab README](crates/fx-vocab/README.md); assumption A-8 | `cargo test -p fx-vocab` |
 | Output, ids, ordering, report | [ADR-0003](docs/adr/0003-determinism.md); [ADR-0007](docs/adr/0007-ids-spans-and-schemas.md); ARCHITECTURE §4 and §7 | `cargo xtask determinism` |
 | Speed or memory | [ADR-0002](docs/adr/0002-concurrency-and-memory.md); HARNESS L7 | `cargo xtask scale 10k` (A/B only) |
 | Intake, parsers, paths, sandbox | [ADR-0004](docs/adr/0004-scanner-isolation.md); ARCHITECTURE §8 | Hostile-repo tests; fuzz the parser |
