@@ -8,18 +8,22 @@ GitHub Actions. Every gate in [HARNESS.md](HARNESS.md) has a job here. Action ve
 
 | File | Trigger | Jobs |
 |---|---|---|
-| `ci.yml` | Pull request, push to `main` | `fmt`, `clippy`, `test` (Linux, Windows, macOS), `probes`, `corpus-small`, `finding-diff`, `determinism`, `scale-pr`, `hostile-repos`, `schemas`, `docs-numbers`, `no-exec-no-net`, `deny`, `audit` |
+| `ci.yml` | Pull request, push to `main` | `fmt`, `clippy`, `test` (Linux, Windows, macOS), `probes`, `corpus-small`, `finding-diff`, `determinism`, `scale-pr`, `hostile-repos`, `schemas`, `docs-numbers`, `no-exec-no-net`, `deny`, `osv-scanner`, `golden-ids` |
 | `nightly.yml` | Schedule (daily) | `corpus-full`, `scale-nightly` (50k synthetic plus Ghost), `fuzz` (10 minutes per target), `heldout-full`, `oracle` (v0.2) |
 | `weekly.yml` | Schedule (weekly) | `mutants` (`cargo-mutants` **[K]**), `deps-outdated` report |
 | `codeql.yml` | PR, schedule | CodeQL for Rust **[K: confirm language support]** and Actions. **Paid on private repos [K]:** enabled when the repo goes public or Code Security is licensed |
-| `dependency-review.yml` | PR | Dependency Review (licences, advisories). **Paid on private repos [K]:** until then `osv-scanner` plus `cargo-deny` and `cargo-audit` cover dependencies |
+| `dependency-review.yml` | PR | Dependency Review (licences, advisories). **Paid on private repos [K]:** until then `osv-scanner` and `cargo-deny` (which reads the RustSec advisory database) cover dependencies |
 | `release.yml` | Tag `v*` | `cargo-dist` **[K]** builds for 3 OSes, checksums, our own SBOM and CBOM, artifact attestations **[K]**, draft GitHub release (published only by the owner) |
 
 ---
 
 ## 2. Required checks on `main`
 
-`fmt`, `clippy`, `test (ubuntu)`, `test (windows)`, `test (macos)`, `probes`, `corpus-small`, `finding-diff`, `determinism`, `scale-pr`, `hostile-repos`, `schemas`, `docs-numbers`, `no-exec-no-net`, `deny`, `audit`, `osv-scanner`. Add `dependency-review` and `codeql` the day the repo goes public (or Code Security is licensed).
+`fmt`, `clippy`, `test (ubuntu)`, `test (windows)`, `test (macos)`, `probes`, `corpus-small`, `finding-diff`, `determinism`, `scale-pr`, `hostile-repos`, `schemas`, `docs-numbers`, `no-exec-no-net`, `deny`, `osv-scanner`. Add `dependency-review` and `codeql` the day the repo goes public (or Code Security is licensed).
+
+**Live now (W0-3):** `fmt`, `clippy`, `test` (3 OSes), `golden-ids` (an independent Node implementation of the ADR-0007 id recipe must print the values `determinism.rs` pins), `deny`, `osv-scanner`. A job is added by the queue item that first gives it something to check (R28); until then it is not a required check. `cargo-deny`'s advisories check reads the RustSec database, so there is no separate `audit` job.
+
+**Minutes [E]:** private repositories bill macOS minutes at 10× and Windows at 2×. If the monthly allowance runs short, move `test (macos)` to pushes on `main` and the nightly run, and keep Linux and Windows on every PR.
 
 **Branch ruleset for `main`:**
 - PRs required, with 1 approving review from CODEOWNERS on core paths;
@@ -41,7 +45,7 @@ GitHub Actions. Every gate in [HARNESS.md](HARNESS.md) has a job here. Action ve
 | `hostile-repos` | Symlink loops, junctions, case collisions, NFD names, huge files, deep trees, bad ignore files, parser bombs | A crash, hang, unlisted skip, or a write outside the output folder |
 | `no-exec-no-net` | Searches engine crates for process and socket APIs outside the allow-list; on Linux runs a scan under a network-deny namespace | Any match or network attempt |
 | `docs-numbers` | Regenerates `docs/numbers.json`; checks README and docs reference it, with no hand-typed measured numbers | A drift |
-| `deny` / `audit` | `cargo-deny` (licences, bans, duplicate versions, sources) and `cargo-audit` (advisories) | Any violation |
+| `deny` | `cargo-deny` (licences, bans, duplicate versions, sources, RustSec advisories and yanked crates); config in `deny.toml` | Any violation |
 
 ---
 
