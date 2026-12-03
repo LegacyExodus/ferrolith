@@ -65,6 +65,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-15 | Linux self-sandbox; network-deny test | A-11 | `crates/fx-cli` | Sandbox test green | blocked: A-11 |
 | A-16 | `fx-vocab` spelling map: surface spellings, JOSE and TLS names, OIDs → registry ids, with the role where a name alone is ambiguous (ADR-0008 §4) | A-02 | `crates/fx-vocab` | Every mapped id is registered; each table cites its source (RFC 7518, IANA TLS groups, OID registries) | ready |
 | A-17 | `prefilter-recall` gate: run the corpus with the prefilter on and off and compare the facts; add the job to `docs/CI-CD.md` | A-02, A-06, B-07 | `crates/fx-pipeline/tests/`, `.github/`, `docs/CI-CD.md` | The facts are byte-identical; the job is required in CI | blocked: A-06, B-07 |
+| A-22 | Speed from the 2026-12-04 audit: the LF view and line index use `memchr` (SIMD) instead of byte loops; no output changes | A-01 | `crates/fx-core/src/span.rs`, `crates/fx-core/Cargo.toml`, `Cargo.toml`, `Cargo.lock` | Property tests prove identical output to the old code; a same-session A/B shows the gain | claimed |
 
 ## 4. Track B: extractors, corpus, evidence
 
