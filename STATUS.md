@@ -18,7 +18,7 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 - **`main` ruleset is live** (W0-4): PRs only, the 9 CI checks required, no force-push or deletion ([CI-CD.md](docs/CI-CD.md) §2).
 - **Open PRs:**
   - this status refresh (W0-4);
-  - Dependabot [#8](https://github.com/raitaskeen/ferrolith/pull/8), `sha2` 0.10 → 0.11. It is on hold: local builds would need two crates from crates.io (`sha2-0.11.3`, 34 KB, and `block-buffer-0.12.1`, 16 KB), and downloads need the owner's OK.
+  - Dependabot [#9](https://github.com/raitaskeen/ferrolith/pull/9) (it replaced #8): `sha2` 0.10.9 → 0.11.3 and `toml` 1.2.2 → 1.2.3. CI is green and ids are unchanged. It is on hold: local builds would need 4 crates from crates.io, about 145 KB (`sha2-0.11.3`, `block-buffer-0.12.1`, `toml-1.2.3`, `toml_parser-1.1.7`; all MIT OR Apache-2.0), and downloads need the owner's OK.
 - **Verified:** CI green on `main` after every merge (Linux, Windows, macOS). Locally on Windows: 62 tests (fx-core 39, fx-intake 16, fx-packs 7); golden ids unchanged.
 - **Not verified:**
   - an independent JSON Schema validator;
@@ -27,7 +27,7 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 - **Decisions waiting on the owner:**
   - Q-E5 (proposed: SHA-256);
   - Q-E6 (proposed: skip and list);
-  - the download for #8.
+  - the download for #9.
 - **Next, in order:**
   1. A-02 `fx-vocab` prefilter (ready);
   2. A-05 `fx-assess`: must implement every rule id the NSA pack names (ready);
