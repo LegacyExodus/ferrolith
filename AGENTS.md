@@ -14,6 +14,7 @@ Ferrolith is a deterministic, offline Rust scanner that inventories cryptography
 | Packs and standards | [ADR-0005](docs/adr/0005-requirement-packs.md); `docs/standards/`; the source document | Pack schema check |
 | CI, release | [CI-CD](docs/CI-CD.md) | — |
 | Reviewing a PR | [PR-REVIEW](docs/PR-REVIEW.md) | — |
+| Picking work (claim first, R27) | [QUEUE](docs/QUEUE.md) | `git ls-remote --heads origin "*/<ID>-*"` |
 | Planning, scope, order | [PLAN](docs/PLAN.md); [QUESTIONS](docs/QUESTIONS.md) | — |
 | How we work, tracks, hand-off | [WORKING-METHODS](docs/WORKING-METHODS.md) | — |
 | Why a rule exists | [LESSONS](docs/LESSONS.md) (M1-M18); [ASSUMPTIONS](docs/ASSUMPTIONS.md) | — |
@@ -59,6 +60,8 @@ Each rule cites the lesson (M-number) or audit that made it necessary. Where a r
 - **R24 Text edits.** Scripts in files, never inline; line endings per `.gitattributes`; diffs touch only intended lines. (M18)
 - **R25 Two tracks, never two writers** on one crate or branch ([WORKING-METHODS](docs/WORKING-METHODS.md#2-tracks)). Shared contracts change only in their own PR, reviewed by both people.
 - **R26 Other LLMs advise; probes decide.** Run their probes and triage their reviews; never merge because a model said so.
+- **R27 Claim before you work.** Every piece of work is one [QUEUE.md](docs/QUEUE.md) item, claimed by pushing its branch first. One item, one branch, one PR. Touch only the item's paths. That is how many agents work at once without collisions.
+- **R28 Build only what the item needs.** Do the smallest design that meets the item's "done when". Add no abstraction, option or crate for a future need; add one once two real callers need it. Tests prove behaviour, not structure. (Extends R9.)
 
 ## 3. When unsure
 

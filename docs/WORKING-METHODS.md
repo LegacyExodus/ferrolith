@@ -36,7 +36,7 @@ For people and agents. Short on purpose; the rules live in [../AGENTS.md](../AGE
 **Start (5 minutes):**
 1. `git fetch`; rebase your branch on `main`.
 2. Read `STATUS.md` (your track's section and "Blocked").
-3. Pick the next item from PLAN.md for your track.
+3. Claim the next item of your track in [QUEUE.md](QUEUE.md) (R27): check that its branch does not exist, then push the branch.
 
 **Work (probe first):**
 1. Write or extend a **failing probe** (positive or negative) that shows the need.
