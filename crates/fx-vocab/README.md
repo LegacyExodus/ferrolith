@@ -20,7 +20,16 @@ A false pass costs time; a false skip is a silent miss (R2).
   - **Where a word starts:** after a character that is neither a letter nor a digit, or at a camelCase hump (`getRSA`, `isRsa`). A digit before a term means it sits inside a number, so `0x5c` is not the JOSE `x5c`.
   - **Where a word ends:** before a non-letter, or before a hump (`rsaKey`). Digits may follow (`aes256`).
   - **Not recognized:** lowercase run-ons such as `getrsakey` (assumption A-8).
-  - **Accepted false passes:** all-caps words such as `DESIGN` or `CSRF_DESC`, where `DES` is followed by a capital. Treating them as misses would also lose all-caps run-ons such as `AESKW`.
+  - **Accepted false passes:** all-caps words such as `DESIGN` or `CSRF_DESC`, where `DES` is followed by a capital. Treating them as misses would also lose all-caps run-ons such as `AESKW`. Others measured on real code: minified identifiers named `dh` or `Dh`, the HTML `<keygen>` element in renderer tag lists, and CSS class names containing `subtle`. Narrowing `dh` to upper case would cut about 0.7% of files but could miss `generateKeyPair('dh', …)`.
+
+## Measured (2026-12-03, Windows, release build)
+
+| Tree | Text files | Pass | Prefilter time |
+|---|---|---|---|
+| An npm `node_modules` (809 MB) | 44,517 | 2,242 (5.0%) | 348 MB in 1.49 s |
+| LegacyExodus engine source (TypeScript) | 156 | 26 (17%); 16 of them call `createHash` | 1 MB in 3 ms |
+
+The machine is shared and runs hot, so the times are indicative only (L7).
 - **Registry:** every registered algorithm id (ADR-0008) is a term automatically. Ids of 3 bytes or fewer get `Word`.
 
 ## Changing the vocabulary
