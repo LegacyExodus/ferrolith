@@ -7,16 +7,29 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 ## Track A: engine, packs, outputs, CI
 
 - **Last updated:** 2026-12-03
-- **Merged since last update:** seed commit: docs, ADR-0001..0006, licence, line-ending policy
-- **Open PRs:** [#1](https://github.com/raitaskeen/ferrolith/pull/1) contract freeze (`fx-core`, ADR-0007). It needs both people's approval (R25) and the five freeze decisions listed in the PR.
-- **Verified:** on Windows, offline, toolchain 1.100.0: `cargo fmt --check`, `clippy -D warnings`, 34 tests, rustdoc. Golden ids agree with the independent Node check.
-- **Not verified:** Linux and macOS (no CI yet); an independent JSON Schema validator
-- **Queue, in order:**
-  1. Freeze session on #1. Merge only on the owner's word (R22).
-  2. CI skeleton PR: fmt, clippy, test on 3 OSes, deny, audit, osv-scanner, the golden-id Node check.
-  3. The `main` ruleset, pointing at those checks.
-  4. `fx-intake`, after Q-E5 and Q-E6.
-  5. `fx-packs`, after Q-E7.
+- **Merged since last update:** none. Merging is the owner's (R22).
+- **Open PRs, one stack; merge in this order, rebasing after each:**
+  1. [#1](https://github.com/raitaskeen/ferrolith/pull/1) contract freeze: `fx-core`, ADR-0007, `SkipRecord`. Needs both people's approval (R25) and the freeze decisions in the PR.
+  2. [#3](https://github.com/raitaskeen/ferrolith/pull/3) CI: fmt, clippy, rustdoc, tests on 3 OSes, golden ids, deny, osv-scanner, Dependabot.
+  3. [#4](https://github.com/raitaskeen/ferrolith/pull/4) `fx-intake` (A-01): no-follow walk, budgets, path classes, skip ledger, hostile-repo suite.
+  4. [#2](https://github.com/raitaskeen/ferrolith/pull/2) this queue, the agent loop ([docs/AGENT-LOOP.md](docs/AGENT-LOOP.md)) and this status.
+- **Verified:**
+  - CI green on Linux, Windows and macOS for #3 and #4: 8 of 8 jobs.
+  - Locally on Windows: workspace gate clean; 52 tests (fx-core 36, fx-intake 16).
+- **Not verified:**
+  - an independent JSON Schema validator;
+  - the OneDrive and deduplicated-file read path on Windows (fx-intake README);
+  - advisories locally (offline).
+- **Decisions waiting on the owner:**
+  - Q-E5 (proposed: SHA-256);
+  - Q-E6 (proposed: skip and list);
+  - Q-E7 (pack format: the `toml` crate is in the offline cache, and no YAML crate is);
+  - W0-4 (`main` ruleset, after #3 merges).
+- **Next, in order:**
+  1. A-02 `fx-vocab` prefilter (ready);
+  2. A-06 pipeline (after #4 merges);
+  3. A-03 `fx-packs` (after Q-E7).
+- **Working rules:** [AGENT-LOOP.md](docs/AGENT-LOOP.md); claim from [QUEUE.md](docs/QUEUE.md) (R27).
 - **Tools on the owner's PC** (checked 2026-12-03; check before installing anything):
   - **Installed:** rustc/cargo 1.100.0 with clippy and rustfmt, cargo-deny, cargo-audit, cargo-nextest, Node 24, Bun, gh, git, Python.
   - **Not installed:** Docker, osv-scanner, Java.
