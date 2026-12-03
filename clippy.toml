@@ -2,6 +2,11 @@
 # A crate that truly needs one of these outside its outputs allows it locally,
 # with the reason in a comment, and the reviewer checks it (PR-REVIEW.md).
 
+# Tests may unwrap, print and dbg; library code may not (workspace lints).
+allow-unwrap-in-tests = true
+allow-print-in-tests = true
+allow-dbg-in-tests = true
+
 disallowed-types = [
   { path = "std::collections::HashMap", reason = "D1 (ADR-0003): iteration order is random; use BTreeMap or a sorted Vec" },
   { path = "std::collections::HashSet", reason = "D1 (ADR-0003): iteration order is random; use BTreeSet or a sorted Vec" },

@@ -35,12 +35,13 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | W0-1 | A+B | Contract freeze: `fx-core`, schema bundle, ADR-0007 | — | `crates/fx-core`, `docs/adr/0007-*` | Both people approve; merged | in review #1 |
 | W0-2 | A | This queue and the claim rule (R27, R28) | — | `docs/QUEUE.md`, `AGENTS.md`, `docs/WORKING-METHODS.md`, `docs/AGENT-LOOP.md`, `STATUS.md` | Merged | in review #2 |
 | W0-3 | A | CI skeleton: fmt, clippy, tests on 3 OSes, deny, audit, osv-scanner, golden ids | W0-1 | `.github/`, `deny.toml`, `docs/CI-CD.md` | Green on Linux, Windows and macOS | in review #3 |
-| W0-4 | O | `main` ruleset with the required checks (CI-CD §2) | W0-3 | GitHub settings | Checks enforced on `main` | blocked: W0-3 |
+| W0-4 | O | `main` ruleset with the required checks (CI-CD §2). Set it after W0-10: that PR renames `clippy` to `clippy (ubuntu-latest)` and `clippy (windows-latest)`, so a ruleset set earlier would block it | W0-3, W0-10 | GitHub settings | Checks enforced on `main` | blocked: W0-10 |
 | W0-5 | B | Corpus manifest: 15 public repositories pinned by commit, licences recorded | — | `corpus/` | Manifest merged | ready |
 | W0-6 | B | First 10 held-out cases for Track A's code, in the private held-out repository | — | `ferrolith-heldout` | Cases exist; Track A never reads them (R8) | ready |
 | W0-7 | O | Standards notes: IR 8547 tables, CNSA 2.0 tables, RFC 10024, CNSA 2.0 FAQ | — | `docs/standards/` | Every note cites its section | ready |
 | W0-8 | Any | Competitor trials: CBOMkit, IBM Quantum Safe Explorer (if its licence allows), Cloudflare's prompts (public code or a local model only) | — | `docs/competitors.md` | Strengths and misses recorded | ready |
 | W0-9 | O | 10 interview requests; 3 advisor candidates | — | Outside the repo | Sent | ready |
+| W0-10 | A | Stricter lints: lossy casts, catch-all enum arms, `unwrap`, printing in libraries, `#[expect]` with reasons; clippy on Linux and Windows; overflow checks in release | W0-3 | `Cargo.toml`, `clippy.toml`, `.github/workflows/ci.yml`, lint-only fixes | Clippy clean on both OSes; golden ids unchanged | in review |
 
 ## 3. Track A: engine, packs, outputs, CI
 

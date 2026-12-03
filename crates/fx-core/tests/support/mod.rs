@@ -1,5 +1,5 @@
 //! Test data built from a seed, so property tests can shrink and reproduce.
-#![allow(dead_code)]
+#![expect(dead_code, reason = "each test binary uses a different part of the support code")]
 
 pub mod validator;
 
@@ -23,7 +23,11 @@ impl Rng {
     }
 
     pub fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+        if n == 0 {
+            0
+        } else {
+            usize::try_from(self.next() % n as u64).expect("a remainder below n fits in usize")
+        }
     }
 
     pub fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {

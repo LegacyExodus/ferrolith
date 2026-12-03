@@ -128,7 +128,7 @@ impl Validator {
             let types: Vec<&str> = match t {
                 Value::String(t) => vec![t.as_str()],
                 Value::Array(a) => a.iter().filter_map(Value::as_str).collect(),
-                _ => vec![],
+                Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => vec![],
             };
             if !types.iter().any(|t| type_ok(t, x)) {
                 return fail(format!("expected type {types:?}, got {x}"));
