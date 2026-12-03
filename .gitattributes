@@ -1,0 +1,14 @@
+# One line-ending policy from the first commit (lesson M18).
+* text=auto eol=lf
+
+# Probe fixtures must keep their exact bytes: CRLF probes test D5.
+probes/**/crlf/** -text
+
+*.der binary
+*.p12 binary
+*.pfx binary
+*.png binary
+*.jpg binary
+*.avif binary
+*.woff2 binary
+*.zst binary

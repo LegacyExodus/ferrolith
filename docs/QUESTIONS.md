@@ -1,0 +1,107 @@
+# Open questions
+
+The living register. Each question has one resolver and a date it is needed by. The reasoning behind the first set is in the planning repo's critique (`reports/CRITIQUE-AND-HARD-QUESTIONS-2026-12-03.md` §4).
+
+**Resolvers:**
+- **O**: owner;
+- **P**: partner (Track B);
+- **CA**: cryptography advisor (to recruit);
+- **DP**: design partners;
+- **L**: counsel;
+- **E**: engine evidence (probes, corpus, oracle, scale gate);
+- **S**: the standards text itself.
+
+**Status:**
+- `open`
+- `answered` (link the answer)
+- `decided` (link the ADR or PR)
+- `retired` (why)
+
+**Adding one:** next free id in its group; one line; say why it blocks and who resolves it. Answers link to evidence, never to a model's opinion (R26).
+
+---
+
+## Owner decisions (block Week 0)
+
+| Id | Question | Resolver | Needed by | Status |
+|---|---|---|---|---|
+| D-1 | LegacyExodus's role. It stays separate; Ferrolith reuses lessons and probe ideas, not code | O | Week 0 day 1 | **decided** 2026-12-03 |
+| D-2 | Licence: Apache-2.0 for the engine; packs and the readiness DB under the same terms ([LICENSE](../LICENSE)) | O | Before the first commit to the new repo | **decided** 2026-12-03 |
+| D-3 | Product and crate name (`ferrolith` free on crates.io? Trademark search, Q-L4) | O, L | Week 0 | **decided** 2026-12-03 as the working name; the trademark search (Q-L4) and the crates.io check remain |
+| D-4 | Create private repo `raitaskeen/ferrolith` and seed it | O | Week 0 day 1 | **decided** 2026-12-03; done |
+| D-5 | Website concept sign-off: realistic cryostat on porcelain white, stage-by-stage descent (planning repo `website/WEBSITE-PLAN.md`) | O | Before the website build | open |
+| D-6 | Allow AI training crawlers on marketing and docs pages? (search and answer crawlers allowed either way) | O | Website v1 | open |
+| D-7 | Domain and name check before the website build (with D-3, Q-L4) | O, L | Before the website build | open |
+| D-8 | Owner named as author on guides (public personal data) | O | Website v1 | open |
+
+## Accuracy and noise
+
+| Id | Question | Resolver | Needed by | Status |
+|---|---|---|---|---|
+| Q-A1 | The algorithm comes from config, env or a flag. Do we know which one runs? | E, P | v0.1 candidates; v0.3 tracing | open |
+| Q-A2 | Will SHA-1 in git ids, cache keys and ETags be flagged as a vulnerability? | E, P | v0.1 | open |
+| Q-A3 | Do we see through in-house crypto wrappers? | E | v0.1 one hop; v0.3 deeper | open |
+| Q-A4 | Does RSA used inside a dependency count? | P | v0.2 | open |
+| Q-A5 | What false-positive rate should a customer expect? | E | v0.1 (first numbers week 2) | open |
+| Q-A6 | Are generated, vendored and minified code reported? | E | v0.1 | open |
+| Q-A7 | Our traffic is PQ at Cloudflare's edge (or another proxy). Does Ferrolith still flag the code? (compensating controls, X22) | E, O | v0.2 | open |
+| Q-A8 | Which findings can my team fix now, and which wait on a library, vendor or standard? (prerequisites, X18) | E, P | v0.2 | open |
+
+## Workflow and CI
+
+| Id | Question | Resolver | Needed by | Status |
+|---|---|---|---|---|
+| Q-W1 | Can a finding be waived, with reason, owner and expiry, and is that audited? | O, E | v0.2 | open |
+| Q-W2 | Will it flood PRs? (baseline, `--new-since`) | E | v0.2 | open |
+| Q-W3 | Will upgrading Ferrolith create diff noise? (stable ids, rule changelog) | E | v0.1 ids; v0.2 changelog | open |
+| Q-W4 | How fast on a monorepo and in CI? | E | v0.1 | open |
+| Q-W5 | Windows and air-gapped CI? | E | v0.1 | open |
+| Q-W6 | Does the CBOM import into Dependency-Track? | Track A | v0.2 | open |
+
+## Cryptography and standards
+
+| Id | Question | Resolver | Needed by | Status |
+|---|---|---|---|---|
+| Q-C1 | ML-KEM-768 or 1024; ML-DSA-65 or 87, per profile? | CA, S | Pack v0.1; reviewed by v0.2 | open |
+| Q-C2 | Hybrid or pure post-quantum, per authority? Confirm CNSA 2.0's position on pure ML-KEM-1024 | CA, S | v0.1 | open |
+| Q-C3 | JWT migration target while JOSE PQ work is unfinished (RFC 9964; composite-sigs draft) | CA, S | v0.2 | open |
+| Q-C4 | SSH: which OpenSSH versions and KEX names satisfy which profile? | P, S | v0.1 | open |
+| Q-C5 | HSM and KMS support for ML-DSA, per vendor | P, DP | v0.2 | open |
+| Q-C6 | Are the risk-score formulas defensible to a cryptographer? | O, CA | v0.1 published | open |
+| Q-C7 | Side channels and constant-time code: stated out of scope | O | v0.1 | open |
+| Q-C8 | Public web servers: ML-DSA X.509 or Merkle Tree Certificates? Chrome is pursuing MTCs, not X.509 PQ certificates in its public root store | CA, S | Pack v0.1 note; v0.2 rule | open |
+| Q-C9 | After PQ certificates are deployed, which verifiers still accept classical ones (downgrade surface, X11)? | E, CA | v0.2 | open |
+| Q-C10 | Which PQ upgrades will break something (KeyUsage enforcement, large ClientHello, key encodings)? (X19) | E, P | v0.2 | open |
+| Q-C11 | rustls ML-DSA status: "unstable" (Cloudflare matrix, June) or default (Phoronix on 0.23.44)? Check the rustls changelog | P | Readiness DB v0 | open |
+
+## Trust, security and legal
+
+| Id | Question | Resolver | Needed by | Status |
+|---|---|---|---|---|
+| Q-T1 | Proof the engine sends no code anywhere (network-deny test) | E | v0.1 | open |
+| Q-T2 | Can a malicious repository attack the scanner? | E | v0.1 | open |
+| Q-T3 | Will the report stand up in FedRAMP, PCI or SOC 2 audits? | DP, O | v0.3 | open |
+| Q-T4 | When, if ever, may an AI agent patch cryptography? | O | v0.4+ | open |
+| Q-L1 | Is Ferrolith export-controlled (EAR and others)? | L | Before a public alpha | open |
+| Q-L2 | Wording that maps to NSA guidance without implying endorsement | L, O | Website v1 | open |
+| Q-L3 | Liability for a wrong finding; E&O insurance | L | Before the first paid pilot | open |
+| Q-L4 | Trademark search for the name | L | Weeks 0-2 | open |
+
+## Business
+
+| Id | Question | Resolver | Needed by | Status |
+|---|---|---|---|---|
+| Q-B1 | Who buys first, and at what price? (10 interviews, then 3 paid pilots) | O | Weeks 0-4 | open |
+| Q-B2 | Why not IBM Quantum Safe or the free CBOMkit? Shown by benchmark, not claimed | E, O | v0.2 benchmark | open |
+| Q-B3 | Selling to US federal suppliers from Pakistan: through which partners? | L, O | Before federal pitches | open |
+| Q-B4 | Why pay when Cloudflare's discovery prompts are free? (answer: evidence, ground truth, reproducibility, traceability, offline; shown in the X23 benchmark) | O, E | v0.3 benchmark | open |
+| Q-B5 | Should the open ground-truth benchmark (X23) be public from day one, and under which licence? | O, L | v0.3 | open |
+
+## Engineering (added during the build)
+
+| Id | Question | Resolver | Needed by | Status |
+|---|---|---|---|---|
+| Q-E1 | Does `oxc` give stable spans and a per-file arena we can free? **[K]** | P | Track B day 10 | open |
+| Q-E2 | Does `rmcp` meet the read-only MCP needs without pulling async into engine crates? **[K]** | Track A | Track A day 13 | open |
+| Q-E3 | Landlock and seccomp on GitHub's Ubuntu runners: available, or test in a container? **[K]** | Track A | Track A day 14 | open |
+| Q-E4 | Per-file size caps (4 MiB source, 1 MiB config, 256 KiB cert): tuned against the corpus | E | Week 2 | open |

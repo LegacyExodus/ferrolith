@@ -1,0 +1,13 @@
+/target/
+/out/
+**/*.rs.bk
+.cache/
+corpus/.cache/
+fuzz/artifacts/
+fuzz/corpus/
+*.profraw
+.DS_Store
+.idea/
+.vscode/
+.claude/settings.local.json
+.env

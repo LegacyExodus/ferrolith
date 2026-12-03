@@ -1,0 +1,81 @@
+# CI/CD
+
+GitHub Actions. Every gate in [HARNESS.md](HARNESS.md) has a job here. Action versions are pinned by commit SHA; tools in `**[K]**` are to verify when the workflows are written.
+
+---
+
+## 1. Workflows
+
+| File | Trigger | Jobs |
+|---|---|---|
+| `ci.yml` | Pull request, push to `main` | `fmt`, `clippy`, `test` (Linux, Windows, macOS), `probes`, `corpus-small`, `finding-diff`, `determinism`, `scale-pr`, `hostile-repos`, `schemas`, `docs-numbers`, `no-exec-no-net`, `deny`, `audit` |
+| `nightly.yml` | Schedule (daily) | `corpus-full`, `scale-nightly` (50k synthetic plus Ghost), `fuzz` (10 minutes per target), `heldout-full`, `oracle` (v0.2) |
+| `weekly.yml` | Schedule (weekly) | `mutants` (`cargo-mutants` **[K]**), `deps-outdated` report |
+| `codeql.yml` | PR, schedule | CodeQL for Rust **[K: confirm language support]** and Actions. **Paid on private repos [K]:** enabled when the repo goes public or Code Security is licensed |
+| `dependency-review.yml` | PR | Dependency Review (licences, advisories). **Paid on private repos [K]:** until then `osv-scanner` plus `cargo-deny` and `cargo-audit` cover dependencies |
+| `release.yml` | Tag `v*` | `cargo-dist` **[K]** builds for 3 OSes, checksums, our own SBOM and CBOM, artifact attestations **[K]**, draft GitHub release (published only by the owner) |
+
+---
+
+## 2. Required checks on `main`
+
+`fmt`, `clippy`, `test (ubuntu)`, `test (windows)`, `test (macos)`, `probes`, `corpus-small`, `finding-diff`, `determinism`, `scale-pr`, `hostile-repos`, `schemas`, `docs-numbers`, `no-exec-no-net`, `deny`, `audit`, `osv-scanner`. Add `dependency-review` and `codeql` the day the repo goes public (or Code Security is licensed).
+
+**Branch ruleset for `main`:**
+- PRs required, with 1 approving review from CODEOWNERS on core paths;
+- linear history, squash merges;
+- no force-push, no deletion;
+- required checks as above;
+- stale approvals dismissed on new commits.
+
+---
+
+## 3. Key jobs in detail
+
+| Job | What it does | Fails when |
+|---|---|---|
+| `probes` | Runs every probe pair; checks every rule has at least one positive and one negative probe | Any probe fails; a rule lacks a pair |
+| `corpus-small` + `finding-diff` | Builds base and head; runs both on the small corpus; diffs findings | Any lost finding without the owner's `findings-lost-explained` label; gains are listed in the job summary |
+| `determinism` | Matrix: 2 runs × {1, N threads} on each OS, plus a CRLF checkout of one corpus repo; byte comparison of all outputs | Any byte differs (environment block excluded) |
+| `scale-pr` | Release binary on 10k synthetic files as a child process; OS peak RSS and time; compares to `main`'s last run | Over budget, or slope above 2× from 10k to 50k (nightly) |
+| `hostile-repos` | Symlink loops, junctions, case collisions, NFD names, huge files, deep trees, bad ignore files, parser bombs | A crash, hang, unlisted skip, or a write outside the output folder |
+| `no-exec-no-net` | Searches engine crates for process and socket APIs outside the allow-list; on Linux runs a scan under a network-deny namespace | Any match or network attempt |
+| `docs-numbers` | Regenerates `docs/numbers.json`; checks README and docs reference it, with no hand-typed measured numbers | A drift |
+| `deny` / `audit` | `cargo-deny` (licences, bans, duplicate versions, sources) and `cargo-audit` (advisories) | Any violation |
+
+---
+
+## 4. Security of CI itself
+
+- `permissions: read-all` by default; jobs request only what they need.
+- Never `pull_request_target` with a checkout of PR code.
+- No secrets in PR jobs. The held-out repository is read through a read-only deploy key, only on `push` and scheduled runs and on PRs from branches in this repository (never forks).
+- Third-party actions pinned by SHA; Dependabot keeps them current.
+- Corpus fetching runs in its own setup job with network access. The engine job runs without network (Linux) and reads the cache only.
+
+---
+
+## 5. Caching and speed
+
+- `Swatinem/rust-cache` **[K]** for builds; the corpus cache is keyed by `corpus/manifest.toml`'s hash.
+- PR jobs stay under about 15 minutes end to end. Heavy work moves to the nightly run.
+- CI runners have no GPU and vary in speed. Scale budgets compare against `main`'s recent runs on the same runner type, with one retry for timing.
+
+---
+
+## 6. Release (CD)
+
+1. The owner decides to release. Version bump PR: `CHANGELOG.md` and **`RULES-CHANGELOG.md`** (every rule added, changed or retired, with the effect on finding ids).
+2. Tag `vX.Y.Z` on `main` → `release.yml` builds, attests and creates a **draft** release.
+3. The owner checks the draft (install test on a clean Windows machine; `fx --version`; a sample scan) and publishes it.
+4. Later: crates.io, Homebrew, `winget`. Each needs the owner's go-ahead the first time.
+
+**Website** (separate repo `ferrolith-web`): the build and Playwright suite run on each PR. Deploy to Cloudflare Pages from `main` only after the owner approves the change.
+
+---
+
+## 7. Toolchain
+
+- `rust-toolchain.toml` pins the stable version; MSRV is set in `Cargo.toml`.
+- `Cargo.lock` is committed; every build uses `--locked`.
+- Release builds use `--remap-path-prefix` and fixed build metadata, so two builds compare equal (D10).
