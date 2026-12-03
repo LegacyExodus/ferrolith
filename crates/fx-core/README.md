@@ -4,6 +4,7 @@ The shared contract: every type that crosses a crate boundary.
 
 | Module | What |
 |---|---|
+| `algo` | `ALGORITHMS`, the registry of algorithm ids: family, roles, Shor exposure ([ADR-0008](../../docs/adr/0008-algorithm-registry.md)) |
 | `fact` | `Fact`, `Payload` (`crypto-use`, `dependency`), `Resolved<T>`, `PathClass`, `UsageContext`, `Via`, `Role`, `Step` |
 | `finding` | `Finding`, `Evidence`, `Compliance`, `Route`, `Severity` |
 | `pack` | `PackRecord` and its parts (ADR-0005) |

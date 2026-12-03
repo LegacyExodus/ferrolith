@@ -228,6 +228,14 @@ impl Payload {
         if let Payload::CryptoUse(c) = self {
             c.algorithm.check("CryptoUse.algorithm")?;
             c.role.check("CryptoUse.role")?;
+            if let (Some(alg), Some(role)) = (&c.algorithm.value, c.role.value)
+                && !alg.info().roles.contains(&role)
+            {
+                return Err(ContractError::new(
+                    "CryptoUse",
+                    format!("{alg} cannot play the role {role} (ADR-0008)"),
+                ));
+            }
             c.provider.check("CryptoUse.provider")?;
             for v in c.params.values() {
                 v.check("CryptoUse.params")?;

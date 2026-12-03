@@ -135,9 +135,12 @@ pub fn payload(rng: &mut Rng) -> Payload {
         });
         params.insert(name, value);
     }
+    // The role is one the algorithm can play (ADR-0008).
+    let algorithm = resolved(rng, |r| AlgorithmId::new(*r.pick(ALGS)).expect("alg"));
+    let roles = algorithm.value.as_ref().map_or(Role::ALL, |a| a.info().roles);
     Payload::CryptoUse(CryptoUse {
-        algorithm: resolved(rng, |r| AlgorithmId::new(*r.pick(ALGS)).expect("alg")),
-        role: resolved(rng, |r| *r.pick(Role::ALL)),
+        algorithm,
+        role: resolved(rng, |r| *r.pick(roles)),
         params,
         provider: resolved(rng, |r| ProviderId::new(*r.pick(PROVIDERS)).expect("provider")),
         symbol: if rng.chance(2) {
@@ -294,6 +297,9 @@ pub fn pack_record(rng: &mut Rng) -> PackRecord {
         })
         .collect();
     let text = |s: &str| Text::new(s).expect("text");
+    let algorithms = sorted_subset(rng, &algs, false);
+    // A key-size bound needs algorithms to bound.
+    let bound = if algorithms.is_empty() { 0 } else { rng.below(4) };
     PackRecord {
         schema_version: SchemaVersion,
         id: ClauseId::new(*rng.pick(CLAUSES)).expect("clause"),
@@ -304,10 +310,10 @@ pub fn pack_record(rng: &mut Rng) -> PackRecord {
         },
         summary: text("An example clause used only by the schema tests."),
         applies_to: AppliesTo {
-            algorithms: sorted_subset(rng, &algs, true),
+            algorithms,
             roles: sorted_subset(rng, Role::ALL, false),
             contexts: sorted_subset(rng, UsageContext::ALL, false),
-            key_bits: match rng.below(4) {
+            key_bits: match bound {
                 0 => None,
                 1 => Some(BitsRange {
                     min: Some(2048),

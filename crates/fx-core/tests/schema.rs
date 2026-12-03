@@ -103,6 +103,12 @@ fn every_vocabulary_matches_the_schema() {
     );
     assert_eq!(list("Outcome"), wire(Outcome::ALL, Outcome::as_str));
     assert_eq!(list("SkipReason"), wire(SkipReason::ALL, SkipReason::as_str));
+    let registry: Vec<String> = ALGORITHMS.iter().map(|a| a.id.to_owned()).collect();
+    assert_eq!(
+        list("AlgorithmId"),
+        registry,
+        "schema enum = algorithm registry (ADR-0008)"
+    );
 
     let branches = |def: &str, key: &str| -> Vec<String> {
         bundle["$defs"][def]["oneOf"]
@@ -208,6 +214,9 @@ fn bad_facts_are_refused_by_both_the_schema_and_fx_core() {
         ("uppercase algorithm", |v| {
             v["payload"]["algorithm"]["value"] = json!("RSA")
         }),
+        ("unregistered algorithm", |v| {
+            v["payload"]["algorithm"]["value"] = json!("ecdsa-p-256")
+        }),
         ("whitespace in symbol", |v| {
             v["payload"]["symbol"] = json!("create Sign")
         }),
@@ -247,6 +256,9 @@ fn what_only_fx_core_can_refuse() {
         ("known value without via", |v| v["payload"]["role"]["via"] = Value::Null),
         ("start after end", |v| v["span"]["start"] = json!(10_000)),
         ("NFD path", |v| v["file"] = json!("src/cafe\u{301}.ts")),
+        ("a role the algorithm cannot play", |v| {
+            v["payload"]["role"]["value"] = json!("hash")
+        }),
     ];
     for (name, mutate) in mutations {
         let mut bad = good.clone();
@@ -306,7 +318,6 @@ fn bad_pack_records_are_refused() {
     let good = serde_json::to_value(pack_record(&mut rng)).expect("json");
     assert_eq!(validate("#/$defs/PackRecord", &good), Ok(()));
     let both: &[Mutation] = &[
-        ("no algorithms", |v| v["applies_to"]["algorithms"] = json!([])),
         ("no profiles", |v| v["profiles"] = json!([])),
         ("bad date", |v| {
             v["dates"] = json!([{"date": "2030-13-01", "effect": "disallowed"}])
@@ -339,6 +350,10 @@ fn bad_pack_records_are_refused() {
         }),
         ("min above max", |v| {
             v["applies_to"]["key_bits"] = json!({"min": 4096, "max": 2048})
+        }),
+        ("a size bound with no algorithms to bound", |v| {
+            v["applies_to"]["algorithms"] = json!([]);
+            v["applies_to"]["key_bits"] = json!({"max": 3071});
         }),
     ];
     for (name, mutate) in only_rust {

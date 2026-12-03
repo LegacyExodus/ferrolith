@@ -14,7 +14,7 @@
       "maxLength": 4096,
       "pattern": "^(?:[^/.\\\\\\u0000-\\u001F\\u007F-\\u009F][^/\\\\\\u0000-\\u001F\\u007F-\\u009F]*|\\.[^/.\\\\\\u0000-\\u001F\\u007F-\\u009F][^/\\\\\\u0000-\\u001F\\u007F-\\u009F]*|\\.\\.[^/\\\\\\u0000-\\u001F\\u007F-\\u009F]+)(?:/(?:[^/.\\\\\\u0000-\\u001F\\u007F-\\u009F][^/\\\\\\u0000-\\u001F\\u007F-\\u009F]*|\\.[^/.\\\\\\u0000-\\u001F\\u007F-\\u009F][^/\\\\\\u0000-\\u001F\\u007F-\\u009F]*|\\.\\.[^/\\\\\\u0000-\\u001F\\u007F-\\u009F]+))*$"
     },
-    "AlgorithmId": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
+    "AlgorithmId": { "type": "string", "enum": ["3des","aes","aes-128","aes-192","aes-256","argon2d","argon2i","argon2id","bcrypt","blake2b","blake2s","blake3","blowfish","bls12-381","bn254","chacha20","chacha20-poly1305","cmac","des","dh","dsa","ecdh","ecdh-brainpoolp256r1","ecdh-brainpoolp384r1","ecdh-brainpoolp512r1","ecdh-p256","ecdh-p384","ecdh-p521","ecdh-secp256k1","ecdsa","ecdsa-brainpoolp256r1","ecdsa-brainpoolp384r1","ecdsa-brainpoolp512r1","ecdsa-p256","ecdsa-p384","ecdsa-p521","ecdsa-secp256k1","ed25519","ed448","hkdf","hmac","hss","kmac128","kmac256","lms","md4","md5","ml-dsa","ml-dsa-44","ml-dsa-65","ml-dsa-87","ml-kem","ml-kem-1024","ml-kem-512","ml-kem-768","pbkdf2","poly1305","rc2","rc4","ripemd-160","rsa","scrypt","secp256r1mlkem768","secp384r1mlkem1024","sha-1","sha-224","sha-256","sha-384","sha-512","sha-512/224","sha-512/256","sha3-224","sha3-256","sha3-384","sha3-512","shake128","shake256","slh-dsa","slh-dsa-sha2-128f","slh-dsa-sha2-128s","slh-dsa-sha2-192f","slh-dsa-sha2-192s","slh-dsa-sha2-256f","slh-dsa-sha2-256s","slh-dsa-shake-128f","slh-dsa-shake-128s","slh-dsa-shake-192f","slh-dsa-shake-192s","slh-dsa-shake-256f","slh-dsa-shake-256s","x25519","x25519kyber768draft00","x25519mlkem768","x448","xmss","xmss-mt"] },
     "ParamName": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
     "ProviderId": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
     "StepId": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9][a-z0-9._:/@+-]*$" },
@@ -234,7 +234,7 @@
     "AppliesTo": {
       "type": "object", "additionalProperties": false, "required": ["algorithms", "roles", "contexts"],
       "properties": {
-        "algorithms": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/AlgorithmId" } },
+        "algorithms": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/AlgorithmId" } },
         "roles": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/Role" } },
         "contexts": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/UsageContext" } },
         "key_bits": { "$ref": "#/$defs/BitsRange" }

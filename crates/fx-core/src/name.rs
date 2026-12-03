@@ -52,9 +52,10 @@ pub(crate) fn text(value: &str) -> Result<(), String> {
 }
 
 string_type! {
-    /// A canonical algorithm name, such as `rsa`, `ecdsa`, `ml-kem-768` or
-    /// `x25519mlkem768`. The vocabulary lives in `fx-vocab`, not here.
-    pub struct AlgorithmId, max = 64, check = lower;
+    /// A canonical algorithm name, such as `rsa`, `ecdsa-p384`, `ml-kem-768` or
+    /// `x25519mlkem768`: registered ids only ([`crate::ALGORITHMS`], ADR-0008).
+    /// `fx-vocab` maps the spellings found in files onto these ids.
+    pub struct AlgorithmId, max = 64, check = crate::algo::registered;
 }
 string_type! {
     /// A parameter name, such as `key-bits`, `curve` or `position`.
@@ -127,8 +128,8 @@ mod tests {
         for bad in ["", "RSA", "-rsa", "rsa 2048", "rsa\n", "é", ".hidden"] {
             assert!(RuleId::new(bad).is_err(), "{bad:?}");
         }
-        assert!(AlgorithmId::new("a".repeat(64)).is_ok());
-        assert!(AlgorithmId::new("a".repeat(65)).is_err());
+        assert!(RuleId::new("a".repeat(128)).is_ok());
+        assert!(RuleId::new("a".repeat(129)).is_err());
     }
 
     #[test]
