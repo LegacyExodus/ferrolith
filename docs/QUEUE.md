@@ -49,7 +49,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | Id | Item | Needs | Paths | Done when | Status |
 |---|---|---|---|---|---|
 | A-01 | `fx-intake`: byte-sorted walk, path classes, byte budget, skip ledger, symlinks, case and normalization collisions (D3, D13-D15) | W0-1; Q-E5, Q-E6 (defaults proposed in the PR) | `crates/fx-intake` | Hostile-repo tests pass on 3 OSes | done #4 |
-| A-02 | `fx-vocab`: Aho-Corasick prefilter over API names, OIDs, PEM headers and algorithm strings | W0-1 | `crates/fx-vocab` | No probe's file is ever filtered out | ready |
+| A-02 | `fx-vocab`: Aho-Corasick prefilter over API names, OIDs, PEM headers and algorithm strings | W0-1 | `crates/fx-vocab` | No probe's file is ever filtered out | done #11 |
 | A-03 | `fx-packs`: loader, digest, NSA PP-26-4956 records | W0-1, W0-11; Q-E7 (TOML) | `crates/fx-packs`, `packs/nsa/` | Every record cites its section | done #7 |
 | A-04 | CNSA 2.0 and 1.0 records; IR 8547 date records (only clauses read) | A-03, W0-7 | `packs/` | Reviewed by the partner | blocked: W0-7 |
 | A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts; a test fails if any built-in pack names a rule id it does not implement | ready |
@@ -63,6 +63,8 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-13 | Scale gate | A-06, A-11 | `crates/fx-bench`, `.github/` | Required | blocked: A-11 |
 | A-14 | `fx-mcp`, read-only | A-11 | `crates/fx-mcp` | Driven end to end by Claude Code | blocked: A-11 |
 | A-15 | Linux self-sandbox; network-deny test | A-11 | `crates/fx-cli` | Sandbox test green | blocked: A-11 |
+| A-16 | `fx-vocab` spelling map: surface spellings, JOSE and TLS names, OIDs → registry ids, with the role where a name alone is ambiguous (ADR-0008 §4) | A-02 | `crates/fx-vocab` | Every mapped id is registered; each table cites its source (RFC 7518, IANA TLS groups, OID registries) | ready |
+| A-17 | `prefilter-recall` gate: run the corpus with the prefilter on and off and compare the facts; add the job to `docs/CI-CD.md` | A-02, A-06, B-07 | `crates/fx-pipeline/tests/`, `.github/`, `docs/CI-CD.md` | The facts are byte-identical; the job is required in CI | blocked: A-06, B-07 |
 
 ## 4. Track B: extractors, corpus, evidence
 

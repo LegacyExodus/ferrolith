@@ -1,0 +1,20 @@
+[package]
+name = "fx-vocab"
+description = "Ferrolith vocabulary: the crypto terms and the Aho-Corasick prefilter that lets language extractors skip files without them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+aho-corasick.workspace = true
+fx-core.workspace = true
+
+[dev-dependencies]
+fx-intake.workspace = true
+regex.workspace = true
+
+[lints]
+workspace = true
