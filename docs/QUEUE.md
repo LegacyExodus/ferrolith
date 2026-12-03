@@ -32,28 +32,28 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 
 | Id | Track | Item | Needs | Paths | Done when | Status |
 |---|---|---|---|---|---|---|
-| W0-1 | A+B | Contract freeze: `fx-core`, schema bundle, ADR-0007 | — | `crates/fx-core`, `docs/adr/0007-*` | Both people approve; merged | in review #1 |
-| W0-2 | A | This queue and the claim rule (R27, R28) | — | `docs/QUEUE.md`, `AGENTS.md`, `docs/WORKING-METHODS.md`, `docs/AGENT-LOOP.md`, `STATUS.md` | Merged | in review #2 |
-| W0-3 | A | CI skeleton: fmt, clippy, tests on 3 OSes, deny, audit, osv-scanner, golden ids | W0-1 | `.github/`, `deny.toml`, `docs/CI-CD.md` | Green on Linux, Windows and macOS | in review #3 |
-| W0-4 | O | `main` ruleset with the required checks (CI-CD §2). Set it after W0-10: that PR renames `clippy` to `clippy (ubuntu-latest)` and `clippy (windows-latest)`, so a ruleset set earlier would block it | W0-3, W0-10 | GitHub settings | Checks enforced on `main` | blocked: W0-10 |
+| W0-1 | A+B | Contract freeze: `fx-core`, schema bundle, ADR-0007 | — | `crates/fx-core`, `docs/adr/0007-*` | Both people approve; merged | done #1 |
+| W0-2 | A | This queue and the claim rule (R27, R28) | — | `docs/QUEUE.md`, `AGENTS.md`, `docs/WORKING-METHODS.md`, `docs/AGENT-LOOP.md`, `STATUS.md` | Merged | done #2 |
+| W0-3 | A | CI skeleton: fmt, clippy, tests on 3 OSes, deny, audit, osv-scanner, golden ids | W0-1 | `.github/`, `deny.toml`, `docs/CI-CD.md` | Green on Linux, Windows and macOS | done #3 |
+| W0-4 | O | `main` ruleset with the required checks (CI-CD §2). Set it after W0-10: that PR renames `clippy` to `clippy (ubuntu-latest)` and `clippy (windows-latest)`, so a ruleset set earlier would block it | W0-3, W0-10 | GitHub settings | Checks enforced on `main` | done #10 |
 | W0-5 | B | Corpus manifest: 15 public repositories pinned by commit, licences recorded | — | `corpus/` | Manifest merged | ready |
 | W0-6 | B | First 10 held-out cases for Track A's code, in the private held-out repository | — | `ferrolith-heldout` | Cases exist; Track A never reads them (R8) | ready |
 | W0-7 | O | Standards notes: IR 8547 tables, CNSA 2.0 tables, RFC 10024, CNSA 2.0 FAQ | — | `docs/standards/` | Every note cites its section | ready |
 | W0-8 | Any | Competitor trials: CBOMkit, IBM Quantum Safe Explorer (if its licence allows), Cloudflare's prompts (public code or a local model only) | — | `docs/competitors.md` | Strengths and misses recorded | ready |
 | W0-9 | O | 10 interview requests; 3 advisor candidates | — | Outside the repo | Sent | ready |
-| W0-10 | A | Stricter lints: lossy casts, catch-all enum arms, `unwrap`, printing in libraries, `#[expect]` with reasons; clippy on Linux and Windows; overflow checks in release | W0-3 | `Cargo.toml`, `clippy.toml`, `.github/workflows/ci.yml`, lint-only fixes | Clippy clean on both OSes; golden ids unchanged | in review #5 |
-| W0-11 | A+B | Algorithm registry (ADR-0008): registered ids only, role check, schema enum generated from it | W0-1 | `crates/fx-core`, `docs/adr/0008-*` | Both people approve; schema and registry equal | in review #6 |
+| W0-10 | A | Stricter lints: lossy casts, catch-all enum arms, `unwrap`, printing in libraries, `#[expect]` with reasons; clippy on Linux and Windows; overflow checks in release | W0-3 | `Cargo.toml`, `clippy.toml`, `.github/workflows/ci.yml`, lint-only fixes | Clippy clean on both OSes; golden ids unchanged | done #5 |
+| W0-11 | A+B | Algorithm registry (ADR-0008): registered ids only, role check, schema enum generated from it | W0-1 | `crates/fx-core`, `docs/adr/0008-*` | Both people approve; schema and registry equal | done #6 |
 
 ## 3. Track A: engine, packs, outputs, CI
 
 | Id | Item | Needs | Paths | Done when | Status |
 |---|---|---|---|---|---|
-| A-01 | `fx-intake`: byte-sorted walk, path classes, byte budget, skip ledger, symlinks, case and normalization collisions (D3, D13-D15) | W0-1; Q-E5, Q-E6 (defaults proposed in the PR) | `crates/fx-intake` | Hostile-repo tests pass on 3 OSes | in review #4 |
+| A-01 | `fx-intake`: byte-sorted walk, path classes, byte budget, skip ledger, symlinks, case and normalization collisions (D3, D13-D15) | W0-1; Q-E5, Q-E6 (defaults proposed in the PR) | `crates/fx-intake` | Hostile-repo tests pass on 3 OSes | done #4 |
 | A-02 | `fx-vocab`: Aho-Corasick prefilter over API names, OIDs, PEM headers and algorithm strings | W0-1 | `crates/fx-vocab` | No probe's file is ever filtered out | done #11 |
-| A-03 | `fx-packs`: loader, digest, NSA PP-26-4956 records | W0-1, W0-11; Q-E7 (TOML) | `crates/fx-packs`, `packs/nsa/` | Every record cites its section | in review #7 |
-| A-04 | CNSA 2.0 and 1.0 records; IR 8547 date records (only clauses read) | A-03, W0-7 | `packs/` | Reviewed by the partner | blocked: A-03 |
-| A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts; a test fails if any built-in pack names a rule id it does not implement | blocked: A-03 |
-| A-06 | Pipeline: rayon workers, bounded channel, shard writer, k-way merge (ADR-0002). ARCHITECTURE §3 names no crate for it; the proposal is `fx-pipeline` | A-01 | `crates/fx-pipeline` | `--threads 1` equals N threads byte for byte | blocked: A-01 |
+| A-03 | `fx-packs`: loader, digest, NSA PP-26-4956 records | W0-1, W0-11; Q-E7 (TOML) | `crates/fx-packs`, `packs/nsa/` | Every record cites its section | done #7 |
+| A-04 | CNSA 2.0 and 1.0 records; IR 8547 date records (only clauses read) | A-03, W0-7 | `packs/` | Reviewed by the partner | blocked: W0-7 |
+| A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts; a test fails if any built-in pack names a rule id it does not implement | ready |
+| A-06 | Pipeline: rayon workers, bounded channel, shard writer, k-way merge (ADR-0002). ARCHITECTURE §3 names no crate for it; the proposal is `fx-pipeline` | A-01 | `crates/fx-pipeline` | `--threads 1` equals N threads byte for byte | ready |
 | A-07 | Determinism matrix job | A-06 | `.github/` | Required and green | blocked: A-06 |
 | A-08 | `fx-report`: findings JSON and NDJSON, CSV inventory | A-05 | `crates/fx-report` | Schema-validated | blocked: A-05 |
 | A-09 | CycloneDX 1.7 CBOM and SARIF 2.1.0 | A-08 | `crates/fx-report` | Valid against the official schemas | blocked: A-08 |
@@ -69,13 +69,13 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 
 | Id | Item | Needs | Paths | Done when | Status |
 |---|---|---|---|---|---|
-| B-01 | `fx-x509`: PEM and DER certificates, keys, CSRs; ML-DSA key encodings; MTC recognition (X21) | W0-1; Q-E8 | `crates/fx-x509`, `probes/x509/` | Probe pairs per rule | blocked: W0-1 |
-| B-02 | `fx-config`: nginx, Apache, HAProxy, `openssl.cnf`, `sshd_config`, strongSwan; PQ group order (X20) | W0-1 | `crates/fx-config`, `probes/config/` | Unknown directives listed, not ignored | blocked: W0-1 |
+| B-01 | `fx-x509`: PEM and DER certificates, keys, CSRs; ML-DSA key encodings; MTC recognition (X21) | W0-1; Q-E8 | `crates/fx-x509`, `probes/x509/` | Probe pairs per rule | blocked: Q-E8 |
+| B-02 | `fx-config`: nginx, Apache, HAProxy, `openssl.cnf`, `sshd_config`, strongSwan; PQ group order (X20) | W0-1 | `crates/fx-config`, `probes/config/` | Unknown directives listed, not ignored | ready |
 | B-03 | `fx-config`: Kubernetes ingress, `java.security`, Spring TLS | B-02 | `crates/fx-config`, `probes/config/` | Probes pass | blocked: B-02 |
-| B-04 | `fx-deps`: npm, pnpm, yarn, Cargo, Go, pip and Poetry, Maven lockfiles | W0-1 | `crates/fx-deps`, `probes/deps/` | Exact versions, no network | blocked: W0-1 |
+| B-04 | `fx-deps`: npm, pnpm, yarn, Cargo, Go, pip and Poetry, Maven lockfiles | W0-1 | `crates/fx-deps`, `probes/deps/` | Exact versions, no network | ready |
 | B-05 | Readiness DB v0: 30 libraries, each claim with a source URL and a checked date | — | `data/readiness/` | Schema-checked | ready |
 | B-06 | Corpus run; every finding triaged by hand | W0-5, A-06, B-01, B-02, B-04 | `corpus/` | Triage log committed | blocked: A-06 |
-| B-07 | `fx-lang-js` on `oxc` (beta) | W0-1; Q-E1, Q-T5 | `crates/fx-lang-js`, `probes/js/` | Probe pairs per API | blocked: W0-1 |
+| B-07 | `fx-lang-js` on `oxc` (beta) | W0-1; Q-E1, Q-T5 | `crates/fx-lang-js`, `probes/js/` | Probe pairs per API | blocked: Q-E1, Q-T5 |
 | B-08 | Held-out run for Track A's code | W0-6, A-11 | `ferrolith-heldout` | Results recorded separately | blocked: A-11 |
 | B-09 | JS/TS precision on the triaged corpus, with denominators | B-06, B-07 | `docs/numbers.json` via CI | In the scorecard | blocked: B-07 |
 

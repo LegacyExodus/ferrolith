@@ -25,12 +25,12 @@ GitHub Actions. Every gate in [HARNESS.md](HARNESS.md) has a job here. Action ve
 
 **Minutes [E]:** private repositories bill macOS minutes at 10× and Windows at 2×. If the monthly allowance runs short, move `test (macos)` to pushes on `main` and the nightly run, and keep Linux and Windows on every PR.
 
-**Branch ruleset for `main`:**
-- PRs required, with 1 approving review from CODEOWNERS on core paths;
-- linear history, squash merges;
-- no force-push, no deletion;
-- required checks as above;
-- stale approvals dismissed on new commits.
+**Branch ruleset for `main`** (live since 2026-12-03, ruleset `main`, W0-4). Nobody bypasses it, admins included.
+- Every change goes through a PR.
+- 0 approvals while one person has write access, because GitHub never lets an author approve their own PR. When the partner joins, raise this to 1 and add CODEOWNERS for core paths. Until then one account is every gate: lesson M6, an open gap. Stale approvals are dismissed on new commits.
+- The live checks above are required, by the exact names GitHub reports, and only from GitHub Actions. A branch need not be up to date with `main` before merging.
+- No force-push, no deletion.
+- **Merging:** use a merge commit for stacked PRs, because squashing makes the next PR in the stack conflict. Squash is fine for a single PR. Linear history is not required.
 
 ---
 
