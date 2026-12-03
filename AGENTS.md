@@ -16,6 +16,7 @@ Ferrolith is a deterministic, offline Rust scanner that inventories cryptography
 | Packs and standards | [packs/README](packs/README.md); [ADR-0005](docs/adr/0005-requirement-packs.md); `docs/standards/`; the source document | `cargo test -p fx-packs` (pinned digests) |
 | CI, release | [CI-CD](docs/CI-CD.md) | — |
 | Reviewing a PR | [PR-REVIEW](docs/PR-REVIEW.md) | — |
+| Independent audit (second account, cloud) | [audits/README](docs/audits/README.md): write scope, topics, report format | The local gate, on the audited commit |
 | Picking work (claim first, R27) | [QUEUE](docs/QUEUE.md) | `git ls-remote --heads origin "*/<ID>-*"` |
 | Working through the queue unattended | [AGENT-LOOP](docs/AGENT-LOOP.md): the loop, the full local gate, stop conditions | The gate in its §2 |
 | Planning, scope, order | [PLAN](docs/PLAN.md); [QUESTIONS](docs/QUESTIONS.md) | — |
