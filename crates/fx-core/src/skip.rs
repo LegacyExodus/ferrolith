@@ -49,12 +49,21 @@ kebab_enum! {
 }
 
 impl SkipReason {
-    /// The one outcome this reason has.
+    /// The one outcome this reason has. Every reason is listed, so a new one
+    /// does not compile until its outcome is chosen.
     pub const fn outcome(self) -> Outcome {
         match self {
             SkipReason::CaseCollision => Outcome::Scanned,
             SkipReason::LimitExceeded | SkipReason::Malformed | SkipReason::ContractViolation => Outcome::Partial,
-            _ => Outcome::Skipped,
+            SkipReason::Symlink
+            | SkipReason::NotRegularFile
+            | SkipReason::VcsMetadata
+            | SkipReason::TooLarge
+            | SkipReason::TooDeep
+            | SkipReason::Unreadable
+            | SkipReason::UnrepresentablePath
+            | SkipReason::NormalizationCollision
+            | SkipReason::ChangedDuringScan => Outcome::Skipped,
         }
     }
 }

@@ -41,6 +41,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | W0-7 | O | Standards notes: IR 8547 tables, CNSA 2.0 tables, RFC 10024, CNSA 2.0 FAQ | — | `docs/standards/` | Every note cites its section | ready |
 | W0-8 | Any | Competitor trials: CBOMkit, IBM Quantum Safe Explorer (if its licence allows), Cloudflare's prompts (public code or a local model only) | — | `docs/competitors.md` | Strengths and misses recorded | ready |
 | W0-9 | O | 10 interview requests; 3 advisor candidates | — | Outside the repo | Sent | ready |
+| W0-10 | A | Stricter lints: lossy casts, catch-all enum arms, `unwrap`, printing in libraries, `#[expect]` with reasons; clippy on Linux and Windows; overflow checks in release | W0-3 | `Cargo.toml`, `clippy.toml`, `.github/workflows/ci.yml`, lint-only fixes | Clippy clean on both OSes; golden ids unchanged | in review |
 
 ## 3. Track A: engine, packs, outputs, CI
 

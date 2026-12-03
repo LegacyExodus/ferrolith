@@ -21,10 +21,36 @@ unicode-normalization = "0.1.25"
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 regex = "1.13.1"
 
+# CI runs clippy with -D warnings, so every "warn" below fails the build.
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
+unused_qualifications = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+# Determinism: integer arithmetic only in outputs (D7).
 float_arithmetic = "warn"
+# A new enum variant must be handled on purpose, never by a catch-all arm.
+wildcard_enum_match_arm = "warn"
+# Lossy integer casts are silent bugs; use try_from.
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+# No unwrap outside tests: state the invariant with expect, or handle the error.
+unwrap_used = "warn"
+# Libraries never print; the CLI owns stdout and stderr.
+print_stdout = "warn"
+print_stderr = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# Every exception is an #[expect] with a reason, so a stale one fails too.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+
+# Overflow panics in release builds too; a wrapped length or offset is never silent.
+[profile.release]
+overflow-checks = true

@@ -139,7 +139,7 @@ pub struct Finding {
 
 /// Everything in a [`Finding`] except its id and version.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(missing_docs)] // Each field is documented on `Finding`.
+#[expect(missing_docs, reason = "each field is documented on `Finding`")]
 pub struct FindingDraft {
     pub rule: RuleId,
     pub requirement: Vec<ClauseId>,

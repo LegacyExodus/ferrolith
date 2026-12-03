@@ -162,11 +162,10 @@ impl LineIndex {
 
     /// The position of `offset`, clamped to the end of `view`.
     pub fn pos(&self, view: &[u8], offset: u64) -> Pos {
-        let offset = offset.min(view.len() as u64);
-        let line = self.starts.partition_point(|&s| s <= offset);
-        let line_start = self.starts[line - 1];
-        let before = &view[line_start as usize..offset as usize];
-        let col = 1 + before.iter().filter(|b| (**b & 0xC0) != 0x80).count() as u64;
+        let end = usize::try_from(offset).map_or(view.len(), |o| o.min(view.len()));
+        let line = self.starts.partition_point(|&s| s <= end as u64);
+        let start = usize::try_from(self.starts[line - 1]).expect("line starts are offsets into the view");
+        let col = 1 + view[start..end].iter().filter(|b| (**b & 0xC0) != 0x80).count() as u64;
         Pos { line: line as u64, col }
     }
 }
