@@ -8,10 +8,19 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 
 - **Last updated:** 2026-12-03
 - **Merged since last update:** seed commit: docs, ADR-0001..0006, licence, line-ending policy
-- **Open PRs:** —
-- **Verified:** all doc links resolve
-- **Not verified:** no code or CI yet
-- **Next:** contract freeze with Track B; workspace and CI (Track A day 1); then the `main` ruleset, once the required checks exist to point at
+- **Open PRs:** [#1](https://github.com/raitaskeen/ferrolith/pull/1) contract freeze (`fx-core`, ADR-0007). It needs both people's approval (R25) and the five freeze decisions listed in the PR.
+- **Verified:** on Windows, offline, toolchain 1.100.0: `cargo fmt --check`, `clippy -D warnings`, 34 tests, rustdoc. Golden ids agree with the independent Node check.
+- **Not verified:** Linux and macOS (no CI yet); an independent JSON Schema validator
+- **Queue, in order:**
+  1. Freeze session on #1. Merge only on the owner's word (R22).
+  2. CI skeleton PR: fmt, clippy, test on 3 OSes, deny, audit, osv-scanner, the golden-id Node check.
+  3. The `main` ruleset, pointing at those checks.
+  4. `fx-intake`, after Q-E5 and Q-E6.
+  5. `fx-packs`, after Q-E7.
+- **Tools on the owner's PC** (checked 2026-12-03; check before installing anything):
+  - **Installed:** rustc/cargo 1.100.0 with clippy and rustfmt, cargo-deny, cargo-audit, cargo-nextest, Node 24, Bun, gh, git, Python.
+  - **Not installed:** Docker, osv-scanner, Java.
+- **Machine note:** WinLibs gcc sits under a path with a space in it, which breaks Rust linking. For the session, set `GCC_EXEC_PREFIX` to `C:/Users/TECHPL~1/AppData/Local/Microsoft/WinGet/Packages/BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe/mingw64/lib/gcc/` and `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER` to the `x86_64-w64-mingw32-gcc.exe` beside it.
 
 ## Track B: extractors, corpus, evidence
 
@@ -26,7 +35,7 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 
 | Item | Waiting on | Question id |
 |---|---|---|
-| Website build | Owner decisions D-5 to D-8 | [QUESTIONS.md](docs/QUESTIONS.md) |
+| Website build | Owner decisions D-5 to D-8. The owner's 3 Dec brief is in the planning repo, `website/WEBSITE-PLAN.md`, "Owner brief" section | [QUESTIONS.md](docs/QUESTIONS.md) |
 
 ## Latest measured numbers
 
