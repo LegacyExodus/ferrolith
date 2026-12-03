@@ -39,6 +39,7 @@ out/
   facts.ndjson.zst      findings.ndjson      findings.json
   cbom.cdx.json         results.sarif        inventory.csv
   report.html           manifest.json        skipped.ndjson
+  stack.json            (stack profile, PLAN §10.4)
   cache/                (content-hash cache for incremental runs)
 ```
 
@@ -58,13 +59,14 @@ out/
 | `fx-link` | Cross-file summaries and linking | A |
 | `fx-packs` | Pack schema, loader, digest | A |
 | `fx-assess` | Rules, compliance states, scores, views, routes | A |
+| `fx-stack` | Stack profile from facts: languages, package managers, dependencies, runtimes (PLAN §10.4) | A |
 | `fx-report` | All output formats | A |
 | `fx-cli` | Command line (`clap`) | A |
 | `fx-mcp` | Read-only MCP server (`rmcp` **[K]**); the only crate allowed an async runtime | A |
 | `fx-bench` | Corpus runner, finding-diff, determinism and scale harness (dev only) | A |
 | `fx-oracle` | Runtime capture adapters (v0.2) | B |
 
-**Dependency direction:** `core` ← extractors ← `link` ← `assess` ← `report` ← `cli`/`mcp`. Extractors never depend on each other. Only `fx-core` types cross crate boundaries.
+**Dependency direction:** `core` ← extractors ← `link` ← `assess` and `stack` ← `report` ← `cli`/`mcp`. Extractors never depend on each other. Only `fx-core` types cross crate boundaries.
 
 ---
 

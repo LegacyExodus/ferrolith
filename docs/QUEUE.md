@@ -66,6 +66,10 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-15 | Linux self-sandbox; network-deny test | A-11 | `crates/fx-cli` | Sandbox test green | blocked: A-11 |
 | A-16 | `fx-vocab` spelling map: surface spellings, JOSE and TLS names, OIDs → registry ids, with the role where a name alone is ambiguous (ADR-0008 §4) | A-02 | `crates/fx-vocab` | Every mapped id is registered; each table cites its source (RFC 7518, IANA TLS groups, OID registries) | ready |
 | A-17 | `prefilter-recall` gate: run the corpus with the prefilter on and off and compare the facts; add the job to `docs/CI-CD.md` | A-02, A-06, B-07 | `crates/fx-pipeline/tests/`, `.github/`, `docs/CI-CD.md` | The facts are byte-identical; the job is required in CI | blocked: A-06, B-07 |
+| A-18 | Release: `release.yml` builds static binaries for 3 OSes, SHA-256 checksums, artifact attestations, our own SBOM and CBOM; draft release only (PLAN §10.1) | A-11 | `.github/workflows/release.yml`, `Cargo.toml` (dist metadata) | A test tag gives artifacts that `gh attestation verify` accepts and whose checksums match | blocked: A-11 |
+| A-19 | GitHub Action: download, verify, scan, SARIF upload, job summary with denominators, policy gate (PLAN §10.2) | A-09, A-18 | `action/`, `.github/workflows/action-selftest.yml` | Self-test green on 3 OSes; a tampered checksum fails it; held-back results are counted by rule | blocked: A-18 |
+| A-20 | `fx-stack`: the stack profile, `stack.json` and its schema (PLAN §10.4) | A-06, B-04, B-05 | `crates/fx-stack` | Snapshot tests on the corpus; every count prints its denominator; manifest-only dependencies are `declared` | blocked: A-06 |
+| A-21 | Subscription design: the upload schema (no source text), threat model, tenancy, pack feed signing (PLAN §10.3) | A-09; Q-B6 | `docs/SUBSCRIPTION.md` | Owner approves; a test proves the upload schema cannot carry source text | blocked: Q-B6 |
 
 ## 4. Track B: extractors, corpus, evidence
 
