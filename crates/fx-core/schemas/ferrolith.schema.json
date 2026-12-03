@@ -234,7 +234,7 @@
     "AppliesTo": {
       "type": "object", "additionalProperties": false, "required": ["algorithms", "roles", "contexts"],
       "properties": {
-        "algorithms": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/AlgorithmId" } },
+        "algorithms": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/AlgorithmId" } },
         "roles": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/Role" } },
         "contexts": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/UsageContext" } },
         "key_bits": { "$ref": "#/$defs/BitsRange" }

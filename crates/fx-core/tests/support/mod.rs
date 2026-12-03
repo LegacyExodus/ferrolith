@@ -297,6 +297,9 @@ pub fn pack_record(rng: &mut Rng) -> PackRecord {
         })
         .collect();
     let text = |s: &str| Text::new(s).expect("text");
+    let algorithms = sorted_subset(rng, &algs, false);
+    // A key-size bound needs algorithms to bound.
+    let bound = if algorithms.is_empty() { 0 } else { rng.below(4) };
     PackRecord {
         schema_version: SchemaVersion,
         id: ClauseId::new(*rng.pick(CLAUSES)).expect("clause"),
@@ -307,10 +310,10 @@ pub fn pack_record(rng: &mut Rng) -> PackRecord {
         },
         summary: text("An example clause used only by the schema tests."),
         applies_to: AppliesTo {
-            algorithms: sorted_subset(rng, &algs, true),
+            algorithms,
             roles: sorted_subset(rng, Role::ALL, false),
             contexts: sorted_subset(rng, UsageContext::ALL, false),
-            key_bits: match rng.below(4) {
+            key_bits: match bound {
                 0 => None,
                 1 => Some(BitsRange {
                     min: Some(2048),

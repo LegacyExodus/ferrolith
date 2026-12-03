@@ -318,7 +318,6 @@ fn bad_pack_records_are_refused() {
     let good = serde_json::to_value(pack_record(&mut rng)).expect("json");
     assert_eq!(validate("#/$defs/PackRecord", &good), Ok(()));
     let both: &[Mutation] = &[
-        ("no algorithms", |v| v["applies_to"]["algorithms"] = json!([])),
         ("no profiles", |v| v["profiles"] = json!([])),
         ("bad date", |v| {
             v["dates"] = json!([{"date": "2030-13-01", "effect": "disallowed"}])
@@ -351,6 +350,10 @@ fn bad_pack_records_are_refused() {
         }),
         ("min above max", |v| {
             v["applies_to"]["key_bits"] = json!({"min": 4096, "max": 2048})
+        }),
+        ("a size bound with no algorithms to bound", |v| {
+            v["applies_to"]["algorithms"] = json!([]);
+            v["applies_to"]["key_bits"] = json!({"max": 3071});
         }),
     ];
     for (name, mutate) in only_rust {

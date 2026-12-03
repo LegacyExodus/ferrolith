@@ -96,11 +96,12 @@ pub struct BitsRange {
     pub max: Option<u64>,
 }
 
-/// What a clause applies to. Empty `roles` or `contexts` mean any.
+/// What a clause applies to. An empty list means any: an organizational
+/// clause (keep an inventory, name owners) applies to all cryptography.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AppliesTo {
-    /// Algorithms, sorted and unique; at least one.
+    /// Algorithms, sorted and unique; empty means any.
     pub algorithms: Vec<AlgorithmId>,
     /// Roles, sorted and unique; empty means any.
     pub roles: Vec<Role>,
@@ -155,17 +156,16 @@ impl PackRecord {
     pub fn check(&self) -> Result<(), ContractError> {
         let err = |p: &str| Err(ContractError::new("PackRecord", format!("{}: {p}", self.id)));
         let a = &self.applies_to;
-        if !is_sorted_unique(&a.algorithms) {
-            return err("applies_to.algorithms must be non-empty, sorted and unique");
-        }
-        if !a.roles.is_empty() && !is_sorted_unique(&a.roles)
+        if !a.algorithms.is_empty() && !is_sorted_unique(&a.algorithms)
+            || !a.roles.is_empty() && !is_sorted_unique(&a.roles)
             || !a.contexts.is_empty() && !is_sorted_unique(&a.contexts)
         {
-            return err("applies_to.roles and applies_to.contexts must be sorted and unique");
+            return err("applies_to lists must be sorted and unique");
         }
         if let Some(BitsRange { min, max }) = a.key_bits {
             match (min, max) {
                 (None, None) => return err("applies_to.key_bits needs min or max"),
+                _ if a.algorithms.is_empty() => return err("applies_to.key_bits needs algorithms to bound"),
                 (Some(lo), Some(hi)) if lo > hi => return err("applies_to.key_bits.min exceeds max"),
                 _ => {}
             }
