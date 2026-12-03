@@ -49,7 +49,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | Id | Item | Needs | Paths | Done when | Status |
 |---|---|---|---|---|---|
 | A-01 | `fx-intake`: byte-sorted walk, path classes, byte budget, skip ledger, symlinks, case and normalization collisions (D3, D13-D15) | W0-1; Q-E5, Q-E6 (defaults proposed in the PR) | `crates/fx-intake` | Hostile-repo tests pass on 3 OSes | in review #4 |
-| A-02 | `fx-vocab`: Aho-Corasick prefilter over API names, OIDs, PEM headers and algorithm strings | W0-1 | `crates/fx-vocab` | No probe's file is ever filtered out | ready |
+| A-02 | `fx-vocab`: Aho-Corasick prefilter over API names, OIDs, PEM headers and algorithm strings | W0-1 | `crates/fx-vocab` | No probe's file is ever filtered out | claimed |
 | A-03 | `fx-packs`: loader, digest, NSA PP-26-4956 records | W0-1, W0-11; Q-E7 (TOML) | `crates/fx-packs`, `packs/nsa/` | Every record cites its section | in review #7 |
 | A-04 | CNSA 2.0 and 1.0 records; IR 8547 date records (only clauses read) | A-03, W0-7 | `packs/` | Reviewed by the partner | blocked: A-03 |
 | A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts; a test fails if any built-in pack names a rule id it does not implement | blocked: A-03 |
