@@ -45,7 +45,7 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 - **Merged since last update:** —
 - **Open PRs:**
   - [#16](https://github.com/raitaskeen/ferrolith/pull/16) B-04 `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock`;
-  - B-04c `fx-deps`: Go (`go.mod`) and Python (`poetry.lock`, `uv.lock`, `pylock.toml`, `Pipfile.lock`, requirements pins), stacked on #16.
+  - [#17](https://github.com/raitaskeen/ferrolith/pull/17) B-04c `fx-deps`: Go (`go.mod`) and Python (`poetry.lock`, `uv.lock`, `pylock.toml`, `Pipfile.lock`, requirements pins), stacked on #16.
 - **Verified:**
   - 41 probes (26 positive, 15 negative) and 26 hostile-input tests pass;
   - 66 of 66 mutants are caught;
