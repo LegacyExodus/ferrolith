@@ -66,7 +66,7 @@ A byte order mark is skipped, as the package managers skip it. A CRLF checkout g
 | Budget | Behaviour |
 |---|---|
 | `max_bytes` | A larger file stops with `limit-exceeded: bytes` before parsing |
-| `max_depth` | A pre-scan counts bracket nesting outside strings (and TOML comments). Deeper than the budget, or than `PARSER_DEPTH_CEILING` (100), stops with `limit-exceeded: depth`. The JSON parser's own limit (128) is never reached, so a deep file is never misreported as malformed |
+| `max_depth` | A pre-scan counts nesting outside strings (and TOML comments): brackets, and in TOML also the dotted segments of table headers and keys, which nest tables just as brackets do. Deeper than the budget, or than `PARSER_DEPTH_CEILING` (100), stops with `limit-exceeded: depth`. The parsers' own limits (JSON 128 levels; TOML 80 per key path and 80 brackets) are never reached, so a deep file is never misreported as malformed |
 | `max_nodes` | Each lockfile entry read counts one, including nested v1 entries and Cargo workspace members; each `go.mod` directive; each Python package table; each Pipfile category and entry; each requirements line that is not blank |
 
 Text that is not UTF-8 or does not parse, an entry without a version, a value of the wrong shape (an array where npm expects an object), or a name or version the contract refuses (whitespace, control characters, too long) stops with `malformed` at the byte offset. Facts pushed before the stop are kept, and intake lists the file in `skipped.ndjson`.

@@ -4,7 +4,9 @@ mod support;
 
 use fx_core::*;
 use proptest::prelude::*;
-use support::{Rng, fixed_fact, fixed_finding, ndjson, run, sample};
+use support::{
+    Rng, fixed_certificate_fact, fixed_fact, fixed_finding, fixed_protocol_setting_fact, ndjson, run, sample,
+};
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
@@ -143,8 +145,15 @@ fn golden_ids_do_not_drift() {
     assert_eq!(fact.span.digest.to_hex(), GOLDEN_SPAN_DIGEST);
     assert_eq!(fact.id.to_hex(), GOLDEN_FACT_ID);
     assert_eq!(fixed_finding().id.to_hex(), GOLDEN_FINDING_ID);
+    let cert = fixed_certificate_fact();
+    assert_eq!(cert.span.digest.to_hex(), GOLDEN_CERT_SPAN_DIGEST);
+    assert_eq!(cert.id.to_hex(), GOLDEN_CERT_FACT_ID);
+    assert_eq!(fixed_protocol_setting_fact().id.to_hex(), GOLDEN_SETTING_FACT_ID);
 }
 
 const GOLDEN_SPAN_DIGEST: &str = "0624ed9a84760fc46d1712fc1d51e6fc33229157234579870cd2d074ec09929a";
 const GOLDEN_FACT_ID: &str = "c4c450de0ba2246c15111171f4bf5ac1";
 const GOLDEN_FINDING_ID: &str = "06ff60c229dbce7bebd2f466c25edfc0";
+const GOLDEN_CERT_SPAN_DIGEST: &str = "c9b7bf9d834e5a81cabdeb93799e15c517794d75fed3cfaf98b0a11ef3be2924";
+const GOLDEN_CERT_FACT_ID: &str = "ce57f391756f5e379f5d3ac5d86c224e";
+const GOLDEN_SETTING_FACT_ID: &str = "b9b0c35b1097a705eeb44635ccf91630";

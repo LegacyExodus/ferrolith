@@ -58,7 +58,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-03 | `fx-packs`: loader, digest, NSA PP-26-4956 records | W0-1, W0-11; Q-E7 (TOML) | `crates/fx-packs`, `packs/nsa/` | Every record cites its section | done #7 |
 | A-04 | IR 8547 records with dates, from [docs/standards/nist-ir-8547.md](standards/nist-ir-8547.md) (only clauses read; each "Reading" there confirmed first) | A-03, W0-7 | `packs/` | Reviewed by the partner | ready |
 | A-04b | CNSA 2.0 and 1.0 records | A-03, W0-7b | `packs/` | Reviewed by the partner | blocked: W0-7b |
-| A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts; a test fails if any built-in pack names a rule id it does not implement | ready |
+| A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views. Joins a certificate's `crypto-use` facts to its `certificate` fact on `cert-sha256` (Q-E8), so root-only rules (NSA `a3-root-*`) match roots, not every `x509-pki` key; a cipher selector (Q-E30) is unknown to algorithm rules, never compliant | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts; a test fails if any built-in pack names a rule id it does not implement | ready |
 | A-06 | Pipeline: rayon workers, bounded channel, shard writer, k-way merge (ADR-0002). ARCHITECTURE §3 names no crate for it; the proposal is `fx-pipeline` | A-01 | `crates/fx-pipeline` | `--threads 1` equals N threads byte for byte | done #20 |
 | A-07 | Determinism matrix job | A-06 | `.github/` | Required and green | ready |
 | A-08 | `fx-report`: findings JSON and NDJSON, CSV inventory | A-05 | `crates/fx-report` | Schema-validated | blocked: A-05 |
@@ -88,7 +88,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 
 | Id | Item | Needs | Paths | Done when | Status |
 |---|---|---|---|---|---|
-| B-01 | `fx-x509`: PEM and DER certificates, keys, CSRs; ML-DSA key encodings; MTC recognition (X21) | W0-1; Q-E8 | `crates/fx-x509`, `probes/x509/` | Probe pairs per rule | blocked: Q-E8 |
+| B-01 | `fx-x509`: PEM and DER certificates, keys, CSRs; ML-DSA key encodings; MTC recognition (X21) | W0-1; Q-E8 (decided: `certificate` plus one `crypto-use` per algorithm, ADR-0007 §7) | `crates/fx-x509`, `probes/x509/` | Probe pairs per rule | ready |
 | B-02 | `fx-config`: nginx, Apache, HAProxy, `openssl.cnf`, `sshd_config`, strongSwan; PQ group order (X20) | W0-1; B-02a, B-02b, B-02c, B-02d | `crates/fx-config`, `probes/config/` | Unknown directives listed, not ignored | blocked: B-02a, B-02b, B-02c, B-02d |
 | B-02a | `fx-config` crate; nginx (`ssl_*`), Apache httpd (`mod_ssl`) and HAProxy (`ssl-*`, `bind`/`server` options) TLS settings: groups and curves in order (X20), TLS 1.3 suites, protocol versions, cipher strings. A TLS directive it does not interpret is listed, never ignored | W0-1 | `crates/fx-config`, `probes/config/`, `Cargo.toml`, `Cargo.lock` | Probe pairs per directive; on `server-configs-nginx` and HAProxy's own examples every TLS directive is either a fact or listed | in review #30 |
 | B-02b | `openssl.cnf`: `Groups`, `Curves`, `CipherString`, `Ciphersuites`, `MinProtocol`, `MaxProtocol`, `SignatureAlgorithms`, providers (OpenSSL `config(5)`, `SSL_CONF_cmd(3)`) | B-02a | `crates/fx-config`, `probes/config/` | Probe pairs per directive; the `.cnf` files of `openssl`, `oqs-provider` and `node` read with no directive unlisted | blocked: B-02a |
@@ -115,7 +115,7 @@ From [audits/2026-12-04-account-b.md](audits/2026-12-04-account-b.md). AB-01 to 
 | AB-01 | A panicking extractor ends the scan: contain it to its file, as a `contract-violation` record | — | `crates/fx-pipeline` | One panicking file among many gives the facts of the rest, the same for 1 and N threads, and one ledger record | done #24 |
 | AB-02 | Ledger paths over 4,096 characters on disk: fail the run (pipeline) or are cut without a mark (intake). One constructor that never fails | — | `crates/fx-intake`, `crates/fx-pipeline` | A tree with a long NFD path runs to the end; two long names that differ late give two records told apart | done #25 |
 | AB-03 | Prefilter recall: Solidity, PHP, Python `secrets`, Rust `rand` and Swift `SecKey` crypto passes nothing | — | `crates/fx-vocab` | A realistic file per language passes; each new term has a near-miss probe | done #26 |
-| AB-04 | TOML depth by dotted keys and headers is not counted (budget bypassed; deep files `malformed`) | — | `crates/fx-deps` | Dotted depth at the budget passes, one more is `limit-exceeded: depth`, for every TOML extractor | ready |
+| AB-04 | TOML depth by dotted keys and headers is not counted (budget bypassed; deep files `malformed`) | — | `crates/fx-deps` | Dotted depth at the budget passes, one more is `limit-exceeded: depth`, for every TOML extractor | done #27 |
 
 ## Corpus candidates for W0-5
 
