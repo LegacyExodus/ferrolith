@@ -52,6 +52,10 @@ The 421 hits, by class:
 
 A Node script and the Rust audit in `tests/recall.rs` found the same counts in every class. This audit samples recall; the gate that proves it is differential: full extraction with and without the prefilter must give the same facts (QUEUE A-17, once the first extractor runs).
 
+### Built-ins outside JS/TS (AB-03, 2026-12-04)
+
+The audit above read one npm tree and one TypeScript project, so it could not see languages whose crypto lives in built-ins or in modules with plain names. A probe of 35 realistic files in 20 languages and configuration formats found 6 that passed nothing, and the recall test now holds 14 such files: Solidity `keccak256` and `ecrecover` (secp256k1 ECDSA); PHP `password_hash`, `password_verify` and `random_bytes`; Python `secrets` and `os.urandom`; Rust `OsRng`, `thread_rng` and `getrandom`; libsodium `randombytes_buf`; Swift `SecKey…`; Ruby `SecureRandom`. Each has a term, and each term has a near miss in `PLAIN` that must not pass.
+
 ## Changing the vocabulary
 
 - **Adding a term is always safe:** it only passes more files. Add a line to `CRYPTO` in `tests/recall.rs` for the idiom it covers.
