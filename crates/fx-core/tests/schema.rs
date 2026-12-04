@@ -444,6 +444,14 @@ fn bad_protocol_settings_are_refused_by_both_the_schema_and_fx_core() {
         }),
         ("versions with none", |v| v["payload"]["versions"] = json!([])),
         ("versions with an item", |v| v["payload"]["items"] = json!(["HIGH"])),
+        ("disabled-versions with none", |v| {
+            v["payload"]["setting"] = json!("disabled-versions");
+            v["payload"]["versions"] = json!([]);
+        }),
+        ("disabled-versions with an item", |v| {
+            v["payload"]["setting"] = json!("disabled-versions");
+            v["payload"]["items"] = json!(["HIGH"]);
+        }),
         ("cipher-selector with versions", |v| {
             v["payload"]["setting"] = json!("cipher-selector");
             v["payload"]["items"] = json!(["HIGH"]);
@@ -510,6 +518,14 @@ fn every_protocol_setting_value_changes_the_id() {
             ProtocolSetting {
                 setting: Setting::MinVersion,
                 versions: vec![ProtocolVersion::Tls12],
+                ..s.clone()
+            },
+        ),
+        // The same versions turned off, not on: a different fact.
+        (
+            "disabled",
+            ProtocolSetting {
+                setting: Setting::DisabledVersions,
                 ..s.clone()
             },
         ),

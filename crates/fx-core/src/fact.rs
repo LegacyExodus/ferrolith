@@ -233,6 +233,14 @@ pub struct BasicConstraints {
 /// (`subject-public-key` or `signature`), so algorithm rules see them as they
 /// see uses in code, and rules about certificates (roots, validity) join the
 /// two on the fingerprint.
+///
+/// - A signature names two algorithms, such as `sha256WithRSAEncryption`:
+///   two `crypto-use` facts with `cert-field = signature`, one with role
+///   `digital-signature` (RSA) and one with role `hash` (SHA-256).
+/// - A certificate whose validity cannot be read as RFC 5280 requires
+///   (fractional seconds, UTCTime without seconds, an offset) has no
+///   `certificate` fact. Its `crypto-use` facts are still emitted with
+///   `cert-sha256`, and the file is listed `malformed` (partial).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Certificate {
@@ -265,6 +273,11 @@ kebab_enum! {
     pub enum Setting {
         /// The versions a configuration enables, such as nginx `ssl_protocols`.
         Versions => "versions",
+        /// Versions turned off relative to a default the configuration does
+        /// not state, such as HAProxy `no-tlsv10`, Apache `SSLProtocol -TLSv1`
+        /// without `all`, or OpenSSL `Protocol -TLSv1.1`. The enabled set
+        /// depends on the build, so it is not computed.
+        DisabledVersions => "disabled-versions",
         /// The lowest version allowed, such as OpenSSL `MinProtocol`.
         MinVersion => "min-version",
         /// The highest version allowed.
@@ -362,7 +375,7 @@ impl ProtocolSetting {
         }
         let (versions, items) = (self.versions.len(), self.items.len());
         let ok = match self.setting {
-            Setting::Versions => versions > 0 && items == 0,
+            Setting::Versions | Setting::DisabledVersions => versions > 0 && items == 0,
             Setting::MinVersion | Setting::MaxVersion => versions == 1 && items == 0,
             Setting::CipherSelector => versions == 0 && items > 0,
         };
@@ -373,7 +386,7 @@ impl ProtocolSetting {
                     "{} takes {}",
                     self.setting,
                     match self.setting {
-                        Setting::Versions => "one or more versions and no items",
+                        Setting::Versions | Setting::DisabledVersions => "one or more versions and no items",
                         Setting::MinVersion | Setting::MaxVersion => "exactly one version and no items",
                         Setting::CipherSelector => "one or more items and no versions",
                     }

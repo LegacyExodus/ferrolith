@@ -431,7 +431,9 @@ pub fn protocol_setting(rng: &mut Rng) -> ProtocolSetting {
         .collect();
     let setting = *rng.pick(Setting::ALL);
     let (versions, items) = match setting {
-        Setting::Versions => ((0..=rng.below(3)).map(|_| *rng.pick(&own)).collect(), vec![]),
+        Setting::Versions | Setting::DisabledVersions => {
+            ((0..=rng.below(3)).map(|_| *rng.pick(&own)).collect(), vec![])
+        }
         Setting::MinVersion | Setting::MaxVersion => (vec![*rng.pick(&own)], vec![]),
         Setting::CipherSelector => (
             vec![],
