@@ -84,6 +84,46 @@ const CRYPTO: &[(&str, &str)] = &[
     ("pq dilithium", "Dilithium3 signer"),
     ("pq sphincs", "SPHINCS+-SHA2-128s"),
     ("pq liboqs", "#include <oqs/oqs.h>"),
+    // Built-ins and modules whose names say nothing about crypto (AB-03):
+    // whole files, since each passed nothing before.
+    (
+        "solidity keccak",
+        "pragma solidity ^0.8.0;\ncontract C { function id(address a) public pure returns (bytes32) { return keccak256(abi.encodePacked(a)); } }\n",
+    ),
+    (
+        "solidity ecrecover",
+        "contract C { function who(bytes32 h, uint8 v, bytes32 r, bytes32 s) public pure returns (address) { return ecrecover(h, v, r, s); } }\n",
+    ),
+    (
+        "php password_hash",
+        "<?php\n$h = password_hash($pw, PASSWORD_DEFAULT);\n",
+    ),
+    (
+        "php password_verify",
+        "<?php\nif (password_verify($pw, $row['hash'])) { login(); }\n",
+    ),
+    ("php random_bytes", "<?php\n$nonce = bin2hex(random_bytes(16));\n"),
+    ("python secrets", "import secrets\ntoken = secrets.token_hex(32)\n"),
+    (
+        "python secrets bytes",
+        "from secrets import token_bytes, token_urlsafe\nk = token_bytes(32)\n",
+    ),
+    ("python urandom", "import os\nkey = os.urandom(32)\n"),
+    (
+        "rust osrng",
+        "use rand::RngCore;\nfn n(b: &mut [u8]) { rand::rngs::OsRng.fill_bytes(b) }\n",
+    ),
+    ("rust thread_rng", "let n: u64 = rand::thread_rng().gen();\n"),
+    ("rust getrandom", "getrandom::getrandom(&mut buf)?;\n"),
+    ("c libsodium random", "randombytes_buf(nonce, sizeof nonce);\n"),
+    (
+        "swift seckey",
+        "import Security\nlet k = SecKeyCreateRandomKey(attrs as CFDictionary, &err)\n",
+    ),
+    (
+        "ruby securerandom",
+        "require 'securerandom'\nid = SecureRandom.hex(16)\n",
+    ),
 ];
 
 /// Ordinary code: none of these may pass.
@@ -107,6 +147,16 @@ const PLAIN: &[(&str, &str)] = &[
         "react",
         "export default function App() { return <div className=\"app\" />; }",
     ),
+    // Near misses of the AB-03 terms: each needs its exact spelling.
+    ("recover", "deck.recover(err); // a kecak dance"),
+    (
+        "password fields",
+        "password_reset_at, password_hint, password_verified_at",
+    ),
+    ("token fields", "token_header, token_byte_count, token_url"),
+    ("sec key", "sec_key_count; deckey; os_ring"),
+    ("secure random walk", "a secure random walk over the thread_range"),
+    ("random fields", "get_random_color(); random_byte_order; ur_random"),
 ];
 
 fn prefilter() -> Prefilter {
