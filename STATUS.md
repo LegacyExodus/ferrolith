@@ -27,7 +27,9 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
   2. A-16 `fx-vocab` spelling map (ready);
   3. A-27 the `docs-numbers` CI job (ready): measured numbers in READMEs are still typed from local runs (R6);
   4. A-24 lazy views, a shared-contract PR (ready), then A-23 zstd (ready);
-  5. A-04 CNSA 2.0 and IR 8547 records (needs the W0-7 notes).
+  5. A-04 IR 8547 records, from the W0-7 notes ([docs/standards](docs/standards/README.md)); A-28 the registry gaps those notes found (a shared-contract PR);
+  6. A-04b CNSA 2.0 and 1.0 records, after W0-7b.
+- **Waiting on the owner's hands:** save CNSS Policy 15 and NSA's CNSA 2.0 FAQ v2.2 into `C:\Projects\ferrolith-workbench\sources\` (W0-7b). Neither can be fetched on this PC: cnss.gov's certificate chain is not trusted here, and the FAQ is download-only.
 - **Working rules:** [AGENT-LOOP.md](docs/AGENT-LOOP.md); claim from [QUEUE.md](docs/QUEUE.md) (R27).
 - **Tools on the owner's PC** (checked 2026-12-04; check before installing anything):
   - **Installed:** rustc/cargo 1.100.0 with clippy and rustfmt, cargo-deny, cargo-audit, cargo-nextest, Node 24, Bun, gh, git; Python 3.13 with pip (per-user) and Go 1.27.4 (`C:\Tools\go1.27.4`), installed 2026-12-04 as the B-04c oracles.
