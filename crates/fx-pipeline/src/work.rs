@@ -103,7 +103,7 @@ impl Work<'_> {
                 Ok(Some((Err(_), _))) | Err(_) => Some(SkipReason::ContractViolation),
             };
             if let Some(reason) = reason {
-                let record = SkipRecord::new(planned.on_disk(), reason, Some(extractor.id()))
+                let record = SkipRecord::new(fx_intake::ledger_path(planned.on_disk()), reason, Some(extractor.id()))
                     .map_err(|e| PipelineError::Contract(e.to_string()))?;
                 batch.skips.push(record);
             }

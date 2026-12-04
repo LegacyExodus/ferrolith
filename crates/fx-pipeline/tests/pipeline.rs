@@ -479,3 +479,23 @@ fn an_empty_tree_gives_empty_outputs() {
     assert_eq!(summary, Summary::default());
     assert!(facts.is_empty() && skipped.is_empty());
 }
+
+/// AB-02: an extractor stops on a file whose name on disk is longer than a
+/// ledger record allows (2,184 NFC characters, 4,344 on disk). The run ends
+/// normally and lists the file once, by its cut and marked name.
+#[cfg(windows)]
+#[test]
+fn a_stop_on_a_long_nfd_path_is_listed_and_the_run_goes_on() {
+    let s = Scratch::new("long-nfd");
+    let rel = vec!["e\u{301}".repeat(120); 18].join("/");
+    s.write(&format!("{rel}/x.lines"), b"x1\nSTOP-MALFORMED\n");
+    s.write("short.lines", b"s1\n");
+    let p = s.plan();
+    let (summary, _, skipped) = scan(&s, &p, &[&LINES], &options(2, 1, 1, 2));
+    assert_eq!((summary.read, summary.facts), (2, 2));
+    let ledger = records(&skipped);
+    assert_eq!(ledger.len(), 1);
+    assert_eq!(ledger[0].reason, SkipReason::Malformed);
+    let digest = fx_core::Digest256::of(format!("{rel}/x.lines").as_bytes()).to_hex();
+    assert!(ledger[0].path.ends_with(&digest), "{}", ledger[0].path);
+}
