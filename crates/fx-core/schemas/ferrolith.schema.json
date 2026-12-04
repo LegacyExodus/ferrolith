@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:ferrolith:schema:1.0",
-  "title": "Ferrolith records, schema version 1.0",
+  "$id": "urn:ferrolith:schema:1.1",
+  "title": "Ferrolith records, schema version 1.1",
   "description": "One bundle for every record fx-core writes or reads. Validate a record against #/$defs/Fact, #/$defs/Finding, #/$defs/PackRecord or #/$defs/SkipRecord. Written by hand; fx-core's schema tests keep it and the Rust types in step (ADR-0007). fx-core also checks what a schema cannot: NFC paths, calendar dates, sorted lists and ids that match content.",
   "$defs": {
-    "SchemaVersion": { "const": "1.0" },
+    "SchemaVersion": { "const": "1.1" },
     "FactId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "FindingId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "Digest256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
@@ -28,6 +28,7 @@
     "ParamText": { "type": "string", "maxLength": 256, "pattern": "^[^\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+$" },
     "Text": { "type": "string", "maxLength": 1000, "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$" },
     "Date": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" },
+    "Timestamp": { "description": "UTC to the second; fx-core also checks the calendar day.", "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)Z$" },
     "PackVersion": { "type": "string", "maxLength": 32, "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
 
     "PathClass": { "enum": ["prod", "test", "vendor", "generated", "example", "docs"] },
@@ -35,6 +36,9 @@
     "Via": { "enum": ["literal", "constant", "import", "config", "library-default", "structure", "heuristic", "runtime"] },
     "Role": { "enum": ["key-establishment", "digital-signature", "asymmetric-encryption", "symmetric-encryption", "hash", "mac", "kdf", "rng"] },
     "Ecosystem": { "enum": ["npm", "cargo", "go", "pypi", "maven"] },
+    "CertFormat": { "enum": ["pem", "der"] },
+    "Setting": { "enum": ["versions", "disabled-versions", "min-version", "max-version", "cipher-selector"] },
+    "ProtocolVersion": { "enum": ["ssl2", "ssl3", "tls1.0", "tls1.1", "tls1.2", "tls1.3", "dtls1.0", "dtls1.2", "dtls1.3", "ikev1", "ikev2"] },
     "Compliance": { "enum": ["non-compliant", "interim", "compliant", "not-applicable"] },
     "Severity": { "enum": ["critical", "high", "medium", "low", "info"] },
     "Effect": { "enum": ["support-and-prefer", "exclusive", "deprecated", "disallowed"] },
@@ -155,7 +159,39 @@
         "version": { "$ref": "#/$defs/PackageVersion" }
       }
     },
-    "Payload": { "oneOf": [{ "$ref": "#/$defs/CryptoUse" }, { "$ref": "#/$defs/Dependency" }] },
+    "BasicConstraints": {
+      "type": "object", "additionalProperties": false, "required": ["ca"],
+      "properties": { "ca": { "type": "boolean" }, "path_len": { "type": "integer", "minimum": 0, "maximum": 4294967295 } }
+    },
+    "Certificate": {
+      "description": "One X.509 certificate (Q-E8). Its algorithms are crypto-use facts whose cert-sha256 parameter equals sha256.",
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "sha256", "format", "not_before", "not_after", "self_issued", "mtc_proof", "mtc_authority"],
+      "properties": {
+        "kind": { "const": "certificate" },
+        "sha256": { "$ref": "#/$defs/Digest256" },
+        "format": { "$ref": "#/$defs/CertFormat" },
+        "not_before": { "$ref": "#/$defs/Timestamp" },
+        "not_after": { "$ref": "#/$defs/Timestamp" },
+        "basic_constraints": { "$ref": "#/$defs/BasicConstraints" },
+        "self_issued": { "type": "boolean" },
+        "mtc_proof": { "type": "boolean" },
+        "mtc_authority": { "type": "boolean" }
+      }
+    },
+    "ProtocolSetting": {
+      "description": "Allowed versions or a cipher selector (Q-E30). fx-core also checks that each version belongs to the protocol and that versions has exactly one entry for min-version and max-version, one or more for versions and disabled-versions, and none for cipher-selector, which has one or more items instead.",
+      "type": "object", "additionalProperties": false, "required": ["kind", "protocol", "setting", "versions", "items", "symbol"],
+      "properties": {
+        "kind": { "const": "protocol-setting" },
+        "protocol": { "enum": ["tls", "ipsec"] },
+        "setting": { "$ref": "#/$defs/Setting" },
+        "versions": { "type": "array", "items": { "$ref": "#/$defs/ProtocolVersion" } },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/ParamText" } },
+        "symbol": { "$ref": "#/$defs/Symbol" }
+      }
+    },
+    "Payload": { "oneOf": [{ "$ref": "#/$defs/CryptoUse" }, { "$ref": "#/$defs/Dependency" }, { "$ref": "#/$defs/Certificate" }, { "$ref": "#/$defs/ProtocolSetting" }] },
 
     "Fact": {
       "type": "object", "additionalProperties": false,

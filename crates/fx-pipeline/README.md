@@ -80,7 +80,7 @@ FX_PIPELINE_ROOT=<tree> FX_PIPELINE_OUT=<empty folder outside it> FX_PIPELINE_TH
   cargo test -p fx-pipeline --release --test measure -- --ignored --nocapture
 ```
 
-**Same bytes.** Every run on a tree gives the same `facts.ndjson` and `skipped.ndjson`, equal to the sequential reference's:
+**Same bytes.** Every run on a tree gives the same `facts.ndjson` and `skipped.ndjson`, equal to the sequential reference's. These digests were measured at schema 1.0. Every record carries `schema_version`, so under 1.1 both files' digests differ; the counts do not, because no extractor emits the new kinds yet:
 
 | Tree | Files read | Facts | Ledger records | `facts.ndjson` SHA-256 | `skipped.ndjson` SHA-256 | Runs that agreed |
 |---|---|---|---|---|---|---|

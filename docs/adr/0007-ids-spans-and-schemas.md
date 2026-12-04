@@ -21,6 +21,8 @@
    **Payload values**, in the same field format:
    - `crypto-use`: 1 algorithm; 2 role; 3 one nested field per parameter, in name order (1 name; 2 integer as u64, or 3 text); 4 provider; 5 symbol.
    - `dependency`: 1 ecosystem; 2 name; 3 version.
+   - `certificate` (1.1, Q-E8): 1 fingerprint (the 32 digest bytes, not hex); 2 format; 3 `not_before` and 4 `not_after` (the `YYYY-MM-DDTHH:MM:SSZ` text); 5 basic constraints, when present, as one nested field (1 `ca` as one byte, 0 or 1; 2 path length as u32, when present); 6 `self_issued`, 7 `mtc_proof` and 8 `mtc_authority`, one byte each, 0 or 1.
+   - `protocol-setting` (1.1, Q-E30): 1 protocol; 2 setting; 3 one field per version, in the order written; 4 one field per item, in the order written; 5 symbol.
 
    **Left out on purpose:**
    - **Byte offsets.** An edit elsewhere in the file keeps every id (Q-W3).
@@ -48,7 +50,7 @@
 
 6. **Schema policy.**
    - One bundle (`crates/fx-core/schemas/ferrolith.schema.json`, JSON Schema 2020-12) defines `Fact`, `Finding`, `PackRecord` and `SkipRecord`. `fx schema` will print it.
-   - One `schema_version` (`"1.0"`) is written into every record.
+   - One `schema_version` (`"1.1"` since the `certificate` and `protocol-setting` kinds; `"1.0"` before) is written into every record.
    - Readers are strict: unknown fields and other versions are refused.
    - **Additive changes** (new optional fields omitted when absent, new enum values, new fact kinds) bump the minor version. Anything else bumps the major version and needs this ADR revised.
    - The schema is hand-written. Tests keep it and the types in step:
@@ -60,7 +62,9 @@
    - `fx-core` also checks what no schema can express: NFC, real calendar dates, sorted and unique lists, `null` exactly when unresolved, and ids that match content.
 
 7. **Contents of 1.0.**
-   - Fact kinds are `crypto-use` and `dependency`. Certificates and TLS group order are expressed as `crypto-use` with parameters (`key-bits`, `curve`, `position`…), unless the freeze decides on a `certificate` kind (Q-E8).
+   - Fact kinds are `crypto-use` and `dependency`. TLS group order is expressed as `crypto-use` with parameters (`key-bits`, `curve`, `position`…).
+   - **1.1 adds the `certificate` kind (Q-E8, decided 2026-12-04).** A certificate gives one `certificate` fact (fingerprint, format, validity, basic constraints, self-issued, MTC marks) and one `crypto-use` fact per algorithm in it (the subject's public key and the issuer's signature), each with the parameters `cert-sha256` (the fingerprint in hex) and `cert-field` (`subject-public-key` or `signature`). Algorithm rules read the `crypto-use` facts as they read any other; rules about roots and validity join them to the `certificate` fact on the fingerprint. Subject and issuer names are left out: no rule needs them, and they can hold personal data.
+   - **1.1 also adds the `protocol-setting` kind (Q-E30, decided 2026-12-04)** for what a configuration states that is not one algorithm: the TLS or IPsec versions it enables, a minimum or maximum version, and a cipher selector such as `HIGH:!aNULL`, which only an OpenSSL build expands. Versions are the set after the configuration's own rules are applied, or, for `disabled-versions`, the versions turned off relative to a default the configuration does not state; a selector keeps its tokens in order. Lists of single algorithms (groups, curves, TLS 1.3 suites, SSH algorithms) stay `crypto-use` facts with a `position` parameter. A directive that is recognized but cannot be resolved is a `crypto-use` with an unresolved algorithm and the directive as `symbol` (Q-E31).
    - `SkipRecord` is the line format of `skipped.ndjson` (R12). Each reason has exactly one outcome: `skipped`, `partial` (an extractor stopped, and its earlier facts are kept) or `scanned` (a notice, such as a case collision).
    - The v0.2 finding fields (`waived`, `compensated`, `prerequisites`, `obstacle`) are deliberately absent until their features exist (R9). They will arrive as additive fields.
 

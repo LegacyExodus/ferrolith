@@ -31,13 +31,14 @@ pub use confidence::{Confidence, UnresolvedReason};
 pub use error::ContractError;
 pub use extract::{DraftStep, ExtractError, Extractor, FactDraft, FactSink, FileInput, LimitKind, Limits};
 pub use fact::{
-    CryptoUse, Dependency, Ecosystem, Fact, ParamValue, PathClass, Payload, Resolved, Role, Step, UsageContext, Via,
+    BasicConstraints, CertFormat, Certificate, CryptoUse, Dependency, Ecosystem, Fact, ParamValue, PathClass, Payload,
+    ProtocolSetting, ProtocolVersion, Resolved, Role, Setting, Step, UsageContext, Via,
 };
 pub use finding::{Compliance, Evidence, Finding, FindingDraft, Route, Severity};
 pub use hash::{Digest256, FactId, FindingId, sha256};
 pub use name::{
     AlgorithmId, ClauseId, ExtractorId, PackageName, PackageVersion, ParamName, ParamText, ProfileId, ProviderId,
-    RuleId, StepId, Symbol, Text,
+    RuleId, StepId, Symbol, Text, Timestamp,
 };
 pub use pack::{AppliesTo, BitsRange, Date, Effect, Milestone, PackRecord, PackVersion, Reviewer, SourceRef};
 pub use path::RelPath;
@@ -50,7 +51,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 ///
 /// An additive change (a new optional field or a new enum value) bumps the
 /// minor number. Anything else bumps the major number (ADR-0007).
-pub const SCHEMA_VERSION: &str = "1.0";
+pub const SCHEMA_VERSION: &str = "1.1";
 
 /// The `schema_version` field. It always writes [`SCHEMA_VERSION`] and refuses
 /// to read any other version, so old and new records are never mixed silently.

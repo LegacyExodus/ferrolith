@@ -3,7 +3,7 @@
 use crate::hash::Preimage;
 use crate::{
     AlgorithmId, Confidence, ContractError, Digest256, FactId, PackageName, PackageVersion, ParamName, ParamText,
-    ProviderId, RelPath, SchemaVersion, Span, StepId, Symbol, UnresolvedReason,
+    ProviderId, RelPath, SchemaVersion, Span, StepId, Symbol, Timestamp, UnresolvedReason,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -204,6 +204,199 @@ pub struct Dependency {
     pub version: PackageVersion,
 }
 
+kebab_enum! {
+    /// How a certificate is stored in its file.
+    pub enum CertFormat {
+        /// Base64 between `BEGIN CERTIFICATE` and `END CERTIFICATE` lines (RFC 7468).
+        Pem => "pem",
+        /// The DER bytes themselves.
+        Der => "der",
+    }
+}
+
+/// The `basicConstraints` extension as written (RFC 5280 §4.2.1.9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BasicConstraints {
+    /// The `cA` flag.
+    pub ca: bool,
+    /// `pathLenConstraint`, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_len: Option<u32>,
+}
+
+/// One X.509 certificate: what only the certificate as a whole says (Q-E8).
+///
+/// The algorithms in it are `crypto-use` facts, like any other use: the
+/// subject's public key, and the signature by the issuer. Each carries the
+/// parameter `cert-sha256` set to [`Certificate::sha256`] and `cert-field`
+/// (`subject-public-key` or `signature`), so algorithm rules see them as they
+/// see uses in code, and rules about certificates (roots, validity) join the
+/// two on the fingerprint.
+///
+/// - A signature names two algorithms, such as `sha256WithRSAEncryption`:
+///   two `crypto-use` facts with `cert-field = signature`, one with role
+///   `digital-signature` (RSA) and one with role `hash` (SHA-256).
+/// - A certificate whose validity cannot be read as RFC 5280 requires
+///   (fractional seconds, UTCTime without seconds, an offset) has no
+///   `certificate` fact. Its `crypto-use` facts are still emitted with
+///   `cert-sha256`, and the file is listed `malformed` (partial).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Certificate {
+    /// SHA-256 over the certificate's DER bytes: the fingerprint that
+    /// `openssl x509 -fingerprint -sha256` prints.
+    pub sha256: Digest256,
+    /// How it is stored.
+    pub format: CertFormat,
+    /// `notBefore`, in UTC.
+    pub not_before: Timestamp,
+    /// `notAfter`, in UTC.
+    pub not_after: Timestamp,
+    /// Absent when the certificate has no `basicConstraints` extension
+    /// (version 1 certificates never have one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basic_constraints: Option<BasicConstraints>,
+    /// The subject and issuer names are equal: "self-issued" (RFC 5280 §6.1).
+    /// A self-issued CA is a root; its signature is not verified here.
+    pub self_issued: bool,
+    /// Signed with `id-alg-mtcProof` (1.3.6.1.5.5.7.6.67): a Merkle Tree
+    /// Certificate (draft-ietf-plants-merkle-tree-certs-09, assumption A-6).
+    pub mtc_proof: bool,
+    /// Carries `id-pe-mtcCertificationAuthority-SHA256` (1.3.6.1.5.5.7.1.38),
+    /// from the same draft.
+    pub mtc_authority: bool,
+}
+
+kebab_enum! {
+    /// Which setting a `protocol-setting` fact records (Q-E30).
+    pub enum Setting {
+        /// The versions a configuration enables, such as nginx `ssl_protocols`.
+        Versions => "versions",
+        /// Versions turned off relative to a default the configuration does
+        /// not state, such as HAProxy `no-tlsv10`, Apache `SSLProtocol -TLSv1`
+        /// without `all`, or OpenSSL `Protocol -TLSv1.1`. The enabled set
+        /// depends on the build, so it is not computed.
+        DisabledVersions => "disabled-versions",
+        /// The lowest version allowed, such as OpenSSL `MinProtocol`.
+        MinVersion => "min-version",
+        /// The highest version allowed.
+        MaxVersion => "max-version",
+        /// A selector that names a set of algorithms by rule, such as the
+        /// OpenSSL cipher string `HIGH:!aNULL`: only the library that reads it
+        /// resolves the set.
+        CipherSelector => "cipher-selector",
+    }
+}
+
+kebab_enum! {
+    /// A protocol version (Q-E30). TLS and DTLS belong to the `tls` protocol,
+    /// IKE to `ipsec`.
+    pub enum ProtocolVersion {
+        /// SSL 2.0.
+        Ssl2 => "ssl2",
+        /// SSL 3.0.
+        Ssl3 => "ssl3",
+        /// TLS 1.0.
+        Tls10 => "tls1.0",
+        /// TLS 1.1.
+        Tls11 => "tls1.1",
+        /// TLS 1.2.
+        Tls12 => "tls1.2",
+        /// TLS 1.3.
+        Tls13 => "tls1.3",
+        /// DTLS 1.0.
+        Dtls10 => "dtls1.0",
+        /// DTLS 1.2.
+        Dtls12 => "dtls1.2",
+        /// DTLS 1.3.
+        Dtls13 => "dtls1.3",
+        /// IKE version 1.
+        Ikev1 => "ikev1",
+        /// IKE version 2.
+        Ikev2 => "ikev2",
+    }
+}
+
+impl ProtocolVersion {
+    /// The protocol the version belongs to.
+    pub const fn protocol(self) -> UsageContext {
+        match self {
+            Self::Ikev1 | Self::Ikev2 => UsageContext::Ipsec,
+            Self::Ssl2
+            | Self::Ssl3
+            | Self::Tls10
+            | Self::Tls11
+            | Self::Tls12
+            | Self::Tls13
+            | Self::Dtls10
+            | Self::Dtls12
+            | Self::Dtls13 => UsageContext::Tls,
+        }
+    }
+}
+
+/// A protocol setting in a configuration that is not one algorithm (Q-E30):
+/// which versions are allowed, or a cipher selector. Algorithms a
+/// configuration names one by one (groups, curves, TLS 1.3 suites, SSH key
+/// exchanges) stay `crypto-use` facts with a `position` parameter (X20).
+/// A value the extractor cannot resolve (a variable, an include) is not this
+/// kind: it is listed as a `crypto-use` with an unresolved algorithm (Q-E31).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProtocolSetting {
+    /// `tls` or `ipsec`.
+    pub protocol: UsageContext,
+    /// Which setting.
+    pub setting: Setting,
+    /// For `versions`: the enabled set, in the order written, after the
+    /// configuration's own rules (such as Apache's `+` and `-`) are applied.
+    /// For `min-version` and `max-version`: exactly one. Empty for a selector.
+    pub versions: Vec<ProtocolVersion>,
+    /// For `cipher-selector`: its tokens as written, in order, such as
+    /// `HIGH`, `!aNULL`. Empty otherwise.
+    pub items: Vec<ParamText>,
+    /// The directive as written, such as `ssl_protocols` or `MinProtocol`.
+    pub symbol: Symbol,
+}
+
+impl ProtocolSetting {
+    /// Checks what the types cannot: the protocol, and which list is filled.
+    pub fn check(&self) -> Result<(), ContractError> {
+        let what = "ProtocolSetting";
+        if !matches!(self.protocol, UsageContext::Tls | UsageContext::Ipsec) {
+            return Err(ContractError::new(what, "the protocol is tls or ipsec"));
+        }
+        if let Some(v) = self.versions.iter().find(|v| v.protocol() != self.protocol) {
+            return Err(ContractError::new(
+                what,
+                format!("{v} is not a {} version", self.protocol),
+            ));
+        }
+        let (versions, items) = (self.versions.len(), self.items.len());
+        let ok = match self.setting {
+            Setting::Versions | Setting::DisabledVersions => versions > 0 && items == 0,
+            Setting::MinVersion | Setting::MaxVersion => versions == 1 && items == 0,
+            Setting::CipherSelector => versions == 0 && items > 0,
+        };
+        if !ok {
+            return Err(ContractError::new(
+                what,
+                format!(
+                    "{} takes {}",
+                    self.setting,
+                    match self.setting {
+                        Setting::Versions | Setting::DisabledVersions => "one or more versions and no items",
+                        Setting::MinVersion | Setting::MaxVersion => "exactly one version and no items",
+                        Setting::CipherSelector => "one or more items and no versions",
+                    }
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// What a fact says. The `kind` field selects the shape. New kinds are additive.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -212,6 +405,10 @@ pub enum Payload {
     CryptoUse(CryptoUse),
     /// A locked package version.
     Dependency(Dependency),
+    /// An X.509 certificate (Q-E8).
+    Certificate(Certificate),
+    /// Allowed protocol versions, or a cipher selector (Q-E30).
+    ProtocolSetting(ProtocolSetting),
 }
 
 impl Payload {
@@ -220,11 +417,16 @@ impl Payload {
         match self {
             Payload::CryptoUse(_) => "crypto-use",
             Payload::Dependency(_) => "dependency",
+            Payload::Certificate(_) => "certificate",
+            Payload::ProtocolSetting(_) => "protocol-setting",
         }
     }
 
     /// Checks every resolved field.
     pub fn check(&self) -> Result<(), ContractError> {
+        if let Payload::ProtocolSetting(s) = self {
+            s.check()?;
+        }
         if let Payload::CryptoUse(c) = self {
             c.algorithm.check("CryptoUse.algorithm")?;
             c.role.check("CryptoUse.role")?;
@@ -269,6 +471,33 @@ impl Payload {
                 p.field(1, d.ecosystem.as_str().as_bytes());
                 p.field(2, d.name.as_str().as_bytes());
                 p.field(3, d.version.as_str().as_bytes());
+            }
+            Payload::Certificate(c) => {
+                p.field(1, c.sha256.as_bytes());
+                p.field(2, c.format.as_str().as_bytes());
+                p.field(3, c.not_before.as_str().as_bytes());
+                p.field(4, c.not_after.as_str().as_bytes());
+                if let Some(bc) = &c.basic_constraints {
+                    let path_len = bc.path_len.map(u32::to_be_bytes);
+                    let mut e = Preimage::default();
+                    e.field(1, &[u8::from(bc.ca)]);
+                    e.opt(2, path_len.as_ref().map(<[u8; 4]>::as_slice));
+                    p.field(5, &e.into_bytes());
+                }
+                p.field(6, &[u8::from(c.self_issued)]);
+                p.field(7, &[u8::from(c.mtc_proof)]);
+                p.field(8, &[u8::from(c.mtc_authority)]);
+            }
+            Payload::ProtocolSetting(s) => {
+                p.field(1, s.protocol.as_str().as_bytes());
+                p.field(2, s.setting.as_str().as_bytes());
+                for v in &s.versions {
+                    p.field(3, v.as_str().as_bytes());
+                }
+                for item in &s.items {
+                    p.field(4, item.as_str().as_bytes());
+                }
+                p.field(5, s.symbol.as_str().as_bytes());
             }
         }
         p.into_bytes()

@@ -4,7 +4,7 @@ use crate::finding::is_sorted_unique;
 use crate::{AlgorithmId, ClauseId, ContractError, ProfileId, Role, RuleId, SchemaVersion, Text, UsageContext};
 use serde::{Deserialize, Serialize};
 
-fn date(s: &str) -> Result<(), String> {
+pub(crate) fn date(s: &str) -> Result<(), String> {
     let b = s.as_bytes();
     let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' || !digits(0..4) || !digits(5..7) || !digits(8..10) {
