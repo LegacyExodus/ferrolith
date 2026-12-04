@@ -194,6 +194,47 @@ fn rust_refuses<T: DeserializeOwned>(v: &Value, check: impl Fn(&T) -> Result<(),
     }
 }
 
+/// Whether fx-core refuses a fact for its content: serde first, then `check`
+/// on the fact with its honest id. Without the new id, a mutation of an
+/// identity field is refused for the id alone, and a broken content check
+/// goes unnoticed (found by `mutate-core-1.1.mjs`).
+fn fx_core_refuses_content(v: &Value) -> bool {
+    match serde_json::from_value::<Fact>(v.clone()) {
+        Err(_) => true,
+        Ok(f) => Fact {
+            id: Fact::compute_id(&f.file, &f.span.digest, f.occurrence, &f.payload),
+            ..f
+        }
+        .check()
+        .is_err(),
+    }
+}
+
+/// Removes each payload field in turn: the schema and fx-core both refuse
+/// the fact, unless the field is optional, and then both accept it.
+fn each_payload_field_is_required(good: &Value, optional: &[&str]) {
+    let fields: Vec<String> = good["payload"]
+        .as_object()
+        .expect("an object")
+        .keys()
+        .cloned()
+        .collect();
+    assert!(fields.len() > optional.len(), "the payload has fields");
+    for field in fields {
+        let mut bad = good.clone();
+        if let Some(o) = bad["payload"].as_object_mut() {
+            o.remove(&field);
+        }
+        let refused = !optional.contains(&field.as_str());
+        assert_eq!(
+            validate("#/$defs/Fact", &bad).is_err(),
+            refused,
+            "schema, without {field}"
+        );
+        assert_eq!(fx_core_refuses_content(&bad), refused, "fx-core, without {field}");
+    }
+}
+
 type Mutation = (&'static str, fn(&mut Value));
 
 #[test]
@@ -291,6 +332,23 @@ fn bad_certificates_are_refused_by_both_the_schema_and_fx_core() {
         ("hour 24", |v| {
             v["payload"]["not_before"] = json!("2024-02-29T24:00:00Z")
         }),
+        // One case per part of the pattern, so each part is shown to refuse.
+        ("minute 60", |v| {
+            v["payload"]["not_after"] = json!("2049-12-31T23:60:00Z")
+        }),
+        ("second 61", |v| {
+            v["payload"]["not_after"] = json!("2049-12-31T23:59:61Z")
+        }),
+        ("month 13", |v| {
+            v["payload"]["not_after"] = json!("2049-13-01T00:00:00Z")
+        }),
+        ("day 32", |v| v["payload"]["not_after"] = json!("2049-12-32T00:00:00Z")),
+        ("lowercase z", |v| {
+            v["payload"]["not_after"] = json!("2049-12-31T23:59:59z")
+        }),
+        ("space for T", |v| {
+            v["payload"]["not_after"] = json!("2049-12-31 23:59:59Z")
+        }),
         ("flag as a string", |v| v["payload"]["self_issued"] = json!("true")),
         ("flag as a number", |v| v["payload"]["mtc_proof"] = json!(0)),
         ("negative path length", |v| {
@@ -307,8 +365,9 @@ fn bad_certificates_are_refused_by_both_the_schema_and_fx_core() {
         let mut bad = good.clone();
         mutate(&mut bad);
         assert!(validate("#/$defs/Fact", &bad).is_err(), "schema accepted: {name}");
-        assert!(rust_refuses::<Fact>(&bad, Fact::check), "fx-core accepted: {name}");
+        assert!(fx_core_refuses_content(&bad), "fx-core accepted: {name}");
     }
+    each_payload_field_is_required(&good, &["basic_constraints"]);
 
     // Calendar days and ids that match content: fx-core only.
     let only_fx_core: &[Mutation] = &[
@@ -361,13 +420,21 @@ fn bad_protocol_settings_are_refused_by_both_the_schema_and_fx_core() {
         ("setting fields on a dependency", |v| {
             v["payload"]["kind"] = json!("dependency")
         }),
+        // No version to disagree with, so only the protocol check can refuse.
+        ("an ssh selector", |v| {
+            v["payload"]["protocol"] = json!("ssh");
+            v["payload"]["setting"] = json!("cipher-selector");
+            v["payload"]["versions"] = json!([]);
+            v["payload"]["items"] = json!(["HIGH"]);
+        }),
     ];
     for (name, mutate) in mutations {
         let mut bad = good.clone();
         mutate(&mut bad);
         assert!(validate("#/$defs/Fact", &bad).is_err(), "schema accepted: {name}");
-        assert!(rust_refuses::<Fact>(&bad, Fact::check), "fx-core accepted: {name}");
+        assert!(fx_core_refuses_content(&bad), "fx-core accepted: {name}");
     }
+    each_payload_field_is_required(&good, &[]);
 
     // Which list is filled, and versions of the right protocol: fx-core only.
     // Each mutation keeps the id honest, so `check` refuses the shape itself.
@@ -386,6 +453,10 @@ fn bad_protocol_settings_are_refused_by_both_the_schema_and_fx_core() {
         }),
         ("a tls version under ipsec", |v| {
             v["payload"]["protocol"] = json!("ipsec")
+        }),
+        ("a selector with no items", |v| {
+            v["payload"]["setting"] = json!("cipher-selector");
+            v["payload"]["versions"] = json!([]);
         }),
     ];
     for (name, mutate) in only_fx_core {
@@ -605,7 +676,7 @@ fn every_certificate_value_changes_the_id() {
         (
             "mtc_authority",
             Certificate {
-                mtc_authority: true,
+                mtc_authority: false,
                 ..c.clone()
             },
         ),

@@ -499,8 +499,10 @@ pub fn fixed_certificate_fact() -> Fact {
                 path_len: Some(1),
             }),
             self_issued: true,
+            // The two MTC flags differ, so a golden id pins which field is
+            // which (a swap survived mutation while both were false).
             mtc_proof: false,
-            mtc_authority: false,
+            mtc_authority: true,
         }),
         context: Resolved::known(UsageContext::X509Pki, Via::Structure, Confidence::Proven).expect("known"),
         confidence: Confidence::Proven,

@@ -40,7 +40,7 @@ const certIdentity = Buffer.concat([
   field(3, s('2024-02-29T00:00:00Z')),
   field(4, s('2049-12-31T23:59:59Z')),
   field(5, Buffer.concat([field(1, byte(true)), field(2, u32(1))])),
-  field(6, byte(true)), field(7, byte(false)), field(8, byte(false)),
+  field(6, byte(true)), field(7, byte(false)), field(8, byte(true)),
 ]);
 const certPre = Buffer.concat([field(1, s('certificate')), field(2, s('certs/root.pem')), field(3, certDigest), field(4, certIdentity), field(5, u32(0))]);
 console.log(`NODE cert-span=${certDigest.toString('hex')} cert-fact=${id('ferrolith/fact-id/v1', certPre).toString('hex')}`);
