@@ -35,27 +35,25 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 
 ## Track B: extractors, corpus, evidence
 
-- **Last updated:** 2026-12-04. Track A's builder took B-04 and B-04c with the owner's OK while the partner has not joined.
-- **Merged since last update:**
-  - [#16](https://github.com/raitaskeen/ferrolith/pull/16) B-04 `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock`;
-  - [#19](https://github.com/raitaskeen/ferrolith/pull/19) (from [#17](https://github.com/raitaskeen/ferrolith/pull/17)) B-04c `fx-deps`: Go (`go.mod`) and Python (`poetry.lock`, `uv.lock`, `pylock.toml`, `Pipfile.lock`, requirements pins).
-- **Open PRs:** none.
+- **Last updated:** 2026-12-04 (account B, in the CLI). Account B now builds Track B; Track A's builder had taken B-04 and B-04c earlier with the owner's OK.
+- **On `main`:** B-04 ([#16](https://github.com/raitaskeen/ferrolith/pull/16)), B-04c ([#19](https://github.com/raitaskeen/ferrolith/pull/19)).
+- **Open PRs, one stack, merge in this order:**
+  1. [#23](https://github.com/raitaskeen/ferrolith/pull/23) AB-R: the audit of `main` at `f182114` ([report](docs/audits/2026-12-04-account-b.md)), 7 findings; Track B's stale queue rows;
+  2. [#24](https://github.com/raitaskeen/ferrolith/pull/24) AB-01: a panicking extractor loses only its file, not the scan (Track A code, `fx-pipeline`);
+  3. [#25](https://github.com/raitaskeen/ferrolith/pull/25) AB-02: one rule for ledger paths over 4,096 characters (Track A code, `fx-intake`, `fx-pipeline`);
+  4. [#26](https://github.com/raitaskeen/ferrolith/pull/26) AB-03: the prefilter passes crypto built-ins outside JS/TS (Track A code, `fx-vocab`);
+  5. [#27](https://github.com/raitaskeen/ferrolith/pull/27) AB-04: the TOML depth budget counts dotted headers and keys (`fx-deps`).
+- **Claimed, no PR yet:** B-02a on `b/B-02a-tls-servers`: B-02 split into B-02a to B-02d; questions Q-E30 and Q-E31.
 - **Verified:**
-  - 41 probes (26 positive, 15 negative) and 26 hostile-input tests pass;
-  - 66 of 66 mutants are caught;
-  - npm and Cargo: on 599 unique real lockfiles, the same 35,271 dependencies as an independent reader;
-  - Go and Python: on 21 real files from 16 projects, the same 3,371 dependencies as the ecosystems' own parsers (`go mod edit -json`, pip's requirement parser, `tomllib`) ([fx-deps README](crates/fx-deps/README.md#go-and-python-b-04c)).
+  - the whole-corpus `facts.ndjson` and `skipped.ndjson` digests in the [fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04) reproduce at 16, 4 and 16 threads (17,008 facts, 58 ledger records);
+  - each fix has a test that fails before it and a mutation that the tests catch; the local gate is green on the top of the stack (131 passed, 0 failed, 3 ignored).
 - **Not verified:**
-  - lockfiles above 4 MiB (none available; Q-E9);
-  - a `go.mod` older than Go 1.17 in the wild (probes only), and more than one real file each for Poetry, Pipfile and PEP 751;
-  - the corpus repositories: the A-06 scale run reads their lockfiles (17,008 dependency facts, one deliberately broken `poetry.lock` listed as malformed), but no independent reader has checked them and nothing is triaged yet (B-06).
-- **Decided on 2026-12-04:** Q-E10, YAML through `saphyr-parser` under a map-only reader. B-04b is ready; its two-crate download (about 99 KB) needs the owner's OK first.
-- **Decisions waiting on the owner:**
-  - Q-E9 (proposed: a 32 MiB lockfile cap);
-  - Q-E11 (pins without a version: skipped for now).
-- **Next:**
-  1. B-04d Gradle;
-  2. B-04b pnpm and yarn, after the owner approves the download.
+  - the stack on Linux and macOS (CI runs it when the PRs run);
+  - AB-04 on the whole corpus (expected: identical facts);
+  - lockfiles above 4 MiB (Q-E9); more than one real file each for Poetry, Pipfile and PEP 751.
+- **For account A** (from the audit): AB-05, rows A-07, A-17, A-20 and A-29 still say `blocked: A-06`; AB-06, the fx-vocab README's numbers cannot be rerun.
+- **Decisions waiting:** Q-E30 and Q-E31 (Track A and B, for B-02a); Q-E9 and Q-E11 (owner); the B-04b download (owner).
+- **Next:** B-02a (groups and TLS 1.3 suites first; research notes in `ferrolith-workbench/evidence/2026-12-04-b02a/`), then B-02b to B-02d, B-01 after Q-E8, B-04b after the download OK, B-05, B-04d.
 
 ## Blocked
 
