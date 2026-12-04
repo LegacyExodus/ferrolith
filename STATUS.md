@@ -6,46 +6,40 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 
 ## Track A: engine, packs, outputs, CI
 
-- **Last updated:** 2026-12-03
-- **Merged on 2026-12-03** (merging is the owner's, R22):
-  - [#1](https://github.com/raitaskeen/ferrolith/pull/1) contract freeze (W0-1);
-  - [#3](https://github.com/raitaskeen/ferrolith/pull/3) CI (W0-3);
-  - [#4](https://github.com/raitaskeen/ferrolith/pull/4) `fx-intake` (A-01);
-  - [#2](https://github.com/raitaskeen/ferrolith/pull/2) queue and agent loop (W0-2);
-  - [#5](https://github.com/raitaskeen/ferrolith/pull/5) stricter lints (W0-10);
-  - [#6](https://github.com/raitaskeen/ferrolith/pull/6) algorithm registry (W0-11);
-  - [#7](https://github.com/raitaskeen/ferrolith/pull/7) `fx-packs` and the NSA pack (A-03).
-- **`main` ruleset is live** (W0-4): PRs only, the 9 CI checks required, no force-push or deletion ([CI-CD.md](docs/CI-CD.md) §2).
-- **Open PRs:**
-  - this status refresh (W0-4);
-  - Dependabot [#9](https://github.com/raitaskeen/ferrolith/pull/9) (it replaced #8): `sha2` 0.10.9 → 0.11.3 and `toml` 1.2.2 → 1.2.3. CI is green and ids are unchanged. It is on hold: local builds would need 4 crates from crates.io, about 145 KB (`sha2-0.11.3`, `block-buffer-0.12.1`, `toml-1.2.3`, `toml_parser-1.1.7`; all MIT OR Apache-2.0), and downloads need the owner's OK.
-- **Verified:** CI green on `main` after every merge (Linux, Windows, macOS). Locally on Windows: 62 tests (fx-core 39, fx-intake 16, fx-packs 7); golden ids unchanged.
+- **Last updated:** 2026-12-04
+- **On `main`** (merging is the owner's, R22): W0-1 to W0-4, W0-10 to W0-12, A-01 `fx-intake`, A-02 `fx-vocab`, A-03 `fx-packs` and the NSA pack ([#1](https://github.com/raitaskeen/ferrolith/pull/1)-[#7](https://github.com/raitaskeen/ferrolith/pull/7), [#10](https://github.com/raitaskeen/ferrolith/pull/10)-[#12](https://github.com/raitaskeen/ferrolith/pull/12), [#14](https://github.com/raitaskeen/ferrolith/pull/14) `sha2` 0.11.3 and `toml` 1.2.3).
+- **Open PRs, in merge order:**
+  1. [#18](https://github.com/raitaskeen/ferrolith/pull/18) lands A-22 (#13) and W0-13 (#15) on `main`. Both were merged into the W0-12 branch after #12 had merged it, so they never reached `main`;
+  2. [#19](https://github.com/raitaskeen/ferrolith/pull/19) lands B-04c (#17) the same way;
+  3. A-06 `fx-pipeline` ([#20](https://github.com/raitaskeen/ferrolith/pull/20)). Its branch already holds #18 and #19, so after they merge its diff is A-06 alone.
+- **Verified (A-06):** the same `facts.ndjson` and `skipped.ndjson` bytes for 1 to 16 threads and any batch, run and fan-in size, equal to a plain sequential reference: in tests, in 24 random option sets, and on real trees ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)). 22 of 22 mutants fail the suite, one per rule, including a ledger path in NFC.
 - **Not verified:**
   - an independent JSON Schema validator;
   - the OneDrive and deduplicated-file read path on Windows (fx-intake README);
-  - advisories locally (offline).
+  - advisories locally (offline);
+  - the pipeline on Linux and macOS until CI runs it.
 - **Decisions waiting on the owner:**
   - Q-E5 (proposed: SHA-256);
   - Q-E6 (proposed: skip and list);
-  - the download for #9.
+  - Q-E12 (UTF-16 text; proposed: transcode files with a byte order mark).
 - **Next, in order:**
-  1. A-02 `fx-vocab` prefilter (ready);
-  2. A-05 `fx-assess`: must implement every rule id the NSA pack names (ready);
-  3. A-06 pipeline (ready);
-  4. A-04 CNSA 2.0 and IR 8547 records (needs the W0-7 notes).
+  1. A-05 `fx-assess`: must implement every rule id the NSA pack names (ready);
+  2. A-16 `fx-vocab` spelling map (ready);
+  3. A-27 the `docs-numbers` CI job (ready): measured numbers in READMEs are still typed from local runs (R6);
+  4. A-24 lazy views, a shared-contract PR (ready), then A-23 zstd (ready);
+  5. A-04 CNSA 2.0 and IR 8547 records (needs the W0-7 notes).
 - **Working rules:** [AGENT-LOOP.md](docs/AGENT-LOOP.md); claim from [QUEUE.md](docs/QUEUE.md) (R27).
-- **Tools on the owner's PC** (checked 2026-12-03; check before installing anything):
-  - **Installed:** rustc/cargo 1.100.0 with clippy and rustfmt, cargo-deny, cargo-audit, cargo-nextest, Node 24, Bun, gh, git; Python 3.13 with pip (per-user) and Go 1.27.4 (`C:Toolsgo1.27.4`), installed 2026-12-04 as the B-04c oracles.
+- **Tools on the owner's PC** (checked 2026-12-04; check before installing anything):
+  - **Installed:** rustc/cargo 1.100.0 with clippy and rustfmt, cargo-deny, cargo-audit, cargo-nextest, Node 24, Bun, gh, git; Python 3.13 with pip (per-user) and Go 1.27.4 (`C:\Tools\go1.27.4`), installed 2026-12-04 as the B-04c oracles.
   - **Not installed:** Docker, osv-scanner, Java.
 - **Machine note:** WinLibs gcc sits under a path with a space in it, which breaks Rust linking. For the session, set `GCC_EXEC_PREFIX` to `C:/Users/TECHPL~1/AppData/Local/Microsoft/WinGet/Packages/BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe/mingw64/lib/gcc/` and `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER` to the `x86_64-w64-mingw32-gcc.exe` beside it.
 
 ## Track B: extractors, corpus, evidence
 
 - **Last updated:** 2026-12-04. Track A's builder took B-04 and B-04c with the owner's OK while the partner has not joined.
-- **Merged since last update:** —
+- **Merged since last update:** [#16](https://github.com/raitaskeen/ferrolith/pull/16) B-04 `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock`.
 - **Open PRs:**
-  - [#16](https://github.com/raitaskeen/ferrolith/pull/16) B-04 `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock`;
-  - [#17](https://github.com/raitaskeen/ferrolith/pull/17) B-04c `fx-deps`: Go (`go.mod`) and Python (`poetry.lock`, `uv.lock`, `pylock.toml`, `Pipfile.lock`, requirements pins), stacked on #16.
+  - [#19](https://github.com/raitaskeen/ferrolith/pull/19) lands [#17](https://github.com/raitaskeen/ferrolith/pull/17) B-04c `fx-deps` on `main`: Go (`go.mod`) and Python (`poetry.lock`, `uv.lock`, `pylock.toml`, `Pipfile.lock`, requirements pins). #17 was merged into the B-04 branch after #16 had merged it.
 - **Verified:**
   - 41 probes (26 positive, 15 negative) and 26 hostile-input tests pass;
   - 66 of 66 mutants are caught;

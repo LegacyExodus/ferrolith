@@ -1,0 +1,115 @@
+//! Stage 2: a worker reads its files, runs the extractors and sends sorted
+//! batches of serialized facts to the writer.
+
+use crate::PipelineError;
+use fx_core::{ExtractError, Extractor, FactId, FactSink, Limits, SkipReason, SkipRecord};
+use fx_intake::{FileJob, Plan, PlannedFile};
+use std::sync::mpsc::SyncSender;
+
+/// One worker's facts, serialized, plus its ledger records and read count.
+#[derive(Default)]
+pub(crate) struct Batch {
+    /// The facts' JSON, back to back.
+    pub(crate) lines: Vec<u8>,
+    /// Each fact's id and where its JSON sits in `lines`; sorted by id once sent.
+    pub(crate) index: Vec<(FactId, usize, usize)>,
+    /// Files not read, and files an extractor stopped on.
+    pub(crate) skips: Vec<SkipRecord>,
+    /// Files read.
+    pub(crate) read: u64,
+}
+
+impl Batch {
+    fn is_empty(&self) -> bool {
+        self.index.is_empty() && self.skips.is_empty() && self.read == 0
+    }
+
+    fn push(&mut self, fact: &fx_core::Fact) -> Result<(), PipelineError> {
+        let start = self.lines.len();
+        serde_json::to_writer(&mut self.lines, fact).map_err(|e| PipelineError::Contract(e.to_string()))?;
+        self.index.push((fact.id, start, self.lines.len()));
+        Ok(())
+    }
+
+    /// The JSON of the fact at `i` of the index.
+    pub(crate) fn line(&self, i: usize) -> Option<(FactId, &[u8])> {
+        let &(id, start, end) = self.index.get(i)?;
+        Some((id, self.lines.get(start..end)?))
+    }
+}
+
+/// What every worker shares.
+pub(crate) struct Work<'a> {
+    pub(crate) plan: &'a Plan,
+    pub(crate) extractors: &'a [&'a dyn Extractor],
+    pub(crate) limits: Limits,
+    pub(crate) batch_bytes: usize,
+}
+
+/// `Err(None)`: the writer has stopped, and its own error says why.
+pub(crate) type Sent = Result<(), Option<PipelineError>>;
+
+impl Work<'_> {
+    /// Reads and extracts `files`, sending a batch whenever it is full and at the end.
+    pub(crate) fn chunk(&self, files: &[PlannedFile], tx: &SyncSender<Batch>) -> Sent {
+        let mut batch = Batch::default();
+        for planned in files {
+            match self.plan.read(planned) {
+                Ok(job) => {
+                    batch.read = batch.read.saturating_add(1);
+                    self.file(planned, &job, &mut batch).map_err(Some)?;
+                }
+                Err(record) => batch.skips.push(record),
+            }
+            if batch.lines.len() >= self.batch_bytes {
+                send(tx, std::mem::take(&mut batch))?;
+            }
+        }
+        if batch.is_empty() { Ok(()) } else { send(tx, batch) }
+    }
+
+    /// Every extractor that accepts the file, in turn. A stopped extractor
+    /// keeps the facts it pushed and leaves a `partial` record (R12). Like
+    /// intake's records, it names the file as it is named on disk; facts use
+    /// the NFC path (D14).
+    fn file(&self, planned: &PlannedFile, job: &FileJob, batch: &mut Batch) -> Result<(), PipelineError> {
+        let input = job.input();
+        for extractor in self.extractors {
+            if !extractor.accepts(&input) {
+                continue;
+            }
+            let mut sink = FactSink::new(&input);
+            let stopped = extractor.extract(&mut sink, &self.limits).err();
+            let reason = match sink.finish() {
+                Ok(facts) => {
+                    for fact in &facts {
+                        batch.push(fact)?;
+                    }
+                    stopped.map(reason_for)
+                }
+                // The drafts break the contract, so none of them is a fact.
+                Err(_) => Some(SkipReason::ContractViolation),
+            };
+            if let Some(reason) = reason {
+                let record = SkipRecord::new(planned.on_disk(), reason, Some(extractor.id()))
+                    .map_err(|e| PipelineError::Contract(e.to_string()))?;
+                batch.skips.push(record);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn reason_for(e: ExtractError) -> SkipReason {
+    match e {
+        ExtractError::LimitExceeded(_) => SkipReason::LimitExceeded,
+        ExtractError::Malformed { .. } => SkipReason::Malformed,
+        ExtractError::Contract(_) => SkipReason::ContractViolation,
+    }
+}
+
+/// Sorts the batch by id (the writer merges sorted batches) and sends it.
+fn send(tx: &SyncSender<Batch>, mut batch: Batch) -> Sent {
+    batch.index.sort_unstable_by_key(|&(id, _, _)| id);
+    tx.send(batch).map_err(|_| None)
+}
