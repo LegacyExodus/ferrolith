@@ -66,7 +66,8 @@ pub struct Options {
     pub batch_bytes: usize,
     /// The writer writes a sorted run once its batches reach this many bytes.
     pub run_bytes: usize,
-    /// Most runs merged at once; more runs are merged in passes. At least 2.
+    /// Most runs merged at once; more runs are merged in passes. Values
+    /// under 2 are read as 2.
     pub fan_in: usize,
 }
 

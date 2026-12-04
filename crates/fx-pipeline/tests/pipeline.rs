@@ -268,6 +268,9 @@ fn same_bytes_for_any_thread_count_and_buffer_size() {
         (8, 1, 1, 2),
         (16, 64, 1024, 2),
         (3, 4096, 2048, 5),
+        // A fan-in under 2 is read as 2: once from a proptest seed.
+        (1, 732, 1, 0),
+        (2, 1, 1, 1),
     ] {
         let o = options(threads, batch, run_bytes, fan_in);
         let (summary, got_facts, got_skipped) = scan(&s, &p, &all, &o);

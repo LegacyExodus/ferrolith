@@ -55,7 +55,7 @@ The thread count is a `NonZeroUsize`: rayon reads `RAYON_NUM_THREADS` from the e
 
 | Test | Shows |
 |---|---|
-| `same_bytes_for_any_thread_count_and_buffer_size` | 1, 2, 3, 4, 8 and 16 threads with batch, run and fan-in sizes from 1 byte up give the reference bytes. The tree holds the lockfile probes four times, 2,000 more facts, every stop kind, a file over the intake cap and a broken lockfile |
+| `same_bytes_for_any_thread_count_and_buffer_size` | 1, 2, 3, 4, 8 and 16 threads with batch and run sizes from 1 byte up, and fan-ins from 0 (read as 2), give the reference bytes. The tree holds the lockfile probes four times, 2,000 more facts, every stop kind, a file over the intake cap and a broken lockfile |
 | `any_options_give_the_sequential_bytes` | The same for 24 random option sets (proptest) |
 | `facts_are_sorted_and_valid_and_the_ledger_is_sorted` | Ids strictly increase; every fact passes `Fact::check`; the ledger is sorted with no duplicates |
 | `a_stopped_extractor_keeps_its_facts_and_is_listed` | Facts before a stop are kept and none after; a refused sink keeps nothing; one record per stop with the right reason |
