@@ -6,7 +6,10 @@
 //! RFC 7468 §3 lets parsers skip whitespace between base64 lines. Source
 //! code often holds a certificate inside a string with `\n` escapes for its
 //! line breaks, so the two characters `\n` (and `\r`) count as whitespace
-//! too. Anything else that is not base64 makes the block undecodable.
+//! too, and so does a seam between string literals (`"…" +` then `"…"`), the
+//! way JS, Go, Java, Python and C split a long string. Anything else that is
+//! not base64 makes the block undecodable; the strict DER read after it
+//! catches a seam that joined the wrong things.
 
 use std::ops::Range;
 
@@ -80,6 +83,27 @@ pub(crate) fn base64(text: &str, max: usize) -> Option<Vec<u8>> {
                 i += 1;
                 continue;
             }
+            // A seam between string literals: a quote, blanks, an optional
+            // `+`, blanks, a quote (`"…\n" +\n  "…"` in JS, Go and Java;
+            // `"…" "…"` in Python and C).
+            b'"' | b'\'' | b'`' => {
+                let blank = |j: &mut usize| {
+                    while matches!(b.get(*j), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+                        *j += 1;
+                    }
+                };
+                let mut j = i;
+                blank(&mut j);
+                if b.get(j) == Some(&b'+') {
+                    j += 1;
+                    blank(&mut j);
+                }
+                if !matches!(b.get(j), Some(b'"' | b'\'' | b'`')) {
+                    return None;
+                }
+                i = j + 1;
+                continue;
+            }
             _ => return None,
         };
         if padding > 0 {
@@ -111,6 +135,13 @@ mod tests {
         assert_eq!(base64("TW\nE=", 10), Some(b"Ma".to_vec()));
         assert_eq!(base64("TQ==", 10), Some(b"M".to_vec()));
         assert_eq!(base64("TW\\nE=", 10), Some(b"Ma".to_vec()), "a \\n escape in a string");
+        assert_eq!(
+            base64("TW\n\" +\n  \"Fu", 10),
+            Some(b"Man".to_vec()),
+            "a JS string seam"
+        );
+        assert_eq!(base64("TW\" \"Fu", 10), Some(b"Man".to_vec()), "a Python string seam");
+        assert_eq!(base64("TW\" x \"Fu", 10), None, "not a seam");
         assert_eq!(base64("TQ=a", 10), None, "data after padding");
         assert_eq!(base64("TR==", 10), None, "leftover bits set");
         assert_eq!(base64("T*Fu", 10), None);

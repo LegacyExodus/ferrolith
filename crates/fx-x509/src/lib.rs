@@ -88,7 +88,7 @@ impl Extractor for X509Cert {
             .next()
             .unwrap_or_default()
             .to_ascii_lowercase();
-        DER_NAMES.iter().any(|ext| name.ends_with(ext)) && matches!(file.bytes(), [0x30, 0x81..=0x84, ..])
+        DER_NAMES.iter().any(|ext| name.ends_with(ext)) && starts_like_a_certificate(file.bytes())
     }
 
     fn extract(&self, sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), ExtractError> {
@@ -144,6 +144,30 @@ impl Extractor for X509Cert {
             None => Ok(()),
         }
     }
+}
+
+/// `Certificate ::= SEQUENCE { tbsCertificate SEQUENCE { [0] version or
+/// INTEGER serialNumber, …` (RFC 5280 §4.1). A key file named `.der`
+/// (PKCS#8 starts with an INTEGER, SubjectPublicKeyInfo with a SEQUENCE
+/// holding an OID) is not a certificate: B-01b reads keys.
+///
+/// Only the leading tags and length headers are read, not the lengths' end,
+/// so a truncated certificate is still accepted, and then listed malformed.
+fn starts_like_a_certificate(bytes: &[u8]) -> bool {
+    // The size of a SEQUENCE's header at `at`: tag, then a short or long length.
+    let header = |at: usize| -> Option<usize> {
+        if bytes.get(at) != Some(&der::SEQUENCE) {
+            return None;
+        }
+        match *bytes.get(at + 1)? {
+            n @ 0..=0x7f => (n > 0).then_some(2),
+            n @ 0x81..=0x84 => Some(2 + usize::from(n & 0x7f)),
+            _ => None,
+        }
+    };
+    let Some(outer) = header(0) else { return false };
+    let Some(tbs) = header(outer) else { return false };
+    matches!(bytes.get(outer + tbs), Some(0xa0 | 0x02))
 }
 
 fn to_u64(n: usize) -> u64 {
