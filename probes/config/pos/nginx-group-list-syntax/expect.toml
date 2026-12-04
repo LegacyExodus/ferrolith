@@ -1,0 +1,7 @@
+# x448 is removed; places after DEFAULT depend on the OpenSSL build.
+facts = [
+  { algorithm = "x25519mlkem768", name = "X25519MLKEM768", position = 1, line = 2 },
+  { algorithm = "ecdh-p384", name = "secp384r1", position = 2, line = 2 },
+  { reason = "config-indirection", name = "DEFAULT", line = 2 },
+  { algorithm = "dh", name = "ffdhe3072", line = 2 },
+]

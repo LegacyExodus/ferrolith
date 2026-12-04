@@ -1,0 +1,11 @@
+# Directives with a value but no registry algorithm yet: listed, never ignored (Q-E31).
+facts = [
+  { reason = "unsupported-syntax", symbol = "ssl_protocols", line = 1 },
+  { reason = "unsupported-syntax", symbol = "ssl_ciphers", line = 2 },
+  { reason = "unsupported-syntax", symbol = "ssl_dhparam", line = 3 },
+  { reason = "config-indirection", symbol = "ssl_ecdh_curve", line = 4 },
+  { reason = "config-indirection", symbol = "ssl_ecdh_curve", line = 5 },
+  { reason = "unsupported-syntax", symbol = "ssl_ecdh_curve", name = "sect571r1", line = 6 },
+  { reason = "unsupported-syntax", symbol = "ssl_conf_command", line = 7 },
+  { reason = "unsupported-syntax", symbol = "ssl_future_thing", line = 8 },
+]

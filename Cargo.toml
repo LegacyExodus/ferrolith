@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/fx-core", "crates/fx-deps", "crates/fx-intake", "crates/fx-packs", "crates/fx-pipeline", "crates/fx-vocab"]
+members = ["crates/fx-config", "crates/fx-core", "crates/fx-deps", "crates/fx-intake", "crates/fx-packs", "crates/fx-pipeline", "crates/fx-vocab"]
 
 [workspace.package]
 version = "0.0.0"
