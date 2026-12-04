@@ -43,26 +43,29 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 
 ## Track B: extractors, corpus, evidence
 
-- **Last updated:** 2026-12-04, evening (account B, in the CLI).
+- **Last updated:** 2026-12-04, night (account B, in the CLI).
 - **On `main`:**
   - B-04 ([#16](https://github.com/raitaskeen/ferrolith/pull/16)) and B-04c ([#19](https://github.com/raitaskeen/ferrolith/pull/19));
-  - the audit of 2026-12-04 and its fixes: [#23](https://github.com/raitaskeen/ferrolith/pull/23) (report), [#24](https://github.com/raitaskeen/ferrolith/pull/24) (AB-01), [#25](https://github.com/raitaskeen/ferrolith/pull/25) (AB-02), [#26](https://github.com/raitaskeen/ferrolith/pull/26) (AB-03), [#27](https://github.com/raitaskeen/ferrolith/pull/27) (AB-04, with the sibling-key fix from review).
-- **Open PR:** [#30](https://github.com/raitaskeen/ferrolith/pull/30) B-02a `fx-config`, covering nginx, Apache httpd and HAProxy:
-  - groups and TLS 1.3 suites are `crypto-use` facts with their `position` (X20);
-  - versions and cipher strings are `protocol-setting` facts (Q-E30, #28);
-  - everything else is listed (Q-E31) or named as stating no algorithm.
+  - the audit of 2026-12-04 and its fixes: [#23](https://github.com/raitaskeen/ferrolith/pull/23) (report), [#24](https://github.com/raitaskeen/ferrolith/pull/24) (AB-01), [#25](https://github.com/raitaskeen/ferrolith/pull/25) (AB-02), [#26](https://github.com/raitaskeen/ferrolith/pull/26) (AB-03), [#27](https://github.com/raitaskeen/ferrolith/pull/27) (AB-04).
+- **Open PR:** [#30](https://github.com/raitaskeen/ferrolith/pull/30) B-02a `fx-config` for nginx, Apache httpd and HAProxy, with the two fixes from account A's review:
+  - ffdhe groups carry `key-bits`;
+  - `DEFAULT`, `auto`, variables and unknown group names are key-establishment members with their place (ADR-0009 §3).
 - **Verified (#30):**
-  - 18 probes (14 positive, 4 negative), their CRLF copies and the hostile suite pass;
-  - 40 of 40 mutants are caught;
-  - recall census against an independent Node reader: 0 TLS directives unaccounted for on the probes (78) and on the 26-repository corpus (24);
-  - local gate: 154 passed, 0 failed, 4 ignored.
+  - 20 probes (16 positive, 4 negative), their CRLF copies and the hostile suite pass;
+  - 47 of 47 mutants are caught;
+  - recall census against an independent Node reader: 0 TLS directives unaccounted for, on the probes (82) and on the 26-repository corpus (24);
+  - the open-lists probe found that nginx did not read one-line blocks (`server { ssl_ecdh_curve …; }`); now fixed.
 - **Not verified:**
   - Apache on real configurations: the corpus has none;
-  - the OpenSSL file-mode assumption for nginx's `ssl_conf_command` against nginx's source;
-  - Linux and macOS until CI runs;
-  - lockfiles above 4 MiB (Q-E9).
-- **Decisions waiting on the owner:** Q-E9 and Q-E11. The B-04b download was approved on 2026-12-04.
-- **Next:** B-02b `openssl.cnf`, B-02c `sshd_config`, B-02d strongSwan; then B-01 `fx-x509` (ready since #28), B-05, B-04d, B-04b; Q-E1 research for B-07.
+  - nginx's `ssl_conf_command` file-mode assumption, against nginx's source;
+  - Linux and macOS until CI runs.
+- **Next, in account A's order** (B-UPDATE-2026-12-04c):
+  1. review #34 (A-31, a shared contract);
+  2. B-01 `fx-x509`;
+  3. B-05, the readiness database;
+  4. B-02b to B-02d;
+  5. B-04d, then B-04b after A-30;
+  6. Q-E32 research alongside.
 
 ## Blocked
 

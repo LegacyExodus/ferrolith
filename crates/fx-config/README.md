@@ -16,9 +16,10 @@ Every TLS directive ends in exactly one of three places, so none is silent (R2):
 
 | Kind | When | Fields |
 |---|---|---|
-| `crypto-use`, confidence `proven` | a group or curve (`X25519MLKEM768`), a TLS 1.3 suite | registry id; role key-establishment, or the suite's AEAD (symmetric-encryption, `mode`) and key-schedule hash (hash); `position` in the list (X20: the first is preferred, the rest only advertised); `tuple` for OpenSSL group tuples; `name` as written |
+| `crypto-use`, confidence `proven` | a group or curve (`X25519MLKEM768`), a TLS 1.3 suite | registry id; role key-establishment, or the suite's AEAD (symmetric-encryption, `mode`) and key-schedule hash (hash); `position` in the list (X20: the first is preferred, the rest only advertised); `tuple` for OpenSSL group tuples; `name` as written; `key-bits` when the name fixes a size the id does not (`ffdhe2048` to `ffdhe8192`, RFC 7919 Appendix A) |
+| `crypto-use`, role `key-establishment` known, algorithm unresolved | a member of a group list that cannot be named: `DEFAULT`, nginx's `auto`, a variable (`config-indirection`), a group with no registry id (`unsupported-syntax`) | `position` (unresolved from `DEFAULT` on, and for `auto` or a variable); `tuple`; `name`. ADR-0009 §3 reads such a member as making the list open |
 | `protocol-setting`, confidence `proven` (Q-E30) | versions, a version bound, a version turned off, a cipher string | `versions`, `disabled-versions` (relative to the build's default), `min-version`, `max-version`, `cipher-selector` with its tokens in order |
-| `crypto-use` with an unresolved algorithm (Q-E31) | `auto`, `DEFAULT`, a variable (`config-indirection`); a group or suite with no registry id, an unknown directive, keyword or command, DH parameters, signature algorithms, SRP, providers, the security level, a form whose meaning depends on the build (`unsupported-syntax`) | the directive as `symbol`; `name` when there is one |
+| `crypto-use` with an unresolved algorithm and role (Q-E31) | a variable in another directive (`config-indirection`); a suite with no registry id, an unknown directive, keyword or command, DH parameters, signature algorithms, SRP, providers, the security level, a form whose meaning depends on the build (`unsupported-syntax`) | the directive as `symbol`; `name` when there is one |
 
 The rest are named in each module's `NOT_ALGORITHMS`: directives that name files, switches, caches and timeouts.
 
@@ -57,7 +58,7 @@ Copies of the nginx and Apache pages are in `ferrolith-workbench/evidence/2026-1
 
 | Tree | Files with TLS directives | Directives | With facts | Stating no algorithm | Unaccounted | Facts at no directive |
 |---|---|---|---|---|---|---|
-| `probes/config` | 18 | 78 | 61 | 17 | 0 | 0 |
+| `probes/config` | 20 | 82 | 65 | 17 | 0 | 0 |
 | 26-repository corpus | 10 (5 nginx, 5 HAProxy) | 24 | 12 | 12 | 0 | 0 |
 
 The corpus holds no Apache `mod_ssl` configuration, so Apache is measured on probes only. 15 `.conf` files in the corpus mention `ssl_`; 10 of them hold only comments (`server-configs-nginx` ships its TLS lines commented out) or another tool's syntax.
@@ -68,7 +69,12 @@ FX_CONFIG_ROOT=<tree> FX_CONFIG_OUT=<file> cargo test -p fx-config --release --t
 node ferrolith-workbench/tools/census-config-b.mjs <tree> <file>
 ```
 
-**Mutation run:** 40 of 40 mutants fail the suite, one per rule (`ferrolith-workbench/tools/mutate-config-b.mjs`). Three survived earlier runs and each now has a probe: a variable in a listed directive (nginx, Apache, HAProxy) and a HAProxy file whose only TLS settings are on `bind` lines.
+**Mutation run:** 47 of 47 mutants fail the suite, one per rule (`ferrolith-workbench/tools/mutate-config-b.mjs`). Three survived earlier runs and each now has a probe: a variable in a listed directive (nginx, Apache, HAProxy) and a HAProxy file whose only TLS settings are on `bind` lines.
+
+## Not verified
+
+- That nginx hands `ssl_conf_command` to OpenSSL in file mode, where command names match without case. nginx's source is not in the corpus.
+- Apache on real files: the corpus holds no `mod_ssl` configuration.
 
 ## Not read yet
 

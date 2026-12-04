@@ -98,17 +98,19 @@ impl Extractor for NginxConf {
         }
         // A statement starts a line or follows `{`, `;` or `}`, so one-line
         // blocks (`server { ssl_ecdh_curve X25519; }`) count too.
-        file.bytes().split(|&b| matches!(b, b'\n' | b'{' | b';' | b'}')).any(|line| {
-            let line = line.trim_ascii_start();
-            let word_len = line
-                .iter()
-                .position(|b| !(b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_'))
-                .unwrap_or(line.len());
-            let (word, rest) = line.split_at(word_len);
-            std::str::from_utf8(word).is_ok_and(|w| Self::tls_directive(w).is_some())
-                && rest.first().is_some_and(|b| b.is_ascii_whitespace())
-                && rest.trim_ascii_start().first() != Some(&b'=')
-        })
+        file.bytes()
+            .split(|&b| matches!(b, b'\n' | b'{' | b';' | b'}'))
+            .any(|line| {
+                let line = line.trim_ascii_start();
+                let word_len = line
+                    .iter()
+                    .position(|b| !(b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_'))
+                    .unwrap_or(line.len());
+                let (word, rest) = line.split_at(word_len);
+                std::str::from_utf8(word).is_ok_and(|w| Self::tls_directive(w).is_some())
+                    && rest.first().is_some_and(|b| b.is_ascii_whitespace())
+                    && rest.trim_ascii_start().first() != Some(&b'=')
+            })
     }
 
     fn extract(&self, sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), ExtractError> {
