@@ -17,7 +17,7 @@
 //! scanned itself.
 
 use crate::common::{Draft, limited_text, offset};
-use crate::values::{Token, conf_command, groups};
+use crate::values::{Token, conf_command, enabled, groups, selector};
 use fx_core::{ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, UnresolvedReason};
 use std::borrow::Cow;
 
@@ -67,7 +67,7 @@ pub const NOT_ALGORITHMS: &[&str] = &[
 ];
 
 /// TLS directives with a value that is not one registry algorithm yet: listed.
-const LISTED: &[&str] = &["ssl_protocols", "ssl_ciphers", "ssl_dhparam"];
+const LISTED: &[&str] = &["ssl_dhparam"];
 
 const UPSTREAM: &[&str] = &["proxy_", "grpc_", "uwsgi_"];
 
@@ -129,6 +129,11 @@ impl Extractor for NginxConf {
                     _ => d.listed(sink, &st.name.range, UnresolvedReason::UnsupportedSyntax, None)?,
                 },
                 "ssl_conf_command" => conf_command(sink, &d, &st.name.range, &st.args)?,
+                "ssl_protocols" => enabled(sink, &d, &st.name.range, &st.args)?,
+                "ssl_ciphers" => match st.args.as_slice() {
+                    [value] => selector(sink, &d, value)?,
+                    _ => d.listed(sink, &st.name.range, UnresolvedReason::UnsupportedSyntax, None)?,
+                },
                 _ if NOT_ALGORITHMS.contains(&base) => {}
                 _ if LISTED.contains(&base) => {
                     let reason = if st.args.iter().any(|a| a.text.contains('$')) {

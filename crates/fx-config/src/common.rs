@@ -3,8 +3,8 @@
 
 use fx_core::{
     AlgorithmId, ByteRange, Confidence, CryptoUse, DraftStep, ExtractError, FactDraft, FactSink, LimitKind, Limits,
-    ParamName, ParamText, ParamValue, Payload, ProviderId, Resolved, Role, StepId, Symbol, UnresolvedReason,
-    UsageContext, Via,
+    ParamName, ParamText, ParamValue, Payload, ProtocolSetting, ProtocolVersion, ProviderId, Resolved, Role, Setting,
+    StepId, Symbol, UnresolvedReason, UsageContext, Via,
 };
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -130,19 +130,60 @@ impl<'a> Draft<'a> {
         params: BTreeMap<ParamName, Resolved<ParamValue>>,
         confidence: Confidence,
     ) -> Result<(), ExtractError> {
-        let bad = |_| ExtractError::Malformed {
-            at: offset(self.directive.start),
+        let payload = Payload::CryptoUse(CryptoUse {
+            algorithm,
+            role,
+            params,
+            provider: known(ProviderId::new(self.provider).expect("a valid provider id")),
+            symbol: Some(self.symbol()?),
+        });
+        self.push_payload(sink, at, payload, confidence)
+    }
+
+    /// Protocol versions or a cipher selector (Q-E30), as configured. An item
+    /// the contract cannot hold, or an empty list, makes it a listed fact
+    /// instead, so nothing is dropped.
+    pub(crate) fn setting(
+        &self,
+        sink: &mut FactSink<'_>,
+        at: &Range<usize>,
+        setting: Setting,
+        versions: Vec<ProtocolVersion>,
+        items: &[&str],
+    ) -> Result<(), ExtractError> {
+        let Ok(items) = items.iter().map(|i| ParamText::new(*i)).collect::<Result<Vec<_>, _>>() else {
+            return self.listed(sink, at, UnresolvedReason::UnsupportedSyntax, None);
         };
+        let payload = Payload::ProtocolSetting(ProtocolSetting {
+            protocol: UsageContext::Tls,
+            setting,
+            versions,
+            items,
+            symbol: self.symbol()?,
+        });
+        if payload.check().is_err() {
+            return self.listed(sink, at, UnresolvedReason::UnsupportedSyntax, None);
+        }
+        self.push_payload(sink, at, payload, Confidence::Proven)
+    }
+
+    fn symbol(&self) -> Result<Symbol, ExtractError> {
+        Symbol::new(self.symbol).map_err(|_| ExtractError::Malformed {
+            at: offset(self.directive.start),
+        })
+    }
+
+    fn push_payload(
+        &self,
+        sink: &mut FactSink<'_>,
+        at: &Range<usize>,
+        payload: Payload,
+        confidence: Confidence,
+    ) -> Result<(), ExtractError> {
         let step = |s: &str| StepId::new(format!("config.{}.{s}", self.provider)).expect("a valid step id");
         let draft = FactDraft {
             range: range(at)?,
-            payload: Payload::CryptoUse(CryptoUse {
-                algorithm,
-                role,
-                params,
-                provider: known(ProviderId::new(self.provider).expect("a valid provider id")),
-                symbol: Some(Symbol::new(self.symbol).map_err(bad)?),
-            }),
+            payload,
             context: known(UsageContext::Tls),
             confidence,
             derivation: vec![

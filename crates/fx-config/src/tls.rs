@@ -11,6 +11,7 @@
 //! TLS 1.3 suites: RFC 8446 Appendix B.4; matched without case, as OpenSSL
 //! does (`ssl/s3_lib.c`).
 
+use fx_core::ProtocolVersion;
 use std::ops::Range;
 
 /// A group or curve name, in any case, to its registry id. `None` for a name
@@ -102,6 +103,30 @@ pub(crate) fn groups(list: &str) -> Vec<Group> {
         g.position = if g.default { None } else { place };
     }
     out
+}
+
+/// A protocol version as nginx (`TLSv1.1`), Apache (`TLSv1.1`), HAProxy
+/// (`TLSv1.0`) and OpenSSL (`MinProtocol TLSv1.2`, `DTLSv1.2`) spell it,
+/// without case. `None` for anything else, `None` itself included.
+pub(crate) fn version(name: &str) -> Option<ProtocolVersion> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "sslv2" => ProtocolVersion::Ssl2,
+        "sslv3" => ProtocolVersion::Ssl3,
+        "tlsv1" | "tlsv1.0" => ProtocolVersion::Tls10,
+        "tlsv1.1" => ProtocolVersion::Tls11,
+        "tlsv1.2" => ProtocolVersion::Tls12,
+        "tlsv1.3" => ProtocolVersion::Tls13,
+        "dtlsv1" | "dtlsv1.0" => ProtocolVersion::Dtls10,
+        "dtlsv1.2" => ProtocolVersion::Dtls12,
+        "dtlsv1.3" => ProtocolVersion::Dtls13,
+        _ => return None,
+    })
+}
+
+/// The tokens of an OpenSSL cipher string, in order: OpenSSL separates them
+/// with `:`, and also accepts `,` and spaces (`doc/man1/openssl-ciphers.pod.in`).
+pub(crate) fn selector_items(list: &str) -> Vec<&str> {
+    list.split([':', ',', ' ']).filter(|t| !t.is_empty()).collect()
 }
 
 /// What a TLS 1.3 suite uses: its AEAD, its mode, and the hash of its key

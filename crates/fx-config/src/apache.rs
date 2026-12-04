@@ -10,8 +10,12 @@
 //! [`NOT_ALGORITHMS`]; see the crate docs. `Include` is never followed (R11).
 
 use crate::common::{Draft, limited_text, offset};
-use crate::values::{Token, conf_command, suites};
-use fx_core::{ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, UnresolvedReason};
+use crate::tls;
+use crate::values::{Token, conf_command, enabled, selector, suites};
+use fx_core::{
+    ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, ProtocolVersion, Setting,
+    UnresolvedReason,
+};
 use std::borrow::Cow;
 
 /// Reads the `mod_ssl` directives of Apache httpd configuration files.
@@ -158,12 +162,15 @@ impl Extractor for ApacheConf {
                 "sslopensslconfcmd" => conf_command(sink, &d, &name.range, args)?,
                 "sslciphersuite" | "sslproxyciphersuite" => match args {
                     [protocol, list] if protocol.text.eq_ignore_ascii_case("TLSv1.3") => suites(sink, &d, list)?,
-                    // An OpenSSL cipher string (Q-E30): listed until its kind lands.
+                    // An OpenSSL cipher string, for every protocol or for "SSL" (up to TLS 1.2).
+                    [spec] => selector(sink, &d, spec)?,
+                    [protocol, spec] if protocol.text.eq_ignore_ascii_case("SSL") => selector(sink, &d, spec)?,
                     _ => d.listed(sink, &name.range, reason, None)?,
                 },
+                "sslprotocol" | "sslproxyprotocol" => protocol(sink, &d, &name.range, args)?,
                 lower if NOT_ALGORITHMS.contains(&lower) => {}
-                // SSLProtocol and SSLProxyProtocol (Q-E30), the SRP directives,
-                // and any mod_ssl directive this extractor does not know.
+                // The SRP directives, and any mod_ssl directive this extractor
+                // does not know.
                 _ => d.listed(sink, &name.range, reason, None)?,
             }
         }
@@ -171,6 +178,40 @@ impl Extractor for ApacheConf {
             return Err(ExtractError::Malformed { at: offset(text.len()) });
         }
         Ok(())
+    }
+}
+
+/// `SSLProtocol` (mod_ssl, case-insensitive names): a plain list is the
+/// enabled set; `-X` entries, after `all` or alone, turn versions off
+/// relative to the build's default (`disabled-versions`, since `all` itself
+/// depends on the OpenSSL build). Any other mix of `+` and `-` is listed.
+fn protocol(
+    sink: &mut FactSink<'_>,
+    d: &Draft<'_>,
+    directive: &std::ops::Range<usize>,
+    args: &[Token<'_>],
+) -> Result<(), ExtractError> {
+    let signed = |t: &Token<'_>| t.text.starts_with(['+', '-']);
+    if !args.is_empty() && !args.iter().any(|t| signed(t) || t.text.eq_ignore_ascii_case("all")) {
+        return enabled(sink, d, directive, args);
+    }
+    let rest = match args.split_first() {
+        Some((first, rest)) if first.text.eq_ignore_ascii_case("all") => rest,
+        _ => args,
+    };
+    let off: Option<Vec<ProtocolVersion>> = rest
+        .iter()
+        .map(|t| t.text.strip_prefix('-').and_then(tls::version))
+        .collect();
+    match (off, rest.first(), rest.last()) {
+        (Some(v), Some(first), Some(last)) => d.setting(
+            sink,
+            &(first.range.start..last.range.end),
+            Setting::DisabledVersions,
+            v,
+            &[],
+        ),
+        _ => d.listed(sink, directive, UnresolvedReason::UnsupportedSyntax, None),
     }
 }
 

@@ -60,8 +60,11 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<String>, accepted: &mut u64) {
                     out.push(format!("{rel}\t0\tSTOPPED {e}"));
                 }
                 for f in sink.finish().unwrap_or_default() {
-                    let Payload::CryptoUse(c) = &f.payload else { continue };
-                    let directive = c.symbol.as_ref().map_or("?", |s| s.as_str());
+                    let directive = match &f.payload {
+                        Payload::CryptoUse(c) => c.symbol.as_ref().map_or("?", |s| s.as_str()),
+                        Payload::ProtocolSetting(s) => s.symbol.as_str(),
+                        Payload::Dependency(_) | Payload::Certificate(_) => "?",
+                    };
                     let line = f
                         .derivation
                         .first()

@@ -3,7 +3,7 @@
 
 use crate::common::{Draft, Use};
 use crate::tls;
-use fx_core::{ExtractError, FactSink, Role, UnresolvedReason};
+use fx_core::{ExtractError, FactSink, ProtocolVersion, Role, Setting, UnresolvedReason};
 use std::borrow::Cow;
 use std::ops::Range;
 
@@ -24,9 +24,94 @@ pub(crate) fn conf_command(
     match command.text.to_ascii_lowercase().as_str() {
         "groups" | "curves" | "ecdhparameters" => groups(sink, &d, value),
         "ciphersuites" => suites(sink, &d, value),
-        // MinProtocol, MaxProtocol, CipherString (Q-E30), SignatureAlgorithms
-        // and the rest: listed until their facts exist.
+        "cipherstring" => selector(sink, &d, value),
+        "minprotocol" => bound(sink, &d, value, Setting::MinVersion),
+        "maxprotocol" => bound(sink, &d, value, Setting::MaxVersion),
+        "protocol" => protocol_command(sink, &d, value),
+        // SignatureAlgorithms and the rest: listed until their facts exist.
         _ => d.listed(sink, &command.range, UnresolvedReason::UnsupportedSyntax, None),
+    }
+}
+
+/// An OpenSSL cipher string (`HIGH:!aNULL`): a `cipher-selector` with its
+/// tokens in order (Q-E30). Only the library resolves the set.
+pub(crate) fn selector(sink: &mut FactSink<'_>, d: &Draft<'_>, value: &Token<'_>) -> Result<(), ExtractError> {
+    if value.text.contains('$') {
+        return d.listed(sink, &value.range, UnresolvedReason::ConfigIndirection, None);
+    }
+    let items = tls::selector_items(&value.text);
+    d.setting(sink, &value.range, Setting::CipherSelector, Vec::new(), &items)
+}
+
+/// One version bound (`MinProtocol TLSv1.2`, HAProxy `ssl-min-ver`). `None`
+/// or an unknown name is listed.
+pub(crate) fn bound(
+    sink: &mut FactSink<'_>,
+    d: &Draft<'_>,
+    value: &Token<'_>,
+    setting: Setting,
+) -> Result<(), ExtractError> {
+    match tls::version(&value.text) {
+        Some(v) => d.setting(sink, &value.range, setting, vec![v], &[]),
+        None => d.listed(sink, &value.range, reason(&value.text), None),
+    }
+}
+
+/// The enabled versions, every one named (nginx `ssl_protocols`, Apache
+/// `SSLProtocol TLSv1.2 TLSv1.3`). An unknown name or a variable lists the
+/// directive instead.
+pub(crate) fn enabled(
+    sink: &mut FactSink<'_>,
+    d: &Draft<'_>,
+    directive: &Range<usize>,
+    names: &[Token<'_>],
+) -> Result<(), ExtractError> {
+    let versions: Option<Vec<ProtocolVersion>> = names.iter().map(|t| tls::version(&t.text)).collect();
+    match (versions, names.first(), names.last()) {
+        (Some(v), Some(first), Some(last)) => {
+            d.setting(sink, &(first.range.start..last.range.end), Setting::Versions, v, &[])
+        }
+        _ => {
+            let any_variable = names.iter().any(|t| t.text.contains('$'));
+            let why = if any_variable { "$" } else { "" };
+            d.listed(sink, directive, reason(why), None)
+        }
+    }
+}
+
+/// OpenSSL's `Protocol` command (`SSL_CONF_cmd(3)`): every version is on by
+/// default and `-X` turns one off, so `-TLSv1,-TLSv1.1` is
+/// `disabled-versions`; after `-ALL`, the versions named are the enabled set.
+/// Anything else (enabling alone has no effect; an unknown name) is listed.
+fn protocol_command(sink: &mut FactSink<'_>, d: &Draft<'_>, value: &Token<'_>) -> Result<(), ExtractError> {
+    let entries: Vec<&str> = value.text.split([',', ' ']).filter(|e| !e.is_empty()).collect();
+    let after_all = entries.iter().rposition(|e| e.eq_ignore_ascii_case("-ALL"));
+    let parsed = match after_all {
+        Some(i) => entries
+            .get(i + 1..)
+            .unwrap_or_default()
+            .iter()
+            .map(|e| tls::version(e))
+            .collect::<Option<Vec<_>>>()
+            .map(|v| (Setting::Versions, v)),
+        None => entries
+            .iter()
+            .map(|e| e.strip_prefix('-').and_then(tls::version))
+            .collect::<Option<Vec<_>>>()
+            .map(|v| (Setting::DisabledVersions, v)),
+    };
+    match parsed {
+        Some((setting, versions)) if !versions.is_empty() => d.setting(sink, &value.range, setting, versions, &[]),
+        _ => d.listed(sink, &value.range, reason(&value.text), None),
+    }
+}
+
+/// `config-indirection` for a value that names a variable.
+pub(crate) fn reason(value: &str) -> UnresolvedReason {
+    if value.contains('$') {
+        UnresolvedReason::ConfigIndirection
+    } else {
+        UnresolvedReason::UnsupportedSyntax
     }
 }
 

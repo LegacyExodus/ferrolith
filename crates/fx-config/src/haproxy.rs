@@ -12,8 +12,11 @@
 //! [`NOT_ALGORITHMS`]; see the crate docs.
 
 use crate::common::{Draft, limited_text, offset};
-use crate::values::{Token, groups, suites};
-use fx_core::{ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, UnresolvedReason};
+use crate::values::{Token, bound, groups, reason, selector, suites};
+use fx_core::{
+    ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, ProtocolVersion, Setting,
+    UnresolvedReason,
+};
 use std::borrow::Cow;
 
 /// Reads the TLS settings of HAProxy configuration files.
@@ -60,23 +63,6 @@ const VALUE_OPTIONS: &[&str] = &[
     "ssl-max-ver",
 ];
 
-/// Version switches: listed until `protocol-setting` lands (Q-E30).
-fn is_version_switch(word: &str) -> bool {
-    matches!(
-        word,
-        "no-sslv3"
-            | "no-tlsv10"
-            | "no-tlsv11"
-            | "no-tlsv12"
-            | "no-tlsv13"
-            | "force-sslv3"
-            | "force-tlsv10"
-            | "force-tlsv11"
-            | "force-tlsv12"
-            | "force-tlsv13"
-    )
-}
-
 fn is_global_tls(word: &str) -> bool {
     word.starts_with("ssl-") || word.starts_with("tune.ssl.")
 }
@@ -108,7 +94,7 @@ impl Extractor for HaproxyCfg {
                 .map(|w| std::str::from_utf8(w).unwrap_or_default());
             match words.next() {
                 Some(w) if is_global_tls(w) => true,
-                Some(w) if is_proxy_line(w) => words.any(|o| VALUE_OPTIONS.contains(&o) || is_version_switch(o)),
+                Some(w) if is_proxy_line(w) => words.any(|o| VALUE_OPTIONS.contains(&o) || switch(o).is_some()),
                 Some(_) | None => false,
             }
         })
@@ -149,14 +135,26 @@ fn global(sink: &mut FactSink<'_>, first: &Token<'_>, args: &[Token<'_>]) -> Res
     match (side, args) {
         (Some("curves"), [list]) => groups(sink, &d, list),
         (Some("ciphersuites"), [list]) => suites(sink, &d, list),
+        (Some("ciphers"), [list]) => selector(sink, &d, list),
         (Some("options"), _) => {
-            let options: Vec<&Token<'_>> = args.iter().collect();
-            switches(sink, &d, &options)
+            // Only the version settings among the options name anything.
+            let mut i = 0;
+            while let Some(opt) = args.get(i) {
+                i += version_option(sink, &d, opt, args.get(i + 1))?.max(1);
+            }
+            Ok(())
         }
         _ if NOT_ALGORITHMS.contains(&keyword) => Ok(()),
-        // Cipher strings and sigalgs (Q-E30), DH parameters, the security
-        // level, providers, and any TLS keyword this extractor does not know.
-        _ => d.listed(sink, &first.range, reason(args), None),
+        // Signature algorithms, DH parameters, the security level, providers,
+        // and any TLS keyword this extractor does not know.
+        _ => {
+            let why = if args.iter().any(|a| a.text.contains('$')) {
+                "$"
+            } else {
+                ""
+            };
+            d.listed(sink, &first.range, reason(why), None)
+        }
     }
 }
 
@@ -164,14 +162,15 @@ fn global(sink: &mut FactSink<'_>, first: &Token<'_>, args: &[Token<'_>]) -> Res
 fn options(sink: &mut FactSink<'_>, line: &str, args: &[Token<'_>]) -> Result<(), ExtractError> {
     let mut i = 0;
     while let Some(opt) = args.get(i) {
-        i += 1;
         let name = opt.text.as_ref();
         let d = Draft::new("haproxy", name, opt.range.clone());
         let d = d.with_command(line);
-        if is_version_switch(name) {
-            d.listed(sink, &opt.range, UnresolvedReason::UnsupportedSyntax, None)?;
+        let used = version_option(sink, &d, opt, args.get(i + 1))?;
+        if used > 0 {
+            i += used;
             continue;
         }
+        i += 1;
         if !VALUE_OPTIONS.contains(&name) {
             continue;
         }
@@ -183,37 +182,59 @@ fn options(sink: &mut FactSink<'_>, line: &str, args: &[Token<'_>]) -> Result<()
         match name {
             "curves" | "ecdhe" => groups(sink, &d, value)?,
             "ciphersuites" => suites(sink, &d, value)?,
-            // ciphers, sigalgs, client-sigalgs, ssl-min-ver, ssl-max-ver.
-            _ => d.listed(sink, &opt.range, reason(std::slice::from_ref(value)), None)?,
+            "ciphers" => selector(sink, &d, value)?,
+            // sigalgs, client-sigalgs.
+            _ => d.listed(sink, &opt.range, reason(&value.text), None)?,
         }
     }
     Ok(())
 }
 
-/// `ssl-default-bind-options` and `-server-options`: the version settings
-/// among them are listed; the others state no algorithm.
-fn switches(sink: &mut FactSink<'_>, d: &Draft<'_>, options: &[&Token<'_>]) -> Result<(), ExtractError> {
-    let mut i = 0;
-    while let Some(opt) = options.get(i) {
-        i += 1;
-        let name = opt.text.as_ref();
-        if matches!(name, "ssl-min-ver" | "ssl-max-ver") {
-            i += 1;
-            d.listed(sink, &opt.range, reason(&[]), Some(name))?;
-        } else if is_version_switch(name) {
-            d.listed(sink, &opt.range, UnresolvedReason::UnsupportedSyntax, Some(name))?;
-        }
+/// A version setting (§5.1): `ssl-min-ver V` and `ssl-max-ver V` are bounds;
+/// `no-X` turns one version off; `force-X` makes X the only one. Returns
+/// how many words it used, 0 when `opt` is not one.
+fn version_option(
+    sink: &mut FactSink<'_>,
+    d: &Draft<'_>,
+    opt: &Token<'_>,
+    next: Option<&Token<'_>>,
+) -> Result<usize, ExtractError> {
+    let name = opt.text.as_ref();
+    let bound_setting = match name {
+        "ssl-min-ver" => Some(Setting::MinVersion),
+        "ssl-max-ver" => Some(Setting::MaxVersion),
+        _ => None,
+    };
+    if let Some(setting) = bound_setting {
+        return match next {
+            Some(value) => bound(sink, d, value, setting).map(|()| 2),
+            None => d
+                .listed(sink, &opt.range, UnresolvedReason::UnsupportedSyntax, None)
+                .map(|()| 1),
+        };
     }
-    Ok(())
+    match switch(name) {
+        Some((setting, version)) => d.setting(sink, &opt.range, setting, vec![version], &[]).map(|()| 1),
+        None => Ok(0),
+    }
 }
 
-/// `config-indirection` when a value names an environment variable.
-fn reason(values: &[Token<'_>]) -> UnresolvedReason {
-    if values.iter().any(|v| v.text.contains('$')) {
-        UnresolvedReason::ConfigIndirection
-    } else {
-        UnresolvedReason::UnsupportedSyntax
-    }
+/// `no-tlsv10` → TLS 1.0 turned off; `force-tlsv12` → TLS 1.2 only.
+fn switch(word: &str) -> Option<(Setting, ProtocolVersion)> {
+    let (setting, rest) = match (word.strip_prefix("no-"), word.strip_prefix("force-")) {
+        (Some(rest), _) => (Setting::DisabledVersions, rest),
+        (None, Some(rest)) => (Setting::Versions, rest),
+        (None, None) => return None,
+    };
+    let version = match rest {
+        "sslv3" => ProtocolVersion::Ssl3,
+        "tlsv10" => ProtocolVersion::Tls10,
+        "tlsv11" => ProtocolVersion::Tls11,
+        "tlsv12" => ProtocolVersion::Tls12,
+        "tlsv13" => ProtocolVersion::Tls13,
+        _ => return None,
+    };
+    Some((setting, version))
 }
 
 /// The words of one line (§2.2): space and tab separate them; `\` escapes

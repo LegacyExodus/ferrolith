@@ -1,12 +1,13 @@
-# Directives with a value but no registry algorithm yet: listed, never ignored (Q-E31).
+# Versions, cipher strings and MinProtocol are protocol settings (Q-E30).
+# Directives with a value but no registry algorithm or setting: listed (Q-E31).
 facts = [
-  { reason = "unsupported-syntax", symbol = "ssl_protocols", line = 1 },
-  { reason = "unsupported-syntax", symbol = "ssl_ciphers", line = 2 },
+  { setting = "versions", values = ["tls1.2", "tls1.3"], symbol = "ssl_protocols", line = 1 },
+  { setting = "cipher-selector", values = ["HIGH", "!aNULL", "!MD5"], symbol = "ssl_ciphers", line = 2 },
   { reason = "unsupported-syntax", symbol = "ssl_dhparam", line = 3 },
   { reason = "config-indirection", symbol = "ssl_ecdh_curve", line = 4 },
   { reason = "config-indirection", symbol = "ssl_ecdh_curve", line = 5 },
   { reason = "unsupported-syntax", symbol = "ssl_ecdh_curve", name = "sect571r1", line = 6 },
-  { reason = "unsupported-syntax", symbol = "ssl_conf_command", line = 7 },
+  { setting = "min-version", values = ["tls1.2"], symbol = "ssl_conf_command", line = 7 },
   { reason = "unsupported-syntax", symbol = "ssl_future_thing", line = 8 },
   { reason = "config-indirection", symbol = "ssl_ciphers", line = 9 },
 ]

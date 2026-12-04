@@ -29,10 +29,15 @@ fn yes() -> bool {
     true
 }
 
-/// One fact: a registry `algorithm`, or the `reason` it is listed unresolved.
+/// One fact: a registry `algorithm`, the `reason` it is listed unresolved,
+/// or a protocol `setting` with its `values` (versions or selector tokens).
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(deny_unknown_fields)]
 struct Want {
+    #[serde(default)]
+    setting: Option<String>,
+    #[serde(default)]
+    values: Option<Vec<String>>,
     #[serde(default)]
     algorithm: Option<String>,
     #[serde(default)]
@@ -59,8 +64,28 @@ fn run(rel: &str, raw: &[u8]) -> Option<Result<Vec<Fact>, ExtractError>> {
 /// What a fact says, in the probe's terms. `symbol` is compared only when
 /// the probe names one.
 fn want(f: &Fact, symbol_too: bool) -> Want {
-    let Payload::CryptoUse(c) = &f.payload else {
-        panic!("only crypto-use facts here")
+    let line = f.span.lines.map_or(0, |l| l.start.line);
+    let c = match &f.payload {
+        Payload::CryptoUse(c) => c,
+        Payload::ProtocolSetting(s) => {
+            let values = s
+                .versions
+                .iter()
+                .map(|v| v.as_str().to_owned())
+                .chain(s.items.iter().map(|i| i.as_str().to_owned()))
+                .collect();
+            return Want {
+                setting: Some(s.setting.as_str().to_owned()),
+                values: Some(values),
+                algorithm: None,
+                reason: None,
+                symbol: symbol_too.then(|| s.symbol.as_str().to_owned()),
+                name: None,
+                position: None,
+                line,
+            };
+        }
+        Payload::Dependency(_) | Payload::Certificate(_) => panic!("not a configuration fact"),
     };
     let text = |key: &str| match c
         .params
@@ -84,6 +109,8 @@ fn want(f: &Fact, symbol_too: bool) -> Want {
         Confidence::Proven | Confidence::Inferred | Confidence::Candidate | Confidence::Observed => None,
     };
     Want {
+        setting: None,
+        values: None,
         algorithm: c.algorithm.value.as_ref().map(|a| a.as_str().to_owned()),
         reason,
         symbol: symbol_too
@@ -91,7 +118,7 @@ fn want(f: &Fact, symbol_too: bool) -> Want {
             .flatten(),
         name: text("name"),
         position,
-        line: f.span.lines.map_or(0, |l| l.start.line),
+        line,
     }
 }
 
