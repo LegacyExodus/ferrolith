@@ -13,7 +13,7 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
   2. [#19](https://github.com/raitaskeen/ferrolith/pull/19) lands B-04c (#17) the same way;
   3. A-06 `fx-pipeline` ([#20](https://github.com/raitaskeen/ferrolith/pull/20)). Its branch already holds #18 and #19, so after they merge its diff is A-06 alone;
   4. W0-7 standards notes ([#21](https://github.com/raitaskeen/ferrolith/pull/21)), stacked on #20;
-  5. W0-5 corpus manifest and four decisions (Q-E5, Q-E6, Q-E10, Q-E12), stacked on #21.
+  5. W0-5 corpus manifest and four decisions (Q-E5, Q-E6, Q-E10, Q-E12) ([#22](https://github.com/raitaskeen/ferrolith/pull/22)), stacked on #21. When #21 merges, #22's base moves to `main` (GitHub does it if #21's branch is deleted).
 - **Verified (A-06):** the same `facts.ndjson` and `skipped.ndjson` bytes for 1 to 16 threads and any batch, run and fan-in size, equal to a plain sequential reference: in tests, in 24 random option sets, and on real trees ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)). 22 of 22 mutants fail the suite, one per rule, including a ledger path in NFC.
 - **Not verified:**
   - an independent JSON Schema validator;
