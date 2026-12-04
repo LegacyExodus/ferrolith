@@ -11,22 +11,24 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 - **Open PRs, in merge order:**
   1. [#18](https://github.com/raitaskeen/ferrolith/pull/18) lands A-22 (#13) and W0-13 (#15) on `main`. Both were merged into the W0-12 branch after #12 had merged it, so they never reached `main`;
   2. [#19](https://github.com/raitaskeen/ferrolith/pull/19) lands B-04c (#17) the same way;
-  3. A-06 `fx-pipeline` ([#20](https://github.com/raitaskeen/ferrolith/pull/20)). Its branch already holds #18 and #19, so after they merge its diff is A-06 alone.
+  3. A-06 `fx-pipeline` ([#20](https://github.com/raitaskeen/ferrolith/pull/20)). Its branch already holds #18 and #19, so after they merge its diff is A-06 alone;
+  4. W0-7 standards notes ([#21](https://github.com/raitaskeen/ferrolith/pull/21)), stacked on #20;
+  5. W0-5 corpus manifest and four decisions (Q-E5, Q-E6, Q-E10, Q-E12), stacked on #21.
 - **Verified (A-06):** the same `facts.ndjson` and `skipped.ndjson` bytes for 1 to 16 threads and any batch, run and fan-in size, equal to a plain sequential reference: in tests, in 24 random option sets, and on real trees ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)). 22 of 22 mutants fail the suite, one per rule, including a ledger path in NFC.
 - **Not verified:**
   - an independent JSON Schema validator;
   - the OneDrive and deduplicated-file read path on Windows (fx-intake README);
   - advisories locally (offline);
   - the pipeline on Linux and macOS until CI runs it.
-- **Decisions waiting on the owner:**
-  - Q-E5 (proposed: SHA-256);
-  - Q-E6 (proposed: skip and list);
-  - Q-E12 (UTF-16 text; proposed: transcode files with a byte order mark).
+- **Decided on 2026-12-04** (the owner delegated them; the evidence is in each row of [QUESTIONS.md](docs/QUESTIONS.md)):
+  - Q-E5: SHA-256 for whole-file and report digests;
+  - Q-E6: names that are not UTF-8 are skipped and listed;
+  - Q-E12: UTF-16 with a byte order mark is decoded; without one it stays binary and is listed (A-26).
 - **Next, in order:**
   1. A-05 `fx-assess`: must implement every rule id the NSA pack names (ready);
   2. A-16 `fx-vocab` spelling map (ready);
-  3. A-27 the `docs-numbers` CI job (ready): measured numbers in READMEs are still typed from local runs (R6);
-  4. A-24 lazy views, a shared-contract PR (ready), then A-23 zstd (ready);
+  3. A-27 the `docs-numbers` CI job (ready): measured numbers in READMEs are still typed from local runs (R6); then A-29, the corpus in CI;
+  4. A-24 lazy views and A-26 decoded views, both shared-contract changes to `FileInput`, one after the other (ready); then A-23 zstd (ready);
   5. A-04 IR 8547 records, from the W0-7 notes ([docs/standards](docs/standards/README.md)); A-28 the registry gaps those notes found (a shared-contract PR);
   6. A-04b CNSA 2.0 and 1.0 records, after W0-7b.
 - **Waiting on the owner's hands:** save CNSS Policy 15 and NSA's CNSA 2.0 FAQ v2.2 into `C:\Projects\ferrolith-workbench\sources\` (W0-7b). Neither can be fetched on this PC: cnss.gov's certificate chain is not trusted here, and the FAQ is download-only.
@@ -50,14 +52,14 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 - **Not verified:**
   - lockfiles above 4 MiB (none available; Q-E9);
   - a `go.mod` older than Go 1.17 in the wild (probes only), and more than one real file each for Poetry, Pipfile and PEP 751;
-  - the corpus repositories (W0-5 not pinned yet).
+  - the corpus repositories: pinned by W0-5, not run yet (B-06).
+- **Decided on 2026-12-04:** Q-E10, YAML through `saphyr-parser` under a map-only reader. B-04b is ready; its two-crate download (about 99 KB) needs the owner's OK first.
 - **Decisions waiting on the owner:**
   - Q-E9 (proposed: a 32 MiB lockfile cap);
-  - Q-E10 (YAML for pnpm and yarn Berry);
   - Q-E11 (pins without a version: skipped for now).
 - **Next:**
   1. B-04d Gradle;
-  2. W0-5 corpus manifest, so B-06 can run.
+  2. B-04b pnpm and yarn, after the owner approves the download.
 
 ## Blocked
 
