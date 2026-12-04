@@ -1,0 +1,189 @@
+# The corpus: public repositories the engine is measured on (HARNESS §3).
+# Fetch with `bash corpus/fetch.sh <cache-dir> [small|full|scale|all]`; the engine
+# never fetches (ADR-0004). See corpus/README.md for the rules.
+#
+# Keep one `key = "value"` per line: fetch.sh reads this file line by line.
+# - commit: the full SHA, the tree that was checked; never a branch
+# - licence: the host's SPDX id, or what the repository's own licence files say
+#   where the host reports none (marked "files:")
+# - files: tracked files at that commit
+# - why: what the repository exercises, from `git grep -l -F` counts of files at
+#   that commit (2026-12-04); "N files" means N tracked files mention the term
+
+# small: the PR tier, about 8 small repositories dense in cryptography.
+
+[[repo]]
+name = "server-configs-nginx"
+url = "https://github.com/h5bp/server-configs-nginx.git"
+commit = "73a91b4b2b74271703f49561e82ce1c08d0b1f5b"
+licence = "MIT"
+tier = "small"
+files = 53
+why = "nginx TLS directives in 38 .conf files (ssl_protocols, ssl_ciphers, prime256v1): config extractors (B-02)"
+
+[[repo]]
+name = "node-jsonwebtoken"
+url = "https://github.com/auth0/node-jsonwebtoken.git"
+commit = "b924272f29192e12926b5414546f7c5bfcc9579d"
+licence = "MIT"
+tier = "small"
+files = 84
+why = "JWT algorithm names in JavaScript (HS256 21 files, RS256 15, ES256 9) and 17 PEM keys and certificates"
+
+[[repo]]
+name = "oqs-provider"
+url = "https://github.com/open-quantum-safe/oqs-provider.git"
+commit = "bad5f86689abab20c4a2470cd571b383d3fc3671"
+licence = "MIT"
+tier = "small"
+files = 146
+why = "post-quantum names, the positives a readiness report needs: X25519MLKEM768 16 files, mlkem 19, mldsa 15, SLH-DSA 8; OpenSSL .cnf files"
+
+[[repo]]
+name = "forge"
+url = "https://github.com/digitalbazaar/forge.git"
+commit = "da92fbd668dc23b84f816772c50f785c6721d032"
+licence = "files: BSD-3-Clause OR GPL-2.0"
+tier = "small"
+files = 170
+why = "classical and weak primitives written in JavaScript, not called from a library: sha1 34 files, md5 24, 3des 8, RC4 3; PEM keys"
+
+[[repo]]
+name = "jose"
+url = "https://github.com/panva/jose.git"
+commit = "2e6cbfb3559ff5c791d6d6de794c860908c48283"
+licence = "MIT"
+tier = "small"
+files = 355
+why = "JOSE algorithm names in TypeScript (HS256 43 files, ES256 34, ECDH-ES 29, RSA-OAEP 24, ML-DSA 22) and WebCrypto calls (crypto.subtle 19); 3 package-lock.json"
+
+[[repo]]
+name = "openssh-portable"
+url = "https://github.com/openssh/openssh-portable.git"
+commit = "7eb0ba1cbe23449ea2c52d8117f214a571b3af0c"
+licence = "files: SSH-OpenSSH"
+tier = "small"
+files = 893
+why = "SSH key exchange and host-key names in C: ecdsa 98 files, mlkem 26, sntrup761x25519 13, mlkem768x25519-sha256 7; legacy sha1 37, md5 20, 3des 8, RC4 7"
+
+[[repo]]
+name = "rustls"
+url = "https://github.com/rustls/rustls.git"
+commit = "43ebfb8a60ae963e28b930814c13ff0949e03c65"
+licence = "files: Apache-2.0 OR ISC OR MIT"
+tier = "small"
+files = 1072
+why = "Rust TLS: X25519MLKEM768 16 files, TLSv1 54; 66 PEM and 74 DER test keys and certificates, so the binary path (606 files with a NUL in the first 8 KiB); 2 Cargo.lock"
+
+[[repo]]
+name = "next-auth"
+url = "https://github.com/nextauthjs/next-auth.git"
+commit = "a1a16a5a7780488c7449feece410033f445d0b31"
+licence = "ISC"
+tier = "small"
+files = 1311
+why = "an application-facing TypeScript library: JWT RS256 9 files, HS256 3; 7 pnpm-lock.yaml (B-04b)"
+
+# full: small plus these, nightly.
+
+[[repo]]
+name = "circl"
+url = "https://github.com/cloudflare/circl.git"
+commit = "31be93db4772d9482a06c44eb2ed134fdacd2a2b"
+licence = "files: BSD-3-Clause"
+tier = "full"
+files = 785
+why = "a Go post-quantum library: dilithium 103 files, kyber 41, ML-DSA 32, ML-KEM 19, SLH-DSA 10; 4 go.sum"
+
+[[repo]]
+name = "boulder"
+url = "https://github.com/letsencrypt/boulder.git"
+commit = "fb3311bc6c054d9fca323139edfdb78dfc5cdd92"
+licence = "MPL-2.0"
+tier = "full"
+files = 4276
+why = "a Go certificate authority: x509 727 files, ecdsa 139, MD5 94, mldsa 43; 85 PEM files; go.sum and 3 requirements files"
+
+[[repo]]
+name = "cryptography"
+url = "https://github.com/pyca/cryptography.git"
+commit = "89718e693fe2674e23aa1a60adda4094dc5ead37"
+licence = "files: Apache-2.0 OR BSD-3-Clause"
+tier = "full"
+files = 3105
+why = "Python and Rust with most algorithms (ecdsa 53, sha1 50, mldsa 32, mlkem 27 files) and test vectors: 436 .p12, 405 .crt, 309 .pem, 135 .der"
+
+[[repo]]
+name = "strongswan"
+url = "https://github.com/strongswan/strongswan.git"
+commit = "e7573555010415c0e743dbaed72cf77a98d406b4"
+licence = "files: GPL-2.0-or-later, with an OpenSSL linking exception"
+tier = "full"
+files = 8487
+why = "IPsec in C: 2,789 .conf files (B-02), x509 415 files, MD5 220, RC4 72, ML-DSA 44, mlkem 34"
+
+[[repo]]
+name = "haproxy"
+url = "https://github.com/haproxy/haproxy.git"
+commit = "4a3984894dc564d4b673b4a840d22b3781d9bb88"
+licence = "files: GPL-2.0 core, LGPL-2.1 exported headers, OpenSSL exception"
+tier = "full"
+files = 1714
+why = "a TLS proxy in C: TLSv1 42 files, TLSv1.0 8, ssl_ciphers 4, X25519MLKEM768 3; 46 PEM files (B-02)"
+
+[[repo]]
+name = "spring-boot"
+url = "https://github.com/spring-projects/spring-boot.git"
+commit = "95d5c2990298404e74842a485a9062541c86a712"
+licence = "Apache-2.0"
+tier = "full"
+files = 12004
+why = "Java: KeyStore 79 files, javax.crypto 7; 40 .jks and 21 .p12 keystores, 131 .key; 461 Gradle and 171 pom.xml files (B-03, B-04d)"
+
+[[repo]]
+name = "poetry"
+url = "https://github.com/python-poetry/poetry.git"
+commit = "3cc663a738522c90dc2b50fcadc74e39ada4b73a"
+licence = "MIT"
+tier = "full"
+files = 1023
+why = "14 poetry.lock files (B-04c had one real one); md5 98 files"
+
+[[repo]]
+name = "uv"
+url = "https://github.com/astral-sh/uv.git"
+commit = "6923f6f5521abff4fd05b7ab9783080e700ad8e9"
+licence = "Apache-2.0"
+tier = "full"
+files = 1900
+why = "4 uv.lock, 24 requirements files and 3 Cargo.lock (B-04c)"
+
+# scale: large trees for speed and memory (A-06, the scale gate). HARNESS §3
+# also names a synthetic generator; it is not written yet.
+
+[[repo]]
+name = "Ghost"
+url = "https://github.com/TryGhost/Ghost.git"
+commit = "dd91eed013f70b9d62ce61867d392c0dc5d9dcdb"
+licence = "MIT"
+tier = "scale"
+files = 9993
+why = "the scale repository HARNESS §3 names: a Node monorepo with JWT (HS256 11 files, RS256 6), Ed25519 22; package-lock.json and pnpm-lock.yaml"
+
+[[repo]]
+name = "deno"
+url = "https://github.com/denoland/deno.git"
+commit = "61c773e775612c5418c8f42cf1d6b4e8e05d4bbb"
+licence = "MIT"
+tier = "scale"
+files = 14969
+why = "a WebCrypto and node:crypto implementation (crypto.subtle 29 files, RSA-OAEP 19, ML-KEM 17); package-lock.json, 3 pnpm-lock.yaml, 2 yarn.lock and 3 Cargo.lock; 2 UTF-16 fixtures with a byte order mark (Q-E12)"
+
+[[repo]]
+name = "vscode"
+url = "https://github.com/microsoft/vscode.git"
+commit = "2ea39bfa1b4e9289afdc41979197057aaa246568"
+licence = "MIT"
+tier = "scale"
+files = 22282
+why = "a large TypeScript tree (518 MB on disk with its depth-1 history): crypto.subtle 29 files; 683 .yaml; 3 pnpm-lock.yaml; UTF-16 fixtures, 5 with a byte order mark and 2 without (Q-E12)"
