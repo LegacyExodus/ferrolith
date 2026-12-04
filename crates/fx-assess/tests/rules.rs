@@ -662,7 +662,7 @@ fn a_list_the_build_completes_is_never_proven_off() {
     let a = run(&prod(vec![group("x25519", Some(1)), group_after_default("ecdh-p256")]));
     let f = one(&a, rule);
     assert_eq!((f.compliance, f.confidence), (Compliance::NonCompliant, NOT_PROVEN));
-    assert_eq!(a.counts.build_default_group_lists, 1);
+    assert_eq!(a.counts.open_group_lists, 1);
     // `DEFAULT:X25519MLKEM768`: present, and the build decides the preference.
     let a = run(&prod(vec![group_after_default("x25519mlkem768")]));
     let f = one(&a, rule);
@@ -677,10 +677,74 @@ fn a_list_the_build_completes_is_never_proven_off() {
         (f.compliance, f.confidence),
         (Compliance::Compliant, Confidence::Proven)
     );
+    assert_eq!(a.counts.open_group_lists, 1, "the list is open, whatever its verdict");
+    // A closed list counts nothing.
+    let a = run(&prod(vec![group("x25519mlkem768", Some(1)), group("x25519", Some(2))]));
+    assert_eq!(a.counts.open_group_lists, 0);
+}
+
+/// A group-list member this build cannot name (B-02a, #30 review): role
+/// known, algorithm unresolved, `position` as given (`None`: unresolved).
+fn unknown_member(position: Option<u64>) -> D {
+    let mut g = match position {
+        Some(p) => group("x25519", Some(p)),
+        None => group_after_default("x25519"),
+    };
+    if let Payload::CryptoUse(u) = &mut g.payload {
+        u.algorithm = unknown();
+    }
+    g.confidence = Confidence::Unresolved {
+        reason: UnresolvedReason::ConfigIndirection,
+    };
+    g
+}
+
+#[test]
+fn a_member_this_build_cannot_name_keeps_the_list_open() {
+    let rule = "tls-pq-off";
+    // `X25519:DEFAULT`, with `DEFAULT` itself the only other member: the
+    // build may add ML-KEM after X25519, so "off" is not proven.
+    let a = run(&prod(vec![group("x25519", Some(1)), unknown_member(None)]));
+    let f = one(&a, rule);
+    assert_eq!((f.compliance, f.confidence), (Compliance::NonCompliant, NOT_PROVEN));
+    assert_eq!(f.evidence.facts.len(), 1, "an unnamed member is no evidence");
+    assert_eq!(a.counts.open_group_lists, 1);
+    // `DEFAULT` alone: no group to judge, but the open list is counted.
+    let a = run(&prod(vec![unknown_member(None)]));
+    none(&a, rule);
+    assert_eq!(a.counts.open_group_lists, 1);
+    // An unknown name first: the ML-KEM group after it is not known to be preferred.
+    let a = run(&prod(vec![unknown_member(Some(1)), group("x25519mlkem768", Some(2))]));
+    let f = one(&a, rule);
+    assert_eq!((f.compliance, f.confidence), (Compliance::Interim, NOT_PROVEN));
+    // An unknown name after a preferred ML-KEM group changes nothing.
+    let a = run(&prod(vec![group("x25519mlkem768", Some(1)), unknown_member(Some(2))]));
+    let f = one(&a, rule);
     assert_eq!(
-        a.counts.build_default_group_lists, 0,
-        "a compliant list needs no default"
+        (f.compliance, f.confidence),
+        (Compliance::Compliant, Confidence::Proven)
     );
+    // The earliest unknown place counts, whatever order the facts come in:
+    // forwards and reversed, one order sees place 3 last.
+    let mut facts = prod(vec![
+        unknown_member(Some(1)),
+        group("x25519mlkem768", Some(2)),
+        unknown_member(Some(3)),
+    ]);
+    for _ in 0..2 {
+        assert_eq!(one(&run(&facts), rule).compliance, Compliance::Interim);
+        facts.reverse();
+    }
+    // Outside TLS, or with another role, an unnamed algorithm opens nothing.
+    let mut ssh = unknown_member(Some(1));
+    ssh.context = known(UsageContext::Ssh);
+    let mut sym = unknown_member(Some(1));
+    if let Payload::CryptoUse(u) = &mut sym.payload {
+        u.role = known(Role::SymmetricEncryption);
+    }
+    let a = run(&prod(vec![ssh, sym, group("x25519", Some(2))]));
+    assert_eq!(one(&a, rule).confidence, Confidence::Proven);
+    assert_eq!(a.counts.open_group_lists, 0);
 }
 
 #[test]
