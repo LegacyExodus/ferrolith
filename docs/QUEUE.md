@@ -1,4 +1,4 @@
-# Work queueclaimed |
+# Work queue
 
 The one list of work that people and agents claim. [PLAN.md](PLAN.md) says what and why; this file says who is doing what, now. Any number of agents can work in parallel if each follows the claim rule (R27).
 
@@ -36,7 +36,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | W0-2 | A | This queue and the claim rule (R27, R28) | — | `docs/QUEUE.md`, `AGENTS.md`, `docs/WORKING-METHODS.md`, `docs/AGENT-LOOP.md`, `STATUS.md` | Merged | done #2 |
 | W0-3 | A | CI skeleton: fmt, clippy, tests on 3 OSes, deny, audit, osv-scanner, golden ids | W0-1 | `.github/`, `deny.toml`, `docs/CI-CD.md` | Green on Linux, Windows and macOS | done #3 |
 | W0-4 | O | `main` ruleset with the required checks (CI-CD §2). Set it after W0-10: that PR renames `clippy` to `clippy (ubuntu-latest)` and `clippy (windows-latest)`, so a ruleset set earlier would block it | W0-3, W0-10 | GitHub settings | Checks enforced on `main` | done #10 |
-| W0-5 | B | Corpus manifest: 15 public repositories pinned by commit, licences recorded | — | `corpus/` | Manifest merged | ready |
+| W0-5 | B | Corpus manifest: 15 public repositories pinned by commit, licences recorded | — | `corpus/` | Manifest merged | claimed |
 | W0-6 | B | First 10 held-out cases for Track A's code, in the private held-out repository | — | `ferrolith-heldout` | Cases exist; Track A never reads them (R8) | ready |
 | W0-7 | O | Standards notes: IR 8547 tables, CNSA 2.0 tables, RFC 10024, CNSA 2.0 FAQ | — | `docs/standards/` | Every note cites its section | ready |
 | W0-8 | Any | Competitor trials: CBOMkit, IBM Quantum Safe Explorer (if its licence allows), Cloudflare's prompts (public code or a local model only) | — | `docs/competitors.md` | Strengths and misses recorded | ready |
