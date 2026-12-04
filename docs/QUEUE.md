@@ -44,6 +44,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | W0-10 | A | Stricter lints: lossy casts, catch-all enum arms, `unwrap`, printing in libraries, `#[expect]` with reasons; clippy on Linux and Windows; overflow checks in release | W0-3 | `Cargo.toml`, `clippy.toml`, `.github/workflows/ci.yml`, lint-only fixes | Clippy clean on both OSes; golden ids unchanged | done #5 |
 | W0-11 | A+B | Algorithm registry (ADR-0008): registered ids only, role check, schema enum generated from it | W0-1 | `crates/fx-core`, `docs/adr/0008-*` | Both people approve; schema and registry equal | done #6 |
 | W0-12 | A | Delivery modes (CLI, binary, GitHub Action, subscription) and the stack profile in the plan; the independent-audit rules for the second account; at the owner's request | — | `docs/PLAN.md`, `docs/QUEUE.md`, `docs/QUESTIONS.md`, `docs/ARCHITECTURE.md`, `docs/audits/README.md`, `AGENTS.md` | Owner merges | done #12 |
+| W0-13 | A | Project skills for every agent and account (local and cloud): work an item, review a PR, audit, measure, verify crypto facts, hand off. Thin procedures that point to the canonical docs | W0-12 | `.claude/skills/`, `AGENTS.md` | Each skill names only rules that exist; owner merges | done #15 |
 
 ## 3. Track A: engine, packs, outputs, CI
 
@@ -70,6 +71,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-19 | GitHub Action: download, verify, scan, SARIF upload, job summary with denominators, policy gate (PLAN §10.2) | A-09, A-18 | `action/`, `.github/workflows/action-selftest.yml` | Self-test green on 3 OSes; a tampered checksum fails it; held-back results are counted by rule | blocked: A-18 |
 | A-20 | `fx-stack`: the stack profile, `stack.json` and its schema (PLAN §10.4) | A-06, B-04, B-05 | `crates/fx-stack` | Snapshot tests on the corpus; every count prints its denominator; manifest-only dependencies are `declared` | blocked: A-06 |
 | A-21 | Subscription design: the upload schema (no source text), threat model, tenancy, pack feed signing (PLAN §10.3) | A-09; Q-B6 | `docs/SUBSCRIPTION.md` | Owner approves; a test proves the upload schema cannot carry source text | blocked: Q-B6 |
+| A-22 | Speed from the 2026-12-04 audit: the LF view and line index use `memchr` (SIMD) instead of byte loops; no output changes | A-01 | `crates/fx-core/src/span.rs`, `crates/fx-core/Cargo.toml`, `Cargo.toml`, `Cargo.lock` | Property tests prove identical output to the old code; a same-session A/B shows the gain | done #13 |
 
 ## 4. Track B: extractors, corpus, evidence
 

@@ -17,6 +17,7 @@ Ferrolith is a deterministic, offline Rust scanner that inventories cryptography
 | CI, release | [CI-CD](docs/CI-CD.md) | — |
 | Reviewing a PR | [PR-REVIEW](docs/PR-REVIEW.md) | — |
 | Independent audit (second account, cloud) | [audits/README](docs/audits/README.md): write scope, topics, report format | The local gate, on the audited commit |
+| Step-by-step procedures (any account, local or cloud) | Skills in [.claude/skills/](.claude/skills/): `ferrolith-item`, `ferrolith-review`, `ferrolith-audit`, `ferrolith-measure`, `ferrolith-crypto-facts`, `ferrolith-handoff`. They apply the rules above; the rules win | — |
 | Picking work (claim first, R27) | [QUEUE](docs/QUEUE.md) | `git ls-remote --heads origin "*/<ID>-*"` |
 | Working through the queue unattended | [AGENT-LOOP](docs/AGENT-LOOP.md): the loop, the full local gate, stop conditions | The gate in its §2 |
 | Planning, scope, order | [PLAN](docs/PLAN.md); [QUESTIONS](docs/QUESTIONS.md) | — |
