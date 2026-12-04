@@ -11,7 +11,7 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 - **Open PRs, in merge order:**
   1. [#18](https://github.com/raitaskeen/ferrolith/pull/18) lands A-22 (#13) and W0-13 (#15) on `main`. Both were merged into the W0-12 branch after #12 had merged it, so they never reached `main`;
   2. [#19](https://github.com/raitaskeen/ferrolith/pull/19) lands B-04c (#17) the same way;
-  3. A-06 `fx-pipeline` (PR-PLACEHOLDER). Its branch already holds #18 and #19, so after they merge its diff is A-06 alone.
+  3. A-06 `fx-pipeline` ([#20](https://github.com/raitaskeen/ferrolith/pull/20)). Its branch already holds #18 and #19, so after they merge its diff is A-06 alone.
 - **Verified (A-06):** the same `facts.ndjson` and `skipped.ndjson` bytes for 1 to 16 threads and any batch, run and fan-in size, equal to a plain sequential reference: in tests, in 24 random option sets, and on real trees ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)). 22 of 22 mutants fail the suite, one per rule, including a ledger path in NFC.
 - **Not verified:**
   - an independent JSON Schema validator;
