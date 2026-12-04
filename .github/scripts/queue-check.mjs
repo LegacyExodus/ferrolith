@@ -8,8 +8,13 @@ const ITEM = /\b(?:W0-\d+[a-z]?|AB-(?:\d+|R)|A-\d+[a-z]?|B-\d+[a-z]?)\b/g;
 const QUESTION = /\bQ-[A-Z]+\d+\b/g;
 const STATUS = /^(ready|claimed|blocked: .+|in review #\d+|done #\d+)$/;
 
-/** Rows of every markdown table whose header has the given columns. */
-function tables(text, columns) {
+const problems = [];
+
+/** Rows of every markdown table whose header has the given columns. A row
+ * whose cell count differs from its header is a problem: a stray `|` shifts
+ * every later cell, and the status read would be the wrong one. */
+function tables(file, columns) {
+  const text = fs.readFileSync(file, "utf8");
   const rows = [];
   let header = null;
   for (const [n, line] of text.split("\n").entries()) {
@@ -17,22 +22,25 @@ function tables(text, columns) {
       header = null;
       continue;
     }
-    const cells = line.split("|").slice(1, -1).map((c) => c.trim());
+    // An escaped pipe (`\|`) is text inside a cell, not a column break.
+    const cells = line.split(/(?<!\\)\|/).slice(1, -1).map((c) => c.trim());
     if (cells[0] === "Id") {
       header = columns.every((c) => cells.includes(c)) ? cells : null;
       continue;
     }
     if (header && !/^-+$/.test(cells[0])) {
       const names = header;
+      if (cells.length !== names.length) {
+        problems.push(`${file}:${n + 1}: ${cells[0]}: ${cells.length} cells, but the table has ${names.length} columns`);
+      }
       rows.push({ line: n + 1, cell: (name) => cells[names.indexOf(name)] ?? "", id: cells[0] });
     }
   }
   return rows;
 }
 
-const queue = tables(fs.readFileSync("docs/QUEUE.md", "utf8"), ["Needs", "Status"]);
-const questions = tables(fs.readFileSync("docs/QUESTIONS.md", "utf8"), ["Status"]);
-const problems = [];
+const queue = tables("docs/QUEUE.md", ["Needs", "Status"]);
+const questions = tables("docs/QUESTIONS.md", ["Status"]);
 const say = (row, what) => problems.push(`docs/QUEUE.md:${row.line}: ${row.id}: ${what}`);
 
 const status = new Map();
