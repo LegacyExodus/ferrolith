@@ -14,7 +14,10 @@ node corpus/census.mjs <cache-dir>/*       # the encoding census below (Node 18+
 node corpus/census.mjs --self-test
 ```
 
-- Each repository is fetched at exactly its commit, depth 1, with `core.autocrlf false` (a converted line ending changes the bytes, and with them the fact ids, D14) and `core.longpaths true`.
+- Each repository is fetched at exactly its commit, depth 1, with:
+  - `core.autocrlf false`: a converted line ending changes the bytes, and with them the fact ids (D14);
+  - `core.symlinks false`: a symlink is checked out as a small file holding its target, on every OS. A Linux checkout would otherwise make real links, which intake lists as `symlink`, while Windows makes files it reads, so one commit would give different ledgers by OS. Intake's link handling is tested by its hostile suite (`crates/fx-intake/tests/hostile.rs`), not by the corpus;
+  - `core.longpaths true`.
 - A folder already at the pinned commit is kept. A folder at any other commit is reported `STALE` and left alone, never deleted; the script then exits 1.
 - Submodules are not fetched. Their content is not part of the corpus: 2 in Ghost, 5 in deno.
 
@@ -67,6 +70,7 @@ HARNESS §3 also names a synthetic generator for `scale`; it is not written yet.
 Tested on a copy with a one-repository manifest (`node-jsonwebtoken`, 2026-12-04):
 
 - a fresh fetch lands on the pinned commit, and each of the 84 files' bytes hash to the committed blob (`git hash-object --no-filters`);
+- `core.autocrlf` and `core.symlinks` are both `false`. On Windows the symlink check passes even without the line in `fetch.sh`, because `git init` sets it there itself; it only has teeth on Linux and macOS, where nothing has run it yet;
 - a second run keeps the folder;
 - a changed pin is reported `STALE`, exits 1 and leaves the folder alone;
 - an unknown tier exits 2.

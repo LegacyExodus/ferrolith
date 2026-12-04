@@ -11,8 +11,11 @@
 #
 # Each repository is fetched at exactly its commit (depth 1), with line-ending
 # conversion off: a converted line ending changes the bytes, and with them the
-# fact ids (D14). A folder already at the right commit is kept; a folder at any
-# other commit is reported and left alone, never deleted.
+# fact ids (D14). Symlinks are checked out as small files holding the link
+# target on every OS, as Git for Windows does unless symlinks are enabled, so a pinned tree is
+# the same files on Linux, macOS and Windows. A folder already at the right
+# commit is kept; a folder at any other commit is reported and left alone,
+# never deleted.
 set -u
 cache="${1:?usage: fetch.sh <cache-dir> [small|full|scale|all]}"
 want="${2:-small}"
@@ -40,6 +43,7 @@ fetch() { # name url commit tier
   git -c init.defaultBranch=pinned init -q "$dest" &&
     git -C "$dest" config core.autocrlf false &&
     git -C "$dest" config core.longpaths true &&
+    git -C "$dest" config core.symlinks false &&
     git -C "$dest" remote add origin "$url" &&
     git -C "$dest" fetch -q --depth 1 origin "$commit" &&
     git -C "$dest" -c advice.detachedHead=false checkout -q FETCH_HEAD
