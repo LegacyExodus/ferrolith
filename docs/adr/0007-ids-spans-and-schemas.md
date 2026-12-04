@@ -9,7 +9,7 @@
    - Anyone can recompute an id or a span digest with stock tools (`sha256sum`, OpenSSL, Node, Python). Replayable evidence is what we sell.
    - It is an approved hash, so a compliance buyer never asks why the evidence tool uses an unapproved one.
    - The RustCrypto `sha2` crate builds offline on our machines. BLAKE3's speed is not needed: we hash each fact, not the whole repository, for ids.
-   - Whole-file and manifest digests are decided with `fx-intake` and the report digest (Q-E5). CNSA 2.0 lists SHA-384 or SHA-512 for hashing **[K: confirm against the CNSA 2.0 table]**.
+   - Whole-file and report digests are SHA-256 too, all 256 bits (Q-E5, decided 2026-12-04). The hash inside the signed evidence manifest is chosen with its signature (X13), after the CNSA 2.0 notes (W0-7b); CNSA 2.0 lists SHA-384 or SHA-512 for hashing **[K: confirm against the CNSA 2.0 table]**.
 
 2. **Preimage format.** `id = SHA-256(domain ‖ 0x00 ‖ fields)[0..16]`. Each field is a tag (u16, big-endian), a length (u64, big-endian) and the bytes. A field whose value is absent is omitted, so a new optional field leaves existing ids unchanged.
 
