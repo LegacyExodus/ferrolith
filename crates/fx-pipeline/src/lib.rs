@@ -190,8 +190,13 @@ pub fn run(
     // The writer's error comes first: when it stops, workers only see a
     // closed channel.
     let mut spilled = written?;
-    if let Err(Some(e)) = worked {
-        return Err(e);
+    match worked {
+        Ok(()) => {}
+        Err(Some(e)) => return Err(e),
+        // The writer ended without an error, so it outlived every sender and
+        // no worker can have found the channel closed. If one did, facts
+        // were lost: fail rather than write a shorter file.
+        Err(None) => return Err(PipelineError::Contract("the writer stopped before the workers".into())),
     }
 
     let facts = merge::finish(
