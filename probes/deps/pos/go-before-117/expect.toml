@@ -1,0 +1,5 @@
+# Before Go 1.17 a requirement is a minimum: the build may select a higher
+# version through another module, so the fact is inferred, not proven.
+facts = [
+  { ecosystem = "go", name = "github.com/square/go-jose", version = "v2.6.0+incompatible", line = 5, confidence = "inferred" },
+]

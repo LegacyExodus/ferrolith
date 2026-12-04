@@ -1,15 +1,15 @@
-//! Measures the lockfile extractors on real lockfiles (QUEUE B-04, Q-E9).
+//! Measures the lockfile extractors on real lockfiles (QUEUE B-04, B-04c, Q-E9).
 //!
 //! Set `FX_DEPS_FILES` to a file listing one lockfile path per line, and
 //! optionally `FX_DEPS_DUMP` to a path for one line per fact
-//! (`path TAB ecosystem TAB name TAB version`), then run
+//! (`path TAB ecosystem TAB name TAB version TAB confidence`), then run
 //! `cargo test -p fx-deps --release --test measure -- --ignored --nocapture`.
 //!
 //! The dump is what a second, independent implementation is compared
 //! against; see the crate README.
 
-use fx_core::{ExtractError, Extractor, FactSink, FileInput, Limits, PathClass, Payload, RelPath};
-use fx_deps::{CargoLock, NpmLock};
+use fx_core::{Confidence, ExtractError, FactSink, FileInput, Limits, PathClass, Payload, RelPath};
+use fx_deps::EXTRACTORS;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -30,18 +30,23 @@ const LIMITS: Limits = Limits {
 fn measure_real_lockfiles() {
     let list = std::env::var_os("FX_DEPS_FILES").expect("set FX_DEPS_FILES");
     let list = std::fs::read_to_string(list).expect("read the file list");
-    let all: [&dyn Extractor; 2] = [&NpmLock, &CargoLock];
     let mut dump = String::new();
     let mut per: BTreeMap<String, (u32, u64, usize, Duration)> = BTreeMap::new();
     let mut errors: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut slowest = (Duration::ZERO, String::new(), 0_usize);
     for path in list.lines().filter(|l| !l.is_empty()) {
         let raw = std::fs::read(path).expect("read a lockfile");
-        // The extractors look at the file name only; the path is reported as listed.
-        let name = path.rsplit(['/', '\\']).next().unwrap();
-        let rel = RelPath::new(name).unwrap();
+        // The extractors look at the file name and its folder only; the path
+        // is reported as listed.
+        let mut parts = path.rsplit(['/', '\\']);
+        let name = parts.next().unwrap();
+        let rel = match parts.next() {
+            Some(folder) if !folder.is_empty() && !folder.ends_with(':') => format!("{folder}/{name}"),
+            Some(_) | None => name.to_owned(),
+        };
+        let rel = RelPath::new(&rel).unwrap();
         let file = FileInput::text(&rel, PathClass::Prod, &raw);
-        let Some(x) = all.into_iter().find(|x| x.accepts(&file)) else {
+        let Some(x) = EXTRACTORS.iter().find(|x| x.accepts(&file)) else {
             panic!("{path}: no extractor accepts it");
         };
         let mut sink = FactSink::new(&file);
@@ -60,7 +65,14 @@ fn measure_real_lockfiles() {
                 row.2 += facts.len();
                 for f in &facts {
                     let Payload::Dependency(d) = &f.payload else { panic!() };
-                    writeln!(dump, "{path}\t{}\t{}\t{}", d.ecosystem, d.name, d.version).unwrap();
+                    let confidence = match f.confidence {
+                        Confidence::Proven => "proven",
+                        Confidence::Inferred => "inferred",
+                        Confidence::Candidate | Confidence::Unresolved { .. } | Confidence::Observed => {
+                            panic!("{path}: a dependency fact is proven or inferred")
+                        }
+                    };
+                    writeln!(dump, "{path}\t{}\t{}\t{}\t{confidence}", d.ecosystem, d.name, d.version).unwrap();
                 }
             }
             Err(e) => errors.entry(e.to_string()).or_default().push(path.to_owned()),

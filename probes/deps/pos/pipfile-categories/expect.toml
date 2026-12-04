@@ -1,0 +1,7 @@
+# "default", "develop" and custom categories are all installed somewhere.
+# The version is written with "==", which is not part of the version.
+facts = [
+  { ecosystem = "pypi", name = "cryptography", version = "42.0.5", line = 10 },
+  { ecosystem = "pypi", name = "pyjwt", version = "2.8.0", line = 14 },
+  { ecosystem = "pypi", name = "pyopenssl", version = "24.1.0", line = 17 },
+]

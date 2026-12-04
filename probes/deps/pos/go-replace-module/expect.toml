@@ -1,0 +1,4 @@
+# A replacement by another module is what gets built: report the replacement.
+facts = [
+  { ecosystem = "go", name = "github.com/example/jwt-fork", version = "v3.2.3", line = 5 },
+]

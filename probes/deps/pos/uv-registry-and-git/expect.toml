@@ -1,0 +1,5 @@
+# Registry and git packages are dependencies; the project itself (editable) is not.
+facts = [
+  { ecosystem = "pypi", name = "cryptography", version = "42.0.5", line = 12 },
+  { ecosystem = "pypi", name = "pyjwt", version = "2.8.1.dev0", line = 17 },
+]

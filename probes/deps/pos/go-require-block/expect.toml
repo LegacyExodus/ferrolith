@@ -1,0 +1,8 @@
+# Go 1.17+ lists every module that provides a package, indirect ones too,
+# at its selected version. Pseudo-versions and +incompatible are kept as written.
+facts = [
+  { ecosystem = "go", name = "github.com/cloudflare/circl", version = "v1.3.7", line = 6 },
+  { ecosystem = "go", name = "golang.org/x/crypto", version = "v0.21.0", line = 7 },
+  { ecosystem = "go", name = "github.com/old/lib", version = "v2.0.1+incompatible", line = 8 },
+  { ecosystem = "go", name = "golang.org/x/sys", version = "v0.0.0-20240301000000-0123456789ab", line = 9 },
+]
