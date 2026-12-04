@@ -1,0 +1,5 @@
+# A file whose only TLS settings are on a bind line is read too.
+facts = [
+  { algorithm = "x25519mlkem768", name = "X25519MLKEM768", position = 1, line = 2 },
+  { algorithm = "x25519", name = "X25519", position = 2, line = 2 },
+]

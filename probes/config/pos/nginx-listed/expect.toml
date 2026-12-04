@@ -10,4 +10,5 @@ facts = [
   { setting = "min-version", values = ["tls1.2"], symbol = "ssl_conf_command", line = 7 },
   { reason = "unsupported-syntax", symbol = "ssl_future_thing", line = 8 },
   { reason = "config-indirection", symbol = "ssl_ciphers", line = 9 },
+  { reason = "config-indirection", symbol = "ssl_dhparam", line = 10 },
 ]

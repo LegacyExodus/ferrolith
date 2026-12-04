@@ -12,4 +12,5 @@ facts = [
   { setting = "max-version", values = ["tls1.3"], symbol = "ssl-max-ver", line = 10 },
   { reason = "unsupported-syntax", symbol = "ciphers", line = 11 },
   { reason = "unsupported-syntax", symbol = "tune.ssl.default-dh-param", line = 14 },
+  { reason = "config-indirection", symbol = "ssl-provider", line = 15 },
 ]

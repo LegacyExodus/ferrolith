@@ -11,4 +11,5 @@ facts = [
   { reason = "unsupported-syntax", symbol = "SSLFutureThing", line = 6 },
   { reason = "unsupported-syntax", symbol = "SSLOpenSSLConfCmd", line = 7 },
   { setting = "cipher-selector", values = ["ECDHE-RSA-AES128-GCM-SHA256"], symbol = "SSLCipherSuite", line = 8 },
+  { reason = "config-indirection", symbol = "SSLSRPVerifierFile", line = 10 },
 ]
