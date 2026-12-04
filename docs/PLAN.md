@@ -30,9 +30,9 @@ It produces the reports an engineer, an auditor and a CISO each need, and it exp
 | Milestone | When [E] | Scope | Exit criteria |
 |---|---|---|---|
 | **Week 0** | 3 days | Repo, CI skeleton, contract freeze, reading list, interviews and advisor outreach start, IBM and CBOMkit trials | Contracts merged; CI green on 3 OSes; 3 interviews booked |
-| **v0.1 alpha** | Weeks 1-3 (15 working days) | Configs, certificates, lockfiles, JS/TS source (T1, beta), packs (NSA, CNSA, IR 8547 dates), HTML report, NSA checklist, CBOM, SARIF, CSV, evidence manifest, read-only MCP, Linux self-sandbox | Definition of done (section 5) |
-| **v0.2** | Weeks 4-7 | Java JCA (T1); runtime oracle (Node); waivers with expiry; baseline and `--new-since`; rule changelog; incident mode; derivation checker; "will it fit" (X10); hybrid-construction checker (X5); CBOM interop tests; hybrid-signed evidence (X13); prerequisites (X18); upgrade hazards (X19); compensating controls (X22); downgrade surface (X11, moved up) | Benchmark v1 published with denominators; 3 design partners using it |
-| **v0.3** | Weeks 8-12 | Python and Go; config-to-call tracing (X2); data-lifetime exposure (X6); key blast radius (X7); org-wide coupling map (X9); hard cases beyond size limits (X10); assumption watch (X15); open ground-truth benchmark (X23) | First paid pilots delivered; advisor has signed packs |
+| **v0.1 alpha** | Weeks 1-3 (15 working days) | Configs, certificates, lockfiles, JS/TS source (T1, beta), packs (NSA, CNSA, IR 8547 dates), HTML report, NSA checklist, CBOM, SARIF, CSV, evidence manifest, read-only MCP, Linux self-sandbox, stack profile (§10.4), release binaries (§10.1) | Definition of done (section 5) |
+| **v0.2** | Weeks 4-7 | Java JCA (T1); runtime oracle (Node); waivers with expiry; baseline and `--new-since`; rule changelog; incident mode; derivation checker; "will it fit" (X10); hybrid-construction checker (X5); CBOM interop tests; hybrid-signed evidence (X13); prerequisites (X18); upgrade hazards (X19); compensating controls (X22); downgrade surface (X11, moved up); GitHub Action (§10.2); runtimes in the stack profile | Benchmark v1 published with denominators; 3 design partners using it |
+| **v0.3** | Weeks 8-12 | Python and Go; config-to-call tracing (X2); data-lifetime exposure (X6); key blast radius (X7); org-wide coupling map (X9); hard cases beyond size limits (X10); assumption watch (X15); open ground-truth benchmark (X23); subscription design (§10.3); recipes for other CI systems | First paid pilots delivered; advisor has signed packs |
 | **v1.0** | About month 6 | Rust, C#, C/C++ (beta), binaries (beta), Windows sandbox, external pen test, blind audit by a cryptographer, SLSA provenance | Public release decision by the owner |
 
 **The 14-day stretch:** if the contract freeze lands on day 1 and Track B ramps fast, v0.1 can close on day 14. Do not cut the gates to make it.
@@ -184,3 +184,71 @@ Route analysis (`N`, `S`, `P`, `H`): `S` and `P` when proven, `N` only with IaC 
 | Standards change | Packs are data; rule changelog; assumption watch |
 | Discovery commoditized by free AI prompts | Sell evidence, not discovery: proofs, ground truth (X23), clause traceability, offline replay; let agents build on Ferrolith through MCP |
 | Legal (export control, endorsement, trademark, liability) | Counsel before public alpha (QUESTIONS.md Q-L1-Q-L4) |
+| A hosted service erodes "offline, sends no code" | The engine never needs the service. Uploads are opt-in and carry no source text, only facts, findings and hashes (§10.3). The network-deny test (Q-T1) still runs on every mode |
+
+---
+
+## 10. Delivery modes and the stack profile
+
+Added on 4 December 2026 at the owner's request. Every mode runs the same binary with the same packs, so a finding is the same bytes wherever it was produced (ARCHITECTURE §7). No mode may add a rule, a skip or a network call to the engine.
+
+### 10.1 Delivery modes
+
+| Mode | What the user gets | Phase | Queue |
+|---|---|---|---|
+| CLI | `fx scan <dir>`, `fx explain`, `fx schema`; exit codes for policy failures | v0.1 | A-11 |
+| Single binary | Static binaries for Linux, Windows and macOS, with SHA-256 checksums, artifact attestations, and our own SBOM and CBOM; draft release only, published by the owner | v0.1 alpha tag | A-18 |
+| MCP server | Read-only tools over the last run, for agents | v0.1 | A-14 |
+| GitHub Action | One step in a workflow: scan, SARIF to code scanning, a job summary with denominators, policy gate | v0.2 | A-19 |
+| Other CI (GitLab, Jenkins, Azure) | The binary plus a documented recipe; no per-vendor code | v0.3 | — |
+| Subscription | An organization layer on top of the free engine (§10.3) | Design v0.3; pilot after paid pilots (Q-B1) | A-21 |
+
+### 10.2 The GitHub Action (A-19)
+
+Design rules, each checkable:
+- **No build in the user's job.** The action downloads the pinned release for the runner's OS. It verifies the SHA-256 and the artifact attestation (`gh attestation verify` with the signer workflow pinned **[K]**), and fails closed on any mismatch.
+- **Code never leaves the runner.** The action makes no network call except the release download and GitHub's own SARIF upload.
+- **SARIF limits are explicit.**
+  - GitHub rejects a SARIF upload over 10 MB after gzip.
+  - It keeps only the top 5,000 results of a run that exceeds 25,000 **[K: GitHub docs, 2026]**.
+  - `fx` therefore writes results in severity order, caps them below the limit, and states in the job summary how many it held back, by rule. No result is dropped silently (M2).
+- **Upload needs a permission and a licence.** SARIF upload needs `security-events: write`. On private repositories it needs GitHub Code Security **[K]**. Without it, the action attaches the reports as a workflow artifact and the job summary, and says so.
+- **Pull requests:** `--new-since <base>` (W2) reports only findings the change introduces. The policy gate fails on new `fail` findings, never on pre-existing ones unless asked.
+- **Proof:** a self-test workflow runs the action on a fixture repository on all three OSes. A tampered checksum must fail it.
+- **Publishing:** it is developed in `action/` in this repository. It moves to a public repository for the Marketplace when the owner decides to go public.
+
+### 10.3 Subscription (design in v0.3; A-21)
+
+The engine stays Apache-2.0 and fully offline (D-2). A subscription sells what one machine cannot do alone:
+- **Organization view:** findings, CBOMs and stack profiles from every repository, with trends, deadlines (IR 8547 dates) and the coupling map (X9).
+- **Pack feed:** packs reviewed and signed by the cryptography advisor, with a changelog, signed with hybrid signatures (X13).
+- **Workflow:** waivers with owners and expiry (W1), audit exports for FedRAMP, PCI or SOC 2 (Q-T3), SSO.
+- **Support and an SLA.**
+
+Engineering rules for the service:
+- **What leaves the customer's CI** is a versioned upload schema. It holds facts, findings, the CBOM and the stack profile, with code spans as line numbers and hashes, never source text. This follows the model Semgrep documents for its CI scans.
+- **Uploads are opt-in,** per repository. Each names its run's manifest digest, so every finding in the service traces to the run that produced it.
+- **Self-hosted** is an option for regulated buyers (Q-B7).
+- **Prices** come only after paid pilots (§9). What is free versus paid is an owner decision (Q-B6).
+
+### 10.4 The stack profile (A-20)
+
+A profile of the repository's technology, because a post-quantum migration is usually blocked by a runtime or library version, not by the code itself (X18).
+
+| Part | Source | Phase |
+|---|---|---|
+| Languages: files and bytes per language, by path class (production, test, vendored, generated) | Intake | v0.1 |
+| Package managers and manifests found | Intake path rules | v0.1 |
+| Dependencies with exact versions, direct or transitive | Lockfiles (B-04) | v0.1 |
+| Crypto libraries, with their post-quantum readiness and its source | Lockfiles joined with the readiness DB (B-05) | v0.1 |
+| Runtimes and base images (Node `engines`, `rust-toolchain`, Java release, Go version, Dockerfile `FROM`), with the version that first supports ML-KEM in TLS, such as OpenSSL 3.5 or Go 1.24 **[K: readiness DB with sources]** | Configs | v0.2 |
+| Endpoints and protocols configured (TLS, SSH, VPN), and a certificate summary | Configs, certificates | v0.2 |
+
+**Outputs:**
+- `stack.json`, schema-checked and deterministic;
+- a stack section in the HTML report;
+- the same libraries as CycloneDX 1.7 components in `cbom.cdx.json`, linked to the crypto assets they provide, so one BOM answers both "what do we run" and "what crypto does it use".
+
+**Rules:**
+- The profile only reports what files prove. A dependency named only in a manifest, without a lockfile, is `declared`, never a resolved version.
+- Every number prints its denominator. For example, "dependencies: 412 resolved from 2 lockfiles; 1 manifest without a lockfile, not resolved".
