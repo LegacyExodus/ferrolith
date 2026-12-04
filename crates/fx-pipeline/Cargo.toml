@@ -1,0 +1,23 @@
+[package]
+name = "fx-pipeline"
+description = "Ferrolith pipeline: parallel extraction into one fact stream, sorted by id, the same for any thread count"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+fx-core.workspace = true
+fx-intake.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+fx-deps.workspace = true
+proptest.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true
