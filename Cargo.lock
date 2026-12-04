@@ -202,6 +202,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-x509"
+version = "0.0.0"
+dependencies = [
+ "fx-core",
+ "proptest",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,7 @@
+# notAfter in 2060 is a GeneralizedTime (RFC 5280 §4.1.2.5).
+facts = [
+  { kind = "certificate", line = 1, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2060-01-01T00:00:00Z", ca = true, self_issued = true },
+  { kind = "use", line = 1, field = "subject-public-key", algorithm = "ecdsa-p256", role = "digital-signature", inferred = true },
+  { kind = "use", line = 1, field = "signature", algorithm = "ecdsa", role = "digital-signature" },
+  { kind = "use", line = 1, field = "signature", algorithm = "sha-256", role = "hash" },
+]

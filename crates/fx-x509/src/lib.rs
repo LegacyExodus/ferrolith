@@ -1,0 +1,452 @@
+//! X.509 certificates (ARCHITECTURE §3, QUEUE B-01a), read from the file's
+//! bytes alone: PEM blocks in any text file, and DER files.
+//!
+//! **Facts per certificate** (Q-E8, ADR-0007 §7, ADR-0009 §3), all at the
+//! certificate's range (its PEM block, or its DER element) and joined on
+//! `cert-sha256`, the lowercase hex SHA-256 of the DER:
+//! - one `certificate`: the fingerprint, `pem` or `der`, validity,
+//!   basicConstraints, self-issued, and the two MTC flags. Never the subject
+//!   or issuer names (personal data; no rule needs them). When the validity
+//!   is written in a way RFC 5280 §4.1.2.5 does not allow, there is no
+//!   `certificate` fact; the uses below are still written and the file is
+//!   listed `malformed` once every certificate in it has been read;
+//! - one `crypto-use` for the subject key (`cert-field = subject-public-key`):
+//!   `key-bits` for RSA (the modulus) and DSA or DH (p); an EC key's curve
+//!   from its namedCurve OID, generic `ecdsa` when the curve cannot be read;
+//! - one `crypto-use` for the signature (`cert-field = signature`): `rsa`
+//!   with no `key-bits` (the size is the issuer's), generic `ecdsa`, `dsa`,
+//!   or the algorithm the OID fixes; plus its hash as a second `crypto-use`
+//!   (role `hash`), when the algorithm has a separate one.
+//!
+//! **Roles.** A subject key's role comes from keyUsage (RFC 5280 §4.2.1.3)
+//! when the certificate has one: signing bits give `digital-signature`,
+//! keyAgreement or keyEncipherment alone gives `key-establishment` (an EC
+//! key then becomes `ecdh-<curve>`), dataEncipherment alone gives
+//! `asymmetric-encryption`. Without keyUsage, a signature algorithm's key
+//! can sign: `digital-signature`, confidence `inferred`. Key-agreement
+//! algorithms (X25519, ML-KEM, DH) are `key-establishment` whatever it says.
+//!
+//! **Unresolved, never dropped:** an OID with no registry id is a use whose
+//! algorithm is `unknown-oid`, with the OID as a parameter; a hash with no
+//! registry id (`md2`) or an MTC proof is `unsupported-syntax`, with its name.
+//!
+//! **Budgets** (R12): `max_bytes` before reading; `max_nodes` DER elements
+//! per file. The reader never recurses: a certificate's shape is fixed, so
+//! nesting is bounded by the code.
+
+mod cert;
+mod der;
+mod oids;
+mod pem;
+
+use cert::Cert;
+use fx_core::{
+    AlgorithmId, BasicConstraints, ByteRange, CertFormat, Certificate, Confidence, CryptoUse, Digest256, DraftStep,
+    ExtractError, Extractor, ExtractorId, FactDraft, FactSink, FileInput, LimitKind, Limits, ParamName, ParamText,
+    ParamValue, Payload, Resolved, Role, StepId, Timestamp, UnresolvedReason, UsageContext, Via,
+};
+use oids::{Hash, Key, Signature};
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+/// Reads X.509 certificates.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct X509Cert;
+
+/// Every extractor in this crate, in a fixed order.
+pub static EXTRACTORS: &[&dyn Extractor] = &[&X509Cert];
+
+/// File extensions that hold one DER certificate when the file is binary.
+const DER_NAMES: [&str; 4] = [".der", ".cer", ".crt", ".cert"];
+
+fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|w| w == needle)
+}
+
+impl Extractor for X509Cert {
+    fn id(&self) -> ExtractorId {
+        ExtractorId::new("x509-cert").expect("a valid extractor id")
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    /// A text file with a certificate PEM label anywhere (certificates live
+    /// in `.pem` files, but also in source code and configuration), or a
+    /// binary file named like a certificate that starts as DER does.
+    fn accepts(&self, file: &FileInput<'_>) -> bool {
+        if file.is_text() {
+            return pem::LABELS
+                .iter()
+                .any(|l| contains(file.bytes(), format!("-----BEGIN {l}-----").as_bytes()));
+        }
+        let name = file
+            .path()
+            .as_str()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        DER_NAMES.iter().any(|ext| name.ends_with(ext)) && matches!(file.bytes(), [0x30, 0x81..=0x84, ..])
+    }
+
+    fn extract(&self, sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), ExtractError> {
+        let bytes = sink.file().bytes();
+        if u64::try_from(bytes.len()).map_or(true, |n| n > limits.max_bytes) {
+            return Err(ExtractError::LimitExceeded(LimitKind::Bytes));
+        }
+        let mut budget = limits.max_nodes;
+        let max = usize::try_from(limits.max_bytes).unwrap_or(usize::MAX);
+        // The first problem, reported once every certificate has been read.
+        let mut first_bad: Option<usize> = None;
+        let mut note = |at: usize| {
+            first_bad.get_or_insert(at);
+        };
+        if sink.file().is_text() {
+            let text = std::str::from_utf8(bytes).map_err(|e| ExtractError::Malformed {
+                at: to_u64(e.valid_up_to()),
+            })?;
+            let (blocks, open) = pem::blocks(text);
+            for b in blocks {
+                let body = text.get(b.body.clone()).unwrap_or_default();
+                let Some(der) = pem::base64(body, max) else {
+                    note(b.whole.start);
+                    continue;
+                };
+                match cert::read(&der, 0..der.len(), &mut budget) {
+                    Ok(c) => {
+                        if !emit(sink, &der, &c, &b.whole, CertFormat::Pem)? {
+                            note(b.whole.start);
+                        }
+                    }
+                    Err(der::Error::Spent(_)) => return Err(ExtractError::LimitExceeded(LimitKind::Nodes)),
+                    Err(der::Error::Bad(_)) => note(b.whole.start),
+                }
+            }
+            if let Some(at) = open {
+                note(at);
+            }
+        } else {
+            match cert::read(bytes, 0..bytes.len(), &mut budget) {
+                Ok(c) => {
+                    let whole = c.der.clone();
+                    if !emit(sink, bytes, &c, &whole, CertFormat::Der)? {
+                        note(0);
+                    }
+                }
+                Err(der::Error::Spent(_)) => return Err(ExtractError::LimitExceeded(LimitKind::Nodes)),
+                Err(der::Error::Bad(der::Bad(at))) => note(at),
+            }
+        }
+        match first_bad {
+            Some(at) => Err(ExtractError::Malformed { at: to_u64(at) }),
+            None => Ok(()),
+        }
+    }
+}
+
+fn to_u64(n: usize) -> u64 {
+    // usize is at most 64 bits on every target Rust supports.
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// Writes one certificate's facts at `at`. Returns false when its validity
+/// cannot be read, so no `certificate` fact was written.
+fn emit(
+    sink: &mut FactSink<'_>,
+    der: &[u8],
+    c: &Cert,
+    at: &Range<usize>,
+    format: CertFormat,
+) -> Result<bool, ExtractError> {
+    let whole = der.get(c.der.clone()).unwrap_or_default();
+    let fingerprint = Digest256::of(whole);
+    let range = ByteRange::new(to_u64(at.start), to_u64(at.end))?;
+    let w = Writer {
+        range,
+        hex: fingerprint.to_hex(),
+    };
+
+    let times = c
+        .not_before
+        .as_deref()
+        .zip(c.not_after.as_deref())
+        .and_then(|(a, b)| Some((Timestamp::new(a).ok()?, Timestamp::new(b).ok()?)));
+    let readable = times.is_some();
+    if let Some((not_before, not_after)) = times {
+        let sig = c.signature.oid.as_str();
+        let payload = Payload::Certificate(Certificate {
+            sha256: fingerprint,
+            format,
+            not_before,
+            not_after,
+            basic_constraints: c
+                .basic_constraints
+                .map(|(ca, path_len)| BasicConstraints { ca, path_len }),
+            self_issued: der.get(c.issuer.clone()) == der.get(c.subject.clone()),
+            mtc_proof: sig == oids::MTC_PROOF,
+            mtc_authority: c.mtc_authority,
+        });
+        w.push(sink, payload, Confidence::Proven, "certificate")?;
+    }
+
+    subject_key(sink, &w, der, c)?;
+    signature(sink, &w, der, c)?;
+    Ok(readable)
+}
+
+/// What every fact of one certificate shares.
+struct Writer {
+    range: ByteRange,
+    hex: String,
+}
+
+impl Writer {
+    fn push(
+        &self,
+        sink: &mut FactSink<'_>,
+        payload: Payload,
+        confidence: Confidence,
+        step: &str,
+    ) -> Result<(), ExtractError> {
+        let step = StepId::new(format!("x509.{step}")).expect("a valid step id");
+        Ok(sink.push(FactDraft {
+            range: self.range,
+            payload,
+            context: Resolved::known(UsageContext::X509Pki, Via::Structure, Confidence::Proven)
+                .expect("a proven value is a valid resolution"),
+            confidence,
+            derivation: vec![DraftStep {
+                step,
+                range: Some(self.range),
+            }],
+        })?)
+    }
+
+    /// A use: the algorithm (or why it is unknown), its role and its params.
+    fn used(
+        &self,
+        sink: &mut FactSink<'_>,
+        field: &str,
+        algorithm: Result<&str, (UnresolvedReason, &str, &str)>,
+        role: Resolved<Role>,
+        key_bits: Option<u64>,
+    ) -> Result<(), ExtractError> {
+        let mut params = BTreeMap::new();
+        params.insert(param("cert-sha256"), text(&self.hex));
+        params.insert(param("cert-field"), text(field));
+        if let Some(bits) = key_bits {
+            params.insert(param("key-bits"), known(ParamValue::Int(bits)));
+        }
+        let (algorithm, confidence) = match algorithm {
+            Ok(id) => (
+                known(AlgorithmId::new(id).map_err(|_| ExtractError::Malformed { at: self.range.start })?),
+                Confidence::Proven,
+            ),
+            Err((reason, key, value)) => {
+                params.insert(param(key), text(value));
+                (Resolved::unknown(reason), Confidence::Unresolved { reason })
+            }
+        };
+        let payload = Payload::CryptoUse(CryptoUse {
+            algorithm,
+            role,
+            params,
+            provider: Resolved::unknown(UnresolvedReason::NoContextSignal),
+            symbol: None,
+        });
+        self.push(sink, payload, confidence, field)
+    }
+}
+
+fn param(name: &str) -> ParamName {
+    ParamName::new(name).expect("a valid parameter name")
+}
+
+fn text(value: &str) -> Resolved<ParamValue> {
+    match ParamText::new(value) {
+        Ok(t) => known(ParamValue::Text(t)),
+        Err(_) => Resolved::unknown(UnresolvedReason::UnsupportedSyntax),
+    }
+}
+
+fn known<T>(value: T) -> Resolved<T> {
+    Resolved::known(value, Via::Structure, Confidence::Proven).expect("a proven value is a valid resolution")
+}
+
+/// keyUsage bits (RFC 5280 §4.2.1.3), bit 0 as the highest of nine.
+const DIGITAL_SIGNATURE: u16 = 1 << 8;
+const NON_REPUDIATION: u16 = 1 << 7;
+const KEY_ENCIPHERMENT: u16 = 1 << 6;
+const DATA_ENCIPHERMENT: u16 = 1 << 5;
+const KEY_AGREEMENT: u16 = 1 << 4;
+const KEY_CERT_SIGN: u16 = 1 << 3;
+const CRL_SIGN: u16 = 1 << 2;
+
+/// The role keyUsage gives a key that can sign; `None` without keyUsage.
+fn usage_role(key_usage: Option<u16>) -> Option<Option<Role>> {
+    let ku = key_usage?;
+    Some(
+        if ku & (DIGITAL_SIGNATURE | NON_REPUDIATION | KEY_CERT_SIGN | CRL_SIGN) != 0 {
+            Some(Role::DigitalSignature)
+        } else if ku & (KEY_AGREEMENT | KEY_ENCIPHERMENT) != 0 {
+            Some(Role::KeyEstablishment)
+        } else if ku & DATA_ENCIPHERMENT != 0 {
+            Some(Role::AsymmetricEncryption)
+        } else {
+            None
+        },
+    )
+}
+
+fn subject_key(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Result<(), ExtractError> {
+    const FIELD: &str = "subject-public-key";
+    let Some(kind) = oids::key(&c.key_alg.oid) else {
+        let role = Resolved::unknown(UnresolvedReason::UnknownOid);
+        return w.used(
+            sink,
+            FIELD,
+            Err((UnresolvedReason::UnknownOid, "oid", &c.key_alg.oid)),
+            role,
+            None,
+        );
+    };
+    // The role: what keyUsage says, or what the algorithm can do.
+    let stated = usage_role(c.key_usage);
+    let role_of = |default: Role| match stated {
+        Some(Some(r)) => known(r),
+        Some(None) => Resolved::unknown(UnresolvedReason::Ambiguous),
+        None => Resolved::known(default, Via::Structure, Confidence::Inferred)
+            .expect("an inferred value is a valid resolution"),
+    };
+    match kind {
+        Key::Rsa => {
+            let bits = rsa_modulus_bits(der, &c.key);
+            w.used(sink, FIELD, Ok("rsa"), role_of(Role::DigitalSignature), bits)
+        }
+        Key::Dsa => {
+            let bits = c.key_alg.params.as_ref().and_then(|p| first_integer_bits(der, p));
+            w.used(sink, FIELD, Ok("dsa"), role_of(Role::DigitalSignature), bits)
+        }
+        Key::Dh => {
+            let bits = c.key_alg.params.as_ref().and_then(|p| first_integer_bits(der, p));
+            w.used(sink, FIELD, Ok("dh"), known(Role::KeyEstablishment), bits)
+        }
+        Key::Ec => {
+            let curve = c
+                .key_alg
+                .params
+                .as_ref()
+                .filter(|p| p.tag == der::OID)
+                .and_then(|p| der::oid(der.get(p.content.clone()).unwrap_or_default()))
+                .and_then(|o| oids::curve(&o));
+            let agreement = matches!(stated, Some(Some(Role::KeyEstablishment)));
+            let (family, role) = if agreement {
+                ("ecdh", known(Role::KeyEstablishment))
+            } else {
+                ("ecdsa", role_of(Role::DigitalSignature))
+            };
+            let id = curve.map_or(family.to_owned(), |c| format!("{family}-{c}"));
+            w.used(sink, FIELD, Ok(&id), role, None)
+        }
+        Key::Fixed(id) => {
+            let only = AlgorithmId::new(id).ok().and_then(|a| match a.info().roles {
+                [single] => Some(*single),
+                _ => None,
+            });
+            let role = match only {
+                Some(Role::KeyEstablishment) => known(Role::KeyEstablishment),
+                Some(r) => role_of(r),
+                None => role_of(Role::DigitalSignature),
+            };
+            w.used(sink, FIELD, Ok(id), role, None)
+        }
+    }
+}
+
+fn signature(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Result<(), ExtractError> {
+    const FIELD: &str = "signature";
+    let signing = || known(Role::DigitalSignature);
+    match oids::signature(&c.signature.oid) {
+        None => w.used(
+            sink,
+            FIELD,
+            Err((UnresolvedReason::UnknownOid, "oid", &c.signature.oid)),
+            signing(),
+            None,
+        ),
+        Some(Signature::MtcProof) => w.used(
+            sink,
+            FIELD,
+            Err((UnresolvedReason::UnsupportedSyntax, "name", "id-alg-mtcProof")),
+            signing(),
+            None,
+        ),
+        Some(Signature::Known(alg, hash)) => {
+            w.used(sink, FIELD, Ok(alg), signing(), None)?;
+            let hashing = || known(Role::Hash);
+            match hash {
+                Hash::Internal => Ok(()),
+                Hash::Known(h) => w.used(sink, FIELD, Ok(h), hashing(), None),
+                Hash::Unregistered(name) => w.used(
+                    sink,
+                    FIELD,
+                    Err((UnresolvedReason::UnsupportedSyntax, "name", name)),
+                    hashing(),
+                    None,
+                ),
+                Hash::FromPssParams => match pss_hash(der, c.signature.params.as_ref()) {
+                    Ok(h) => w.used(sink, FIELD, Ok(h), hashing(), None),
+                    Err(oid) => w.used(
+                        sink,
+                        FIELD,
+                        Err((UnresolvedReason::UnknownOid, "oid", &oid)),
+                        hashing(),
+                        None,
+                    ),
+                },
+            }
+        }
+    }
+}
+
+/// RSASSA-PSS-params `[0] hashAlgorithm` (RFC 4055 §3.1), SHA-1 by default.
+fn pss_hash(der: &[u8], params: Option<&der::Tlv>) -> Result<&'static str, String> {
+    let Some(p) = params.filter(|p| p.tag == der::SEQUENCE) else {
+        return Ok("sha-1");
+    };
+    let mut budget = 16;
+    let mut r = der::Reader::new(der, p.content.clone(), &mut budget);
+    let Ok(Some(tagged)) = r.optional(0xa0) else {
+        return Ok("sha-1");
+    };
+    let mut inner = r.inside(&tagged);
+    let oid = inner
+        .expect(der::SEQUENCE)
+        .ok()
+        .and_then(|alg| inner.inside(&alg).expect(der::OID).ok())
+        .and_then(|o| der::oid(der.get(o.content).unwrap_or_default()))
+        .unwrap_or_default();
+    oids::hash(&oid).ok_or(oid)
+}
+
+/// `RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }`.
+fn rsa_modulus_bits(der: &[u8], key: &Range<usize>) -> Option<u64> {
+    let mut budget = 16;
+    let mut r = der::Reader::new(der, key.clone(), &mut budget);
+    let seq = r.expect(der::SEQUENCE).ok()?;
+    let n = r.inside(&seq).expect(der::INTEGER).ok()?;
+    Some(der::unsigned_bits(der.get(n.content)?))
+}
+
+/// The first INTEGER of a SEQUENCE of parameters: p, for DSA and DH.
+fn first_integer_bits(der: &[u8], params: &der::Tlv) -> Option<u64> {
+    if params.tag != der::SEQUENCE {
+        return None;
+    }
+    let mut budget = 16;
+    let mut r = der::Reader::new(der, params.content.clone(), &mut budget);
+    let p = r.expect(der::INTEGER).ok()?;
+    Some(der::unsigned_bits(der.get(p.content)?))
+}
