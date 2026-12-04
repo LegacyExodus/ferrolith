@@ -55,7 +55,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-03 | `fx-packs`: loader, digest, NSA PP-26-4956 records | W0-1, W0-11; Q-E7 (TOML) | `crates/fx-packs`, `packs/nsa/` | Every record cites its section | done #7 |
 | A-04 | CNSA 2.0 and 1.0 records; IR 8547 date records (only clauses read) | A-03, W0-7 | `packs/` | Reviewed by the partner | blocked: W0-7 |
 | A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts; a test fails if any built-in pack names a rule id it does not implement | ready |
-| A-06 | Pipeline: rayon workers, bounded channel, shard writer, k-way merge (ADR-0002). ARCHITECTURE §3 names no crate for it; the proposal is `fx-pipeline` | A-01 | `crates/fx-pipeline` | `--threads 1` equals N threads byte for byte | ready |
+| A-06 | Pipeline: rayon workers, bounded channel, shard writer, k-way merge (ADR-0002). ARCHITECTURE §3 names no crate for it; the proposal is `fx-pipeline` | A-01 | `crates/fx-pipeline` | `--threads 1` equals N threads byte for byte | claimed |
 | A-07 | Determinism matrix job | A-06 | `.github/` | Required and green | blocked: A-06 |
 | A-08 | `fx-report`: findings JSON and NDJSON, CSV inventory | A-05 | `crates/fx-report` | Schema-validated | blocked: A-05 |
 | A-09 | CycloneDX 1.7 CBOM and SARIF 2.1.0 | A-08 | `crates/fx-report` | Valid against the official schemas | blocked: A-08 |
