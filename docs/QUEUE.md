@@ -1,4 +1,4 @@
-# Work queueclaimed |
+# Work queue
 
 The one list of work that people and agents claim. [PLAN.md](PLAN.md) says what and why; this file says who is doing what, now. Any number of agents can work in parallel if each follows the claim rule (R27).
 
@@ -38,7 +38,8 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | W0-4 | O | `main` ruleset with the required checks (CI-CD §2). Set it after W0-10: that PR renames `clippy` to `clippy (ubuntu-latest)` and `clippy (windows-latest)`, so a ruleset set earlier would block it | W0-3, W0-10 | GitHub settings | Checks enforced on `main` | done #10 |
 | W0-5 | B | Corpus manifest: 15 public repositories pinned by commit, licences recorded | — | `corpus/` | Manifest merged | ready |
 | W0-6 | B | First 10 held-out cases for Track A's code, in the private held-out repository | — | `ferrolith-heldout` | Cases exist; Track A never reads them (R8) | ready |
-| W0-7 | O | Standards notes: IR 8547 tables, CNSA 2.0 tables, RFC 10024, CNSA 2.0 FAQ | — | `docs/standards/` | Every note cites its section | ready |
+| W0-7 | O | Standards notes: IR 8547 and RFC 10024 (the CNSA 2.0 notes moved to W0-7b) | — | `docs/standards/` | Every note cites its section | claimed |
+| W0-7b | O, then A | CNSA 2.0 notes: CNSS Policy 15 (4 March 2025) tables and NSA's CNSA 2.0 FAQ v2.2. Neither can be fetched on the build PC (cnss.gov's certificate chain is not trusted there; the FAQ is download-only), so the owner saves both into `ferrolith-workbench/sources/`; then they are noted like W0-7 | W0-7 | `docs/standards/` | Every note cites its section | ready |
 | W0-8 | Any | Competitor trials: CBOMkit, IBM Quantum Safe Explorer (if its licence allows), Cloudflare's prompts (public code or a local model only) | — | `docs/competitors.md` | Strengths and misses recorded | ready |
 | W0-9 | O | 10 interview requests; 3 advisor candidates | — | Outside the repo | Sent | ready |
 | W0-10 | A | Stricter lints: lossy casts, catch-all enum arms, `unwrap`, printing in libraries, `#[expect]` with reasons; clippy on Linux and Windows; overflow checks in release | W0-3 | `Cargo.toml`, `clippy.toml`, `.github/workflows/ci.yml`, lint-only fixes | Clippy clean on both OSes; golden ids unchanged | done #5 |
@@ -52,7 +53,8 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-01 | `fx-intake`: byte-sorted walk, path classes, byte budget, skip ledger, symlinks, case and normalization collisions (D3, D13-D15) | W0-1; Q-E5, Q-E6 (defaults proposed in the PR) | `crates/fx-intake` | Hostile-repo tests pass on 3 OSes | done #4 |
 | A-02 | `fx-vocab`: Aho-Corasick prefilter over API names, OIDs, PEM headers and algorithm strings | W0-1 | `crates/fx-vocab` | No probe's file is ever filtered out | done #11 |
 | A-03 | `fx-packs`: loader, digest, NSA PP-26-4956 records | W0-1, W0-11; Q-E7 (TOML) | `crates/fx-packs`, `packs/nsa/` | Every record cites its section | done #7 |
-| A-04 | CNSA 2.0 and 1.0 records; IR 8547 date records (only clauses read) | A-03, W0-7 | `packs/` | Reviewed by the partner | blocked: W0-7 |
+| A-04 | IR 8547 records with dates, from [docs/standards/nist-ir-8547.md](standards/nist-ir-8547.md) (only clauses read; each "Reading" there confirmed first) | A-03, W0-7 | `packs/` | Reviewed by the partner | blocked: W0-7 |
+| A-04b | CNSA 2.0 and 1.0 records | A-03, W0-7b | `packs/` | Reviewed by the partner | blocked: W0-7b |
 | A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts; a test fails if any built-in pack names a rule id it does not implement | ready |
 | A-06 | Pipeline: rayon workers, bounded channel, shard writer, k-way merge (ADR-0002). ARCHITECTURE §3 names no crate for it; the proposal is `fx-pipeline` | A-01 | `crates/fx-pipeline` | `--threads 1` equals N threads byte for byte | ready |
 | A-07 | Determinism matrix job | A-06 | `.github/` | Required and green | blocked: A-06 |
