@@ -154,8 +154,12 @@ pub(crate) fn toml_too_deep(text: &str, limit: u32) -> bool {
                 match b {
                     b' ' | b'\t' | b'\r' => {}
                     b'\n' => {
-                        // A new line in an array holds values; anywhere else, a key.
+                        // A new line in an array holds values; anywhere else, a
+                        // new key, whose dots start from zero (siblings never add up).
                         expect_key = open.last().is_none_or(|o| o.table);
+                        if expect_key {
+                            dots = 0;
+                        }
                         line_start = open.is_empty();
                     }
                     b'#' => state = State::Comment,
@@ -182,7 +186,13 @@ pub(crate) fn toml_too_deep(text: &str, limit: u32) -> bool {
                         }
                     }
                     b'=' => expect_key = false,
-                    b',' => expect_key = open.last().is_some_and(|o| o.table),
+                    b',' => {
+                        // In an inline table, the next key starts from zero.
+                        expect_key = open.last().is_some_and(|o| o.table);
+                        if expect_key {
+                            dots = 0;
+                        }
+                    }
                     b'.' if in_header || expect_key => {
                         dots = dots.saturating_add(1);
                         deeper = true;
@@ -197,6 +207,9 @@ pub(crate) fn toml_too_deep(text: &str, limit: u32) -> bool {
                 if b == b'\n' {
                     state = State::Code;
                     expect_key = open.last().is_none_or(|o| o.table);
+                    if expect_key {
+                        dots = 0;
+                    }
                     line_start = open.is_empty();
                 }
             }

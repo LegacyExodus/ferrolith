@@ -756,6 +756,20 @@ y = [{}]
             Ok(0),
             "{name}: siblings"
         );
+        // Sibling dotted keys are siblings, not nesting: 20 of them in one
+        // table, under a header, and in one inline table, each 2 levels deep.
+        let siblings = |sep: &str| (0..20).map(|k| format!("k{k}.a = 1")).collect::<Vec<_>>().join(sep);
+        assert_eq!(x(format!("{}\n", siblings("\n"))), Ok(0), "{name}: top-level siblings");
+        assert_eq!(
+            x(format!("[t]\n{}\n", siblings("\n"))),
+            Ok(0),
+            "{name}: siblings under a header"
+        );
+        assert_eq!(
+            x(format!("x = {{ {} }}\n", siblings(", "))),
+            Ok(0),
+            "{name}: siblings in an inline table"
+        );
         // Far past the parser's own key limit: still a budget error.
         let generous = Limits {
             max_depth: 10_000,
