@@ -38,6 +38,7 @@
    - **Groups are judged per file**, because the contract has no server block. A file with two server blocks is judged as one, and B-02a's census measures how often that happens.
    - **A file with groups but no quantum-safe one first or anywhere:** non-compliant when none is quantum-safe. When one is present but not first, the finding is interim ("advertised, not preferred", ADR-0006 §5).
    - **Only a known first place is preferred.** A group without a `position`, or with an unresolved one, is present but never preferred. B-02a leaves `position` unresolved after OpenSSL's `DEFAULT`, where the build decides the order, and the build's own list may add a quantum-safe group (which builds do is a readiness claim for B-05, with its source). So a list that includes the default gets an interim or non-compliant verdict with confidence `unresolved{not-proven}`, never a proven one, and is counted. A quantum-safe group at a known first place stays compliant and proven, whatever the default adds after it.
+   - **A list is open when a member cannot be named or placed:** `DEFAULT` itself, a name without a registry id (a newer hybrid's spelling may be one), or a group whose `position` is unresolved. An extractor emits such a member as a TLS `crypto-use` with role `key-establishment` known and the algorithm unresolved. This refines Q-E31 ("role unresolved") for members of a group list, whose role the list states (#30 review). An open list never gets a proven "off" verdict. A quantum-safe group is preferred only if no unnamed member has a lower place. An unnamed member is not evidence, and every open list is counted, whatever its verdict, including a list with no named group at all.
    - **OpenSSL group tuples (`/`)** are not judged yet. Whether the server or the client orders the groups inside a tuple is Q-E32, Track B's research item. Until a primary source answers it, `position` alone decides.
    - **A certificate use joins the `certificate` fact of its own file** with the same fingerprint (Q-E8: both come from one certificate). The same certificate twice in one file joins the lower fact id, so the result does not depend on the order facts arrive in. A use whose `certificate` fact is missing from its file (a partial file, or validity RFC 5280 cannot read) is counted as unjoined and never judged.
    - **A signature's key size is the issuer's.** A record that bounds `key_bits` judges a certificate's `subject-public-key` only. Its `signature` is counted, never guessed: the issuer's key is judged at the issuer's own certificate, when the scan holds it.
@@ -73,7 +74,7 @@
    - certificate signatures whose size belongs to the issuer;
    - unjoined certificate uses;
    - files without groups;
-   - group lists that include the build's default;
+   - open group lists (a member this build cannot name or place);
    - `disabled-versions` settings not judged;
    - the rules waiting on B-05.
 

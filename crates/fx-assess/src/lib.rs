@@ -107,10 +107,10 @@ pub struct Counts {
     /// the issuer's, so it is judged at the issuer's certificate when the
     /// scan holds it, and never guessed from the signature.
     pub signature_sizes_at_issuer: u64,
-    /// TLS group lists that include the build's default (OpenSSL `DEFAULT`):
-    /// their order and members depend on the library version (B-05), so a
-    /// `tls-pq-off` verdict on them is unsure, never proven.
-    pub build_default_group_lists: u64,
+    /// Files whose TLS group list holds a member this build cannot name or
+    /// place (OpenSSL `DEFAULT`, a name without a registry id, a group after
+    /// `DEFAULT`): a `tls-pq-off` verdict on them is never a proven "off".
+    pub open_group_lists: u64,
     /// Certificate algorithm uses whose `certificate` fact is missing from
     /// their file.
     pub unjoined_certificate_uses: u64,
@@ -187,7 +187,6 @@ where
         out: BTreeMap::new(),
         unknown_size: BTreeSet::new(),
         generic: BTreeSet::new(),
-        build_default: BTreeSet::new(),
         at_issuer: BTreeSet::new(),
         unjoined: BTreeSet::new(),
         disabled: BTreeSet::new(),
@@ -207,7 +206,7 @@ where
 
     counts.unknown_key_size = count(judge.unknown_size.len());
     counts.generic_ids = count(judge.generic.len());
-    counts.build_default_group_lists = count(judge.build_default.len());
+    counts.open_group_lists = count(index.open.len());
     counts.signature_sizes_at_issuer = count(judge.at_issuer.len());
     counts.unjoined_certificate_uses = count(judge.unjoined.len());
     counts.disabled_versions_not_judged = count(judge.disabled.len());
@@ -268,10 +267,18 @@ struct Group {
     algorithm: fx_core::AlgorithmId,
     /// Its place in the list, lowest preferred; `None` when not known.
     position: Option<u64>,
-    /// Its `position` is unresolved: the build decides the order, as after
-    /// OpenSSL's `DEFAULT` (B-02a), and the build's list may hold more groups.
-    build: bool,
     safe: bool,
+}
+
+/// A file's TLS group list holds members this build cannot name or place
+/// (ADR-0009 §3): OpenSSL's `DEFAULT`, whose groups the build decides, a
+/// name without a registry id, or a group after `DEFAULT`, whose place is
+/// unresolved. Any of them may be quantum-safe.
+#[derive(Clone, Copy, Default)]
+struct Open {
+    /// The lowest known place of a member whose algorithm is unknown: no
+    /// group after it is known to be preferred.
+    first_unknown: Option<u64>,
 }
 
 /// Pass 1: what later facts are joined to (ADR-0009 §1).
@@ -282,6 +289,8 @@ struct Index {
     /// the join does not depend on the order facts arrive in.
     certs: BTreeMap<(RelPath, String), Cert>,
     groups: BTreeMap<RelPath, Vec<Group>>,
+    /// Files whose TLS group list is open.
+    open: BTreeMap<RelPath, Open>,
     tls_files: BTreeSet<RelPath>,
 }
 
@@ -298,18 +307,30 @@ impl Index {
             }
             Payload::CryptoUse(u) => {
                 let tls = fact.context.value == Some(UsageContext::Tls);
-                if let (true, Some(Role::KeyEstablishment), Some(algorithm)) = (tls, u.role.value, &u.algorithm.value) {
+                if !(tls && u.role.value == Some(Role::KeyEstablishment)) {
+                    return;
+                }
+                let position = int_param(u, "position");
+                let unplaced = u
+                    .params
+                    .iter()
+                    .any(|(k, v)| k.as_str() == "position" && v.value.is_none());
+                if let Some(algorithm) = &u.algorithm.value {
+                    if unplaced {
+                        self.open.entry(fact.file.clone()).or_default();
+                    }
                     let group = Group {
                         ev: Ev::of(fact),
                         algorithm: algorithm.clone(),
-                        position: int_param(u, "position"),
-                        build: u
-                            .params
-                            .iter()
-                            .any(|(k, v)| k.as_str() == "position" && v.value.is_none()),
+                        position,
                         safe: !algorithm.info().shor_vulnerable,
                     };
                     self.groups.entry(fact.file.clone()).or_default().push(group);
+                } else {
+                    let open = self.open.entry(fact.file.clone()).or_default();
+                    if let Some(p) = position {
+                        open.first_unknown = Some(open.first_unknown.map_or(p, |q| q.min(p)));
+                    }
                 }
             }
             Payload::ProtocolSetting(s) => {
@@ -367,8 +388,8 @@ enum Match {
 enum Unsure {
     KeySize,
     Generic,
-    /// A TLS group list includes the build's default (B-05 decides it).
-    BuildDefault,
+    /// A TLS group list holds members this build cannot name or place.
+    OpenList,
 }
 
 /// ADR-0009 §2: every non-empty list holds the resolved value; the size lies
@@ -525,7 +546,6 @@ struct Judge<'a> {
     out: BTreeMap<(Rule, Vec<FactId>), Acc>,
     unknown_size: BTreeSet<FactId>,
     generic: BTreeSet<FactId>,
-    build_default: BTreeSet<FactId>,
     at_issuer: BTreeSet<FactId>,
     unjoined: BTreeSet<FactId>,
     disabled: BTreeSet<FactId>,
@@ -554,8 +574,7 @@ impl Judge<'_> {
         match why {
             Some(Unsure::KeySize) => self.unknown_size.insert(main.id),
             Some(Unsure::Generic) => self.generic.insert(main.id),
-            Some(Unsure::BuildDefault) => self.build_default.insert(main.id),
-            None => false,
+            Some(Unsure::OpenList) | None => false,
         };
         let unsure = why.is_some();
         let acc = self.out.entry((rule, ids)).or_insert_with(|| Acc {
@@ -684,7 +703,7 @@ impl Judge<'_> {
     /// `tls-pq-off`: every TLS group of a file, judged together (§3).
     fn groups(&mut self, record: &PackRecord) {
         let index = self.index;
-        for groups in index.groups.values() {
+        for (file, groups) in &index.groups {
             let a = &record.applies_to;
             let mut listed: Vec<&Group> = groups
                 .iter()
@@ -702,15 +721,20 @@ impl Judge<'_> {
                 ))
             });
             let Some(first) = listed.first() else { continue };
-            // Only a known first place is preferred. When the build fills in
-            // the list, it may prefer or add a quantum-safe group: unsure.
-            let build = listed.iter().any(|g| g.build).then_some(Unsure::BuildDefault);
-            let (verdict, why) = if first.safe && first.position.is_some() {
+            // Only a known first place is preferred, and only when no member
+            // this build cannot name comes before it. An open list may prefer
+            // or add a quantum-safe group, so it is never proven "off".
+            let open = index.open.get(file);
+            let unsure = open.map(|_| Unsure::OpenList);
+            let preferred = first
+                .position
+                .is_some_and(|p| open.and_then(|o| o.first_unknown).is_none_or(|u| p < u));
+            let (verdict, why) = if first.safe && preferred {
                 (Verdict::Compliant, None)
             } else if listed.iter().any(|g| g.safe) {
-                (Verdict::Advertised, build)
+                (Verdict::Advertised, unsure)
             } else {
-                (Verdict::Violation, build)
+                (Verdict::Violation, unsure)
             };
             let others = listed.iter().skip(1).map(|g| g.ev.clone()).collect();
             self.emit(record, Rule::TlsPqOff, verdict, first.ev.clone(), others, why);
