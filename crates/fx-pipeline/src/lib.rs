@@ -11,7 +11,9 @@
 //!   [`FactId`];
 //! - `skipped.ndjson`: every [`SkipRecord`], sorted:
 //!   the plan's own records, files that could not be read, and files an
-//!   extractor stopped on (`partial`: the facts it found first are kept).
+//!   extractor stopped on (`partial`: the facts it found first are kept;
+//!   an extractor that panicked on a file keeps none there, and the scan
+//!   goes on).
 //!
 //! **Same bytes for any thread count** (D2, D9). Fact ids are unique, so the
 //! output is the sorted set of facts, and each file's facts are a pure

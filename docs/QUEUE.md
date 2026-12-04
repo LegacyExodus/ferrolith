@@ -92,12 +92,24 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | B-04 | `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock` | W0-1 | `crates/fx-deps`, `probes/deps/` | Exact versions, no network; probe pairs per rule; agrees with an independent reader on real lockfiles | done #16 |
 | B-04b | `fx-deps`: pnpm (`pnpm-lock.yaml`) and yarn (`yarn.lock` v1 and Berry). YAML through `saphyr-parser` under a map-only reader (Q-E10). **Ask the owner to approve the two-crate download (about 99 KB, listed in Q-E10) before starting** | B-04; Q-E10 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04, plus hostile YAML: anchors, aliases, tags, a second document and deep nesting are each `malformed` or `limit-exceeded`, never followed | ready |
 | B-04c | `fx-deps`: Go (`go.mod` requirements and replacements; `go.sum` is checksums, not a lock) and Python (`poetry.lock`, `uv.lock`, `Pipfile.lock`, `pylock.toml` (PEP 751), requirements pins with `==`). Stacked on B-04 (#16) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | done #17 |
-| B-04d | `fx-deps`: Gradle (`gradle.lockfile`) and Maven (`pom.xml` needs an XML reader: a question first) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | blocked: B-04 |
+| B-04d | `fx-deps`: Gradle (`gradle.lockfile`) and Maven (`pom.xml` needs an XML reader: a question first) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | ready |
 | B-05 | Readiness DB v0: 30 libraries, each claim with a source URL and a checked date | — | `data/readiness/` | Schema-checked | ready |
-| B-06 | Corpus run; every finding triaged by hand | W0-5, A-06, B-01, B-02, B-04 | `corpus/` | Triage log committed | blocked: A-06 |
+| B-06 | Corpus run; every finding triaged by hand | W0-5, A-06, B-01, B-02, B-04 | `corpus/` | Triage log committed | blocked: B-01, B-02 |
 | B-07 | `fx-lang-js` on `oxc` (beta) | W0-1; Q-E1, Q-T5 | `crates/fx-lang-js`, `probes/js/` | Probe pairs per API | blocked: Q-E1, Q-T5 |
 | B-08 | Held-out run for Track A's code | W0-6, A-11 | `ferrolith-heldout` | Results recorded separately | blocked: A-11 |
 | B-09 | JS/TS precision on the triaged corpus, with denominators | B-06, B-07 | `docs/numbers.json` via CI | In the scorecard | blocked: B-07 |
+
+### Track B: findings of the 2026-12-04 audit
+
+From [audits/2026-12-04-account-b.md](audits/2026-12-04-account-b.md). AB-01 to AB-03 are in Track A's crates; Track A had no claim or open PR on them, so Track B fixes them and each PR says so.
+
+| Id | Item | Needs | Paths | Done when | Status |
+|---|---|---|---|---|---|
+| AB-R | The audit report; Track B's stale rows (AB-05) | — | `docs/audits/2026-12-04-account-b.md`, `docs/QUEUE.md` (Track B rows) | Merged | done #23 |
+| AB-01 | A panicking extractor ends the scan: contain it to its file, as a `contract-violation` record | — | `crates/fx-pipeline` | One panicking file among many gives the facts of the rest, the same for 1 and N threads, and one ledger record | done #24 |
+| AB-02 | Ledger paths over 4,096 characters on disk: fail the run (pipeline) or are cut without a mark (intake). One constructor that never fails | — | `crates/fx-intake`, `crates/fx-pipeline` | A tree with a long NFD path runs to the end; two long names that differ late give two records told apart | done #25 |
+| AB-03 | Prefilter recall: Solidity, PHP, Python `secrets`, Rust `rand` and Swift `SecKey` crypto passes nothing | — | `crates/fx-vocab` | A realistic file per language passes; each new term has a near-miss probe | ready |
+| AB-04 | TOML depth by dotted keys and headers is not counted (budget bypassed; deep files `malformed`) | — | `crates/fx-deps` | Dotted depth at the budget passes, one more is `limit-exceeded: depth`, for every TOML extractor | ready |
 
 ## Corpus candidates for W0-5
 

@@ -356,3 +356,58 @@ fn links_are_listed_never_followed() {
     let r = p.read(&p.files()[1]).expect_err("not followed");
     assert_eq!(r.reason, ChangedDuringScan);
 }
+
+/// AB-02: ledger records name files as they are on disk, and a decomposed
+/// (NFD) name is longer on disk than its NFC path. A name too long for a
+/// record is cut, marked, and still told apart from its neighbours.
+#[test]
+fn ledger_paths_fit_a_record_and_stay_apart() {
+    use fx_core::{RelPath, SkipRecord};
+    use fx_intake::ledger_path;
+    let max = RelPath::MAX_CHARS;
+    let fits = "a".repeat(max);
+    assert_eq!(ledger_path("src/a.rs"), "src/a.rs");
+    assert_eq!(ledger_path(&fits), fits.as_str(), "a name that fits is kept");
+
+    let long = |last: &str| format!("{}/{last}", "e\u{301}".repeat(max));
+    let (a, b) = (long("a.lock"), long("b.lock"));
+    let (la, lb) = (ledger_path(&a), ledger_path(&b));
+    assert_ne!(la, lb, "names that differ after the cut stay apart");
+    for (cut, whole) in [(&la, &a), (&lb, &b)] {
+        assert_eq!(cut.chars().count(), max);
+        let mark = format!("\u{2026}sha256:{}", Digest256::of(whole.as_bytes()).to_hex());
+        assert!(cut.ends_with(&mark), "the record says it was cut, and of what");
+        assert!(
+            whole.starts_with(cut.trim_end_matches(&mark)),
+            "cut at a character boundary"
+        );
+        assert!(SkipRecord::new(cut.as_ref(), Unreadable, None).is_ok());
+    }
+}
+
+/// AB-02 on a real tree: a path of 2,184 NFC characters is 4,344 on disk.
+/// Every ledger record of the walk and of the reads fits the contract.
+#[cfg(windows)]
+#[test]
+fn a_long_nfd_tree_gives_valid_ledger_records() {
+    use fx_core::RelPath;
+    let s = Scratch::new("long-nfd");
+    let segment = "e\u{301}".repeat(120);
+    let rel = vec![segment.as_str(); 18].join("/");
+    s.write(&format!("{rel}/x.lock"), b"x");
+    s.write(&format!("{rel}/y.bin"), &[0u8; 100]);
+    let p = plan_of(
+        &s,
+        Config {
+            max_file_bytes: 10,
+            max_depth: 64,
+        },
+    );
+    assert_eq!(skips(&p).len(), 1, "y.bin is over the byte cap");
+    let (path, reason) = skips(&p)[0];
+    assert_eq!(reason, TooLarge);
+    assert!(path.chars().count() <= RelPath::MAX_CHARS);
+    assert!(path.ends_with(&Digest256::of(format!("{rel}/y.bin").as_bytes()).to_hex()));
+    let read = p.read(&p.files()[0]).expect("x.lock is read");
+    assert!(read.path().as_str().chars().count() < 2_200);
+}

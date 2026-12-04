@@ -34,13 +34,16 @@ The thread count is a `NonZeroUsize`: rayon reads `RAYON_NUM_THREADS` from the e
 
 ## The ledger
 
-`skipped.ndjson` holds the plan's own records, files that could not be read, and one `partial` record for each extractor that stopped on a file, naming the extractor. Like intake's records, it names the file as it is named on disk; facts use the NFC path (D14).
+`skipped.ndjson` holds the plan's own records, files that could not be read, and one `partial` record for each extractor that stopped on a file, naming the extractor. Like intake's records, it names the file as it is named on disk, through `fx_intake::ledger_path` (a name over 4,096 characters is cut and marked); facts use the NFC path (D14).
 
 | The extractor returned | Reason | Its facts |
 |---|---|---|
 | `LimitExceeded` | `limit-exceeded` | Kept: what it found before the budget ran out |
 | `Malformed` | `malformed` | Kept |
 | `Contract`, or drafts the sink refuses | `contract-violation` | Kept if the sink accepted them, none if it refused them |
+| A panic, in `accepts` or `extract` | `contract-violation` | None from that extractor on that file; every other file and extractor is unaffected |
+
+A panic is an extractor bug, but hostile input is the default (R12), so it is confined to the file it happened on rather than ending the scan. The panic message still goes to standard error. This needs unwinding panics: a build with `panic = "abort"` would end the scan instead.
 
 ## The output folder
 
