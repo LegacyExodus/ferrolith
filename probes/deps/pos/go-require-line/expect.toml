@@ -1,0 +1,4 @@
+# A single-line require directive.
+facts = [
+  { ecosystem = "go", name = "filippo.io/age", version = "v1.1.1", line = 5 },
+]

@@ -1,0 +1,7 @@
+version = 1
+requires-python = ">=3.12"
+
+[[package]]
+name = "pycryptodome"
+version = "3.20.0"
+source = { path = "wheels/pycryptodome-3.20.0-cp35-abi3-win_amd64.whl" }

@@ -1,10 +1,14 @@
-//! What both lockfile extractors share: budgets, text decoding, offsets and drafts.
+//! What the extractors share: budgets, text decoding, TOML reading, offsets and drafts.
 
 use crate::PARSER_DEPTH_CEILING;
 use fx_core::{
     ByteRange, Confidence, Dependency, DraftStep, Ecosystem, ExtractError, FactDraft, LimitKind, Limits, PackageName,
     PackageVersion, Payload, Resolved, UnresolvedReason,
 };
+use serde::de::DeserializeOwned;
+use std::ops::Range;
+use toml::Spanned;
+use toml::de::DeTable;
 
 const BOM: &str = "\u{feff}";
 
@@ -21,6 +25,48 @@ pub(crate) fn text<'a>(bytes: &'a [u8], limits: &Limits) -> Result<(&'a str, &'a
         at: to_u64(e.valid_up_to()),
     })?;
     Ok((whole, whole.strip_prefix(BOM).unwrap_or(whole)))
+}
+
+/// The last `/`-separated part of a path.
+pub(crate) fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// A TOML document: `body` after the depth pre-scan. A parse error is
+/// malformed at its position in the file.
+pub(crate) fn toml_document<T: DeserializeOwned>(whole: &str, body: &str, limits: &Limits) -> Result<T, ExtractError> {
+    if toml_too_deep(body, depth_budget(limits)) {
+        return Err(ExtractError::LimitExceeded(LimitKind::Depth));
+    }
+    toml::from_str(body).map_err(|e| ExtractError::Malformed {
+        at: offset_in(whole, body).saturating_add(e.span().map_or(0, |s| to_u64(s.start))),
+    })
+}
+
+/// A TOML document as a tree of spanned tables: `body` after the depth
+/// pre-scan. Tables stay tables, so nothing is read by position.
+pub(crate) fn toml_tree<'a>(whole: &str, body: &'a str, limits: &Limits) -> Result<DeTable<'a>, ExtractError> {
+    if toml_too_deep(body, depth_budget(limits)) {
+        return Err(ExtractError::LimitExceeded(LimitKind::Depth));
+    }
+    DeTable::parse(body)
+        .map(Spanned::into_inner)
+        .map_err(|e| ExtractError::Malformed {
+            at: toml_at(whole, body, &e.span().unwrap_or(0..0)),
+        })
+}
+
+/// Where a TOML parser span over `body` starts in `whole`.
+pub(crate) fn toml_at(whole: &str, body: &str, span: &Range<usize>) -> u64 {
+    offset_in(whole, body).saturating_add(to_u64(span.start))
+}
+
+/// The range in `whole` of a TOML parser span over `body`; a string's
+/// without its quotes.
+pub(crate) fn toml_range(whole: &str, body: &str, span: Range<usize>) -> Result<ByteRange, ExtractError> {
+    let at = offset_in(whole, body).saturating_add(to_u64(span.start));
+    let part = body.get(span).ok_or(ExtractError::Malformed { at })?;
+    unquoted(range_of(whole, part)?, part)
 }
 
 /// The depth budget for this parse: the caller's, never above the ceiling.
@@ -243,6 +289,12 @@ mod tests {
         assert!(!toml_too_deep("a = \"\"\"\n[[[[ \" ]]\n\"\"\"\nb = '''[[[[ ' '''\n", 0));
         assert!(!toml_too_deep("a = \"\\\"[[[[\"\n", 0));
         assert!(toml_too_deep(&format!("a = {}", "[".repeat(101)), 100));
+    }
+
+    #[test]
+    fn file_name_is_the_last_segment() {
+        assert_eq!(file_name("a/b/package-lock.json"), "package-lock.json");
+        assert_eq!(file_name("package-lock.json"), "package-lock.json");
     }
 
     #[test]

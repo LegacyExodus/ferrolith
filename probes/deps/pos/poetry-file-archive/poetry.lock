@@ -1,0 +1,14 @@
+[[package]]
+name = "pycryptodome"
+version = "3.20.0"
+description = "Cryptographic library for Python"
+optional = false
+python-versions = "*"
+files = []
+
+[package.source]
+type = "file"
+url = "wheels/pycryptodome-3.20.0-cp35-abi3-win_amd64.whl"
+
+[metadata]
+lock-version = "2.0"

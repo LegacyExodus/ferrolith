@@ -1,0 +1,4 @@
+# PEP 751 also allows named lock files: pylock.<name>.toml.
+facts = [
+  { ecosystem = "pypi", name = "pyopenssl", version = "24.1.0", line = 6 },
+]

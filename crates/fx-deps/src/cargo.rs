@@ -6,13 +6,9 @@
 //! first-party code. The old `[root]` and `[metadata]` tables of format 1
 //! list nothing that `[[package]]` does not.
 
-use crate::common::{Budget, dependency, depth_budget, range_of, text, to_u64, toml_too_deep, unquoted};
-use fx_core::{
-    ByteRange, DraftStep, Ecosystem, ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits,
-    StepId,
-};
+use crate::common::{Budget, dependency, file_name, text, toml_document, toml_range};
+use fx_core::{DraftStep, Ecosystem, ExtractError, Extractor, ExtractorId, FactSink, FileInput, Limits, StepId};
 use serde::Deserialize;
-use std::ops::Range;
 use toml::Spanned;
 
 /// Reads `Cargo.lock`.
@@ -29,19 +25,12 @@ impl Extractor for CargoLock {
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {
-        file.is_text() && file.path().as_str().rsplit('/').next() == Some("Cargo.lock")
+        file.is_text() && file_name(file.path().as_str()) == "Cargo.lock"
     }
 
     fn extract(&self, sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), ExtractError> {
         let (whole, body) = text(sink.file().bytes(), limits)?;
-        if toml_too_deep(body, depth_budget(limits)) {
-            return Err(ExtractError::LimitExceeded(LimitKind::Depth));
-        }
-        // Spans from the TOML parser are offsets into `body`.
-        let base = to_u64(whole.len().saturating_sub(body.len()));
-        let lock: Lock = toml::from_str(body).map_err(|e| ExtractError::Malformed {
-            at: base.saturating_add(e.span().map_or(0, |s| to_u64(s.start))),
-        })?;
+        let lock: Lock = toml_document(whole, body, limits)?;
         let package_step = StepId::new("deps.cargo.package").expect("a valid step id");
         let source_step = StepId::new("deps.cargo.source").expect("a valid step id");
         let mut budget = Budget::new(limits);
@@ -50,13 +39,7 @@ impl Extractor for CargoLock {
             let Some(source) = &package.source else {
                 continue; // A workspace member or a path crate.
             };
-            let token = |s: &Spanned<String>| -> Result<ByteRange, ExtractError> {
-                let Range { start, end } = s.span();
-                let part = body.get(start..end).ok_or(ExtractError::Malformed {
-                    at: base.saturating_add(to_u64(start)),
-                })?;
-                unquoted(range_of(whole, part)?, part)
-            };
+            let token = |s: &Spanned<String>| toml_range(whole, body, s.span());
             let name_range = token(&package.name)?;
             let version_range = token(&package.version)?;
             let derivation = vec![

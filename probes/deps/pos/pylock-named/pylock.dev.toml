@@ -1,0 +1,7 @@
+lock-version = "1.0"
+created-by = "probe"
+
+[[packages]]
+name = "pyopenssl"
+version = "24.1.0"
+index = "https://pypi.org/simple"
