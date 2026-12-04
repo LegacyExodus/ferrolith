@@ -15,6 +15,10 @@
 //   paths_not_utf8    tracked paths whose bytes are not valid UTF-8 (Q-E6)
 //   utf32_bom         starts with FF FE 00 00 or 00 00 FE FF
 //   utf16_bom         starts with FF FE or FE FF (and is not UTF-32)
+//   utf16_bom_not_text  of those, files whose rest is not strict UTF-16 (an
+//                     unpaired surrogate or an odd length) or holds U+0000: binary
+//                     data that happens to start with a mark (Q-E12). The whole
+//                     file is read for this check
 //   utf8_bom          starts with EF BB BF
 //   nul_8k            a NUL byte in the first 8 KiB: intake's binary rule
 //   utf16_like_nobom  no byte order mark, but the first 512 bytes look like UTF-16
@@ -22,11 +26,20 @@
 //                     the other is printable ASCII, tab, CR or LF (Q-E12)
 // Samples of the last two kinds are printed so a person can look at them.
 import { execFileSync } from "node:child_process";
-import { closeSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 
-const KEYS = ["files", "submodules", "symlinks", "paths_not_utf8", "unreadable", "utf32_bom", "utf16_bom", "utf8_bom", "nul_8k", "utf16_like_nobom"];
+const KEYS = ["files", "submodules", "symlinks", "paths_not_utf8", "unreadable", "utf32_bom", "utf16_bom", "utf16_bom_not_text", "utf8_bom", "nul_8k", "utf16_like_nobom"];
+
+// Whether the bytes after a UTF-16 mark are strict UTF-16 text: the fatal decoder
+// rejects an unpaired surrogate and an odd trailing byte; U+0000 is rejected here.
+function utf16Text(file, bigEndian) {
+  const rest = file.subarray(2);
+  let text;
+  try { text = new TextDecoder(bigEndian ? "utf-16be" : "utf-16le", { fatal: true, ignoreBOM: true }).decode(rest); } catch { return false; }
+  return !text.includes("\u0000");
+}
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const printable = (b) => b === 9 || b === 10 || b === 13 || (b >= 0x20 && b < 0x7f);
 
@@ -46,7 +59,7 @@ function utf16Like(b, n) {
 
 function census(repo) {
   const raw = execFileSync("git", ["-C", repo, "ls-files", "-s", "-z"], { maxBuffer: 1 << 30 });
-  const c = { repo, ...Object.fromEntries(KEYS.map((k) => [k, 0])), ext_utf16_bom: {}, samples_utf16_bom: [], samples_utf16_like_nobom: [], samples_paths_not_utf8: [], samples_unreadable: [] };
+  const c = { repo, ...Object.fromEntries(KEYS.map((k) => [k, 0])), ext_utf16_bom: {}, samples_utf16_bom: [], samples_utf16_bom_not_text: [], samples_utf16_like_nobom: [], samples_paths_not_utf8: [], samples_unreadable: [] };
   const buf = Buffer.alloc(8192);
   let start = 0;
   for (let i = 0; i < raw.length; i++) {
@@ -79,6 +92,10 @@ function census(repo) {
       const ext = extname(path).toLowerCase() || "(none)";
       c.ext_utf16_bom[ext] = (c.ext_utf16_bom[ext] || 0) + 1;
       if (c.samples_utf16_bom.length < 8) c.samples_utf16_bom.push(path);
+      if (!utf16Text(readFileSync(join(repo, path)), b[0] === 0xfe)) {
+        c.utf16_bom_not_text++;
+        if (c.samples_utf16_bom_not_text.length < 8) c.samples_utf16_bom_not_text.push(path);
+      }
       continue;
     }
     if (n >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) c.utf8_bom++;
@@ -126,6 +143,11 @@ function selfTest() {
     const late = (at) => { const b = Buffer.alloc(at + 64, 0x61); b[at] = 0; return b; };
     writeFileSync(join(dir, "nul-at-5000.dat"), late(5000));
     writeFileSync(join(dir, "nul-at-9000.dat"), late(9000));
+    // A UTF-16 mark on bytes that are not UTF-16 text: an unpaired surrogate (as in
+    // the corpus's problem.pcm), a U+0000 and an odd length.
+    writeFileSync(join(dir, "audio.pcm"), Buffer.from([0xfe, 0xff, 0xd8, 0x00, 0x00, 0x41, 0x00, 0x42]));
+    writeFileSync(join(dir, "nul-unit.txt"), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("ab\u0000cd", "utf16le")]));
+    writeFileSync(join(dir, "odd.txt"), Buffer.from([0xff, 0xfe, 0x41, 0x00, 0x42]));
     execFileSync("git", ["-C", dir, "init", "-q"]);
     execFileSync("git", ["-C", dir, "add", "-A"]);
     // A tracked name that is not UTF-8 (0xE9 alone is Latin-1 e-acute), added to the
@@ -140,7 +162,7 @@ function selfTest() {
     execFileSync("git", ["-C", dir, "add", "gone.txt"]);
     rmSync(join(dir, "gone.txt"));
     const got = census(dir);
-    const want = { files: 14, submodules: 1, symlinks: 1, paths_not_utf8: 1, unreadable: 1, utf32_bom: 1, utf16_bom: 2, utf8_bom: 1, nul_8k: 4, utf16_like_nobom: 2 };
+    const want = { files: 17, submodules: 1, symlinks: 1, paths_not_utf8: 1, unreadable: 1, utf32_bom: 1, utf16_bom: 5, utf16_bom_not_text: 3, utf8_bom: 1, nul_8k: 4, utf16_like_nobom: 2 };
     let failed = 0;
     for (const [k, v] of Object.entries(want)) {
       const ok = got[k] === v;

@@ -23,7 +23,7 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 - **Decided on 2026-12-04** (the owner delegated them; the evidence is in each row of [QUESTIONS.md](docs/QUESTIONS.md)):
   - Q-E5: SHA-256 for whole-file and report digests;
   - Q-E6: names that are not UTF-8 are skipped and listed;
-  - Q-E12: UTF-16 with a byte order mark is decoded; without one it stays binary and is listed (A-26).
+  - Q-E12: UTF-16 with a byte order mark that also decodes strictly is decoded; anything else stays binary and is listed (A-26).
 - **Next, in order:**
   1. A-05 `fx-assess`: must implement every rule id the NSA pack names (ready);
   2. A-16 `fx-vocab` spelling map (ready);
