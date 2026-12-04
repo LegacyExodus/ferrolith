@@ -1,0 +1,10 @@
+lock-version = "1.0"
+created-by = "probe"
+
+[[packages]]
+name = "probe-app"
+version = "0.1.0"
+
+[packages.directory]
+path = "."
+editable = true

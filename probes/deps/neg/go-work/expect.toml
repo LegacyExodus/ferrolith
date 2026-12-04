@@ -1,0 +1,3 @@
+# A workspace file lists local modules, not dependencies.
+accepts = false
+facts = []

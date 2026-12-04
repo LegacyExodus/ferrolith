@@ -35,29 +35,33 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
   4. A-04 CNSA 2.0 and IR 8547 records (needs the W0-7 notes).
 - **Working rules:** [AGENT-LOOP.md](docs/AGENT-LOOP.md); claim from [QUEUE.md](docs/QUEUE.md) (R27).
 - **Tools on the owner's PC** (checked 2026-12-03; check before installing anything):
-  - **Installed:** rustc/cargo 1.100.0 with clippy and rustfmt, cargo-deny, cargo-audit, cargo-nextest, Node 24, Bun, gh, git, Python.
+  - **Installed:** rustc/cargo 1.100.0 with clippy and rustfmt, cargo-deny, cargo-audit, cargo-nextest, Node 24, Bun, gh, git; Python 3.13 with pip (per-user) and Go 1.27.4 (`C:Toolsgo1.27.4`), installed 2026-12-04 as the B-04c oracles.
   - **Not installed:** Docker, osv-scanner, Java.
 - **Machine note:** WinLibs gcc sits under a path with a space in it, which breaks Rust linking. For the session, set `GCC_EXEC_PREFIX` to `C:/Users/TECHPL~1/AppData/Local/Microsoft/WinGet/Packages/BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe/mingw64/lib/gcc/` and `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER` to the `x86_64-w64-mingw32-gcc.exe` beside it.
 
 ## Track B: extractors, corpus, evidence
 
-- **Last updated:** 2026-12-04. Track A's builder took B-04 with the owner's OK while the partner has not joined.
+- **Last updated:** 2026-12-04. Track A's builder took B-04 and B-04c with the owner's OK while the partner has not joined.
 - **Merged since last update:** —
-- **Open PRs:** [#16](https://github.com/raitaskeen/ferrolith/pull/16) B-04 `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock`.
+- **Open PRs:**
+  - [#16](https://github.com/raitaskeen/ferrolith/pull/16) B-04 `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock`;
+  - [#17](https://github.com/raitaskeen/ferrolith/pull/17) B-04c `fx-deps`: Go (`go.mod`) and Python (`poetry.lock`, `uv.lock`, `pylock.toml`, `Pipfile.lock`, requirements pins), stacked on #16.
 - **Verified:**
-  - 17 probes (11 positive, 6 negative) and 17 hostile-input tests pass;
-  - 16 of 16 mutants are caught;
-  - on 599 unique real lockfiles, the same 35,271 dependencies as an independent reader ([fx-deps README](crates/fx-deps/README.md#measurements-2026-12-04)).
+  - 41 probes (26 positive, 15 negative) and 26 hostile-input tests pass;
+  - 66 of 66 mutants are caught;
+  - npm and Cargo: on 599 unique real lockfiles, the same 35,271 dependencies as an independent reader;
+  - Go and Python: on 21 real files from 16 projects, the same 3,371 dependencies as the ecosystems' own parsers (`go mod edit -json`, pip's requirement parser, `tomllib`) ([fx-deps README](crates/fx-deps/README.md#go-and-python-b-04c)).
 - **Not verified:**
   - lockfiles above 4 MiB (none available; Q-E9);
+  - a `go.mod` older than Go 1.17 in the wild (probes only), and more than one real file each for Poetry, Pipfile and PEP 751;
   - the corpus repositories (W0-5 not pinned yet).
 - **Decisions waiting on the owner:**
   - Q-E9 (proposed: a 32 MiB lockfile cap);
-  - Q-E10 (YAML for pnpm and yarn Berry).
+  - Q-E10 (YAML for pnpm and yarn Berry);
+  - Q-E11 (pins without a version: skipped for now).
 - **Next:**
-  1. B-04c Go and Python lockfiles;
-  2. B-04d Gradle;
-  3. W0-5 corpus manifest, so B-06 can run.
+  1. B-04d Gradle;
+  2. W0-5 corpus manifest, so B-06 can run.
 
 ## Blocked
 

@@ -1,0 +1,10 @@
+-r base.txt
+-c constraints.txt
+-e ./libs/probe-lib
+--index-url https://pypi.example.com/simple
+cryptography>=42
+pyjwt==2.*
+pyopenssl==24.1.0,!=24.0.0
+requests @ https://example.com/requests-2.31.0.tar.gz
+certifi==${CERTIFI_VERSION}
+# idna==3.6
