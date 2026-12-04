@@ -1,0 +1,4 @@
+# Not exact pins: options, includes, editables, ranges, wildcards, several
+# specifiers, URLs, environment variables and comments. Ranges are the stack
+# profile's (PLAN §10.4), not a lockfile's.
+facts = []

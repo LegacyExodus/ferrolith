@@ -1,0 +1,4 @@
+# A replacement for the exact version wins over one for all versions.
+facts = [
+  { ecosystem = "go", name = "example.org/tls-pinned", version = "v1.0.1", line = 5 },
+]

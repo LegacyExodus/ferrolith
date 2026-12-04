@@ -1,0 +1,2 @@
+# A directory source is a local source tree: the project's own code.
+facts = []

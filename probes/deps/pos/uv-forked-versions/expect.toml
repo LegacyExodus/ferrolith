@@ -1,0 +1,6 @@
+# A universal lock can hold two versions of one package for different
+# environments; both are installed somewhere, so both are reported.
+facts = [
+  { ecosystem = "pypi", name = "cryptography", version = "43.0.3", line = 10 },
+  { ecosystem = "pypi", name = "cryptography", version = "44.0.0", line = 16 },
+]

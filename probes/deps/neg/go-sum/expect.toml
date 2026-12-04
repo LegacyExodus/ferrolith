@@ -1,0 +1,4 @@
+# go.sum holds checksums of every version the build looked at, not the ones
+# it selected; reading it would report versions that are never built.
+accepts = false
+facts = []
