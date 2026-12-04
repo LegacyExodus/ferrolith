@@ -108,7 +108,15 @@ pub(crate) fn json_too_deep(text: &str, limit: u32) -> bool {
     false
 }
 
-/// Whether TOML text nests brackets deeper than `limit`, outside strings and comments.
+/// Whether TOML text nests tables and arrays deeper than `limit`, outside
+/// strings and comments.
+///
+/// A level is a bracket or a dotted segment, so the count matches the tables
+/// the parser builds: a header `[a.b]` is two levels deep and the keys under
+/// it start there; a key `a.b = 1` opens one table; an inline table's keys
+/// count inside its brace. Dots in values (floats, times) never count. The
+/// `toml` parser bounds a key path and the bracket nesting separately (80
+/// each), not their sum, so this count is what holds `max_depth` (AB-04).
 pub(crate) fn toml_too_deep(text: &str, limit: u32) -> bool {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum State {
@@ -119,32 +127,77 @@ pub(crate) fn toml_too_deep(text: &str, limit: u32) -> bool {
         MultiBasic,
         MultiLiteral,
     }
+    /// An open bracket: whether it is an inline table, and the key dots
+    /// counted when it opened, restored when it closes.
+    struct Open {
+        table: bool,
+        dots: u32,
+    }
     let bytes = text.as_bytes();
     let triple = |i: usize, q: u8| bytes.get(i..i + 3) == Some(&[q, q, q][..]);
     let mut state = State::Code;
-    let mut depth: u32 = 0;
+    // Never longer than `limit + 1`: the scan stops as soon as it is deeper.
+    let mut open: Vec<Open> = Vec::new();
+    // Levels of the last table header, where the keys under it start.
+    let mut header: u32 = 0;
+    // Dotted segments of the key being read, inside the innermost bracket.
+    let mut dots: u32 = 0;
+    let mut in_header = false;
+    let mut expect_key = true;
+    let mut line_start = true;
     let mut i = 0;
     while let Some(&b) = bytes.get(i) {
         let mut step = 1;
+        let mut deeper = false;
         match state {
-            State::Code => match b {
-                b'#' => state = State::Comment,
-                b'"' if triple(i, b'"') => (state, step) = (State::MultiBasic, 3),
-                b'"' => state = State::Basic,
-                b'\'' if triple(i, b'\'') => (state, step) = (State::MultiLiteral, 3),
-                b'\'' => state = State::Literal,
-                b'[' | b'{' => {
-                    depth = depth.saturating_add(1);
-                    if depth > limit {
-                        return true;
+            State::Code => {
+                match b {
+                    b' ' | b'\t' | b'\r' => {}
+                    b'\n' => {
+                        // A new line in an array holds values; anywhere else, a key.
+                        expect_key = open.last().is_none_or(|o| o.table);
+                        line_start = open.is_empty();
                     }
+                    b'#' => state = State::Comment,
+                    b'"' if triple(i, b'"') => (state, step) = (State::MultiBasic, 3),
+                    b'"' => state = State::Basic,
+                    b'\'' if triple(i, b'\'') => (state, step) = (State::MultiLiteral, 3),
+                    b'\'' => state = State::Literal,
+                    b'[' | b'{' => {
+                        if b == b'[' && line_start && open.is_empty() {
+                            // A table header: it sets where the next keys start.
+                            (in_header, header, dots) = (true, 0, 0);
+                        }
+                        open.push(Open { table: b == b'{', dots });
+                        expect_key = b == b'{';
+                        dots = 0;
+                        deeper = true;
+                    }
+                    b']' | b'}' => {
+                        dots = open.pop().map_or(0, |o| o.dots);
+                        if in_header && open.is_empty() {
+                            in_header = false;
+                            dots = 0;
+                            expect_key = true;
+                        }
+                    }
+                    b'=' => expect_key = false,
+                    b',' => expect_key = open.last().is_some_and(|o| o.table),
+                    b'.' if in_header || expect_key => {
+                        dots = dots.saturating_add(1);
+                        deeper = true;
+                    }
+                    _ => {}
                 }
-                b']' | b'}' => depth = depth.saturating_sub(1),
-                _ => {}
-            },
+                if !matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b'[') {
+                    line_start = false;
+                }
+            }
             State::Comment => {
                 if b == b'\n' {
                     state = State::Code;
+                    expect_key = open.last().is_none_or(|o| o.table);
+                    line_start = open.is_empty();
                 }
             }
             State::Basic => match b {
@@ -166,6 +219,20 @@ pub(crate) fn toml_too_deep(text: &str, limit: u32) -> bool {
                 if triple(i, b'\'') {
                     (state, step) = (State::Code, 3);
                 }
+            }
+        }
+        if deeper {
+            // Levels now: the header's (outside the header line), every open
+            // bracket, the dots inside each of them, and the current key's.
+            let brackets = u32::try_from(open.len()).unwrap_or(u32::MAX);
+            let inner: u32 = open.iter().map(|o| o.dots).fold(dots, u32::saturating_add);
+            let base = if in_header { 0 } else { header };
+            let level = base.saturating_add(brackets).saturating_add(inner);
+            if level > limit {
+                return true;
+            }
+            if in_header {
+                header = header.max(level);
             }
         }
         i = i.saturating_add(step);

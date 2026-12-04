@@ -647,6 +647,134 @@ fn python_budgets() {
     }
 }
 
+/// AB-04: dotted keys and table headers nest tables as brackets do, and
+/// the budget counts them too. The `toml` parser bounds a key path and the
+/// bracket nesting separately (80 each), not their sum, so without this
+/// count a deep file passed the budget or came out `malformed`.
+#[test]
+fn toml_depth_counts_dotted_keys_and_headers() {
+    let ten = Limits {
+        max_depth: 10,
+        ..LIMITS
+    };
+    let path = |n: usize| vec!["a"; n].join(".");
+    let depth = Err(ExtractError::LimitExceeded(LimitKind::Depth));
+    for i in [1, 3, 4, 5] {
+        let x = |raw: String| extract(EXTRACTORS[i], NAMES[i], raw.as_bytes(), &ten).map(|f| f.len());
+        let name = NAMES[i];
+        // A header of n segments is n tables deep.
+        assert_eq!(
+            x(format!(
+                "[{}]
+x = 1
+",
+                path(10)
+            )),
+            Ok(0),
+            "{name}: header at the budget"
+        );
+        assert_eq!(
+            x(format!(
+                "[{}]
+x = 1
+",
+                path(11)
+            )),
+            depth,
+            "{name}: header over it"
+        );
+        // A key of n segments opens n - 1 tables.
+        assert_eq!(
+            x(format!(
+                "{} = 1
+",
+                path(11)
+            )),
+            Ok(0),
+            "{name}: key at the budget"
+        );
+        assert_eq!(
+            x(format!(
+                "{} = 1
+",
+                path(12)
+            )),
+            depth,
+            "{name}: key over it"
+        );
+        // A header's depth carries over to the keys under it.
+        assert_eq!(
+            x(format!(
+                "[{}]
+{} = 1
+",
+                path(5),
+                path(6)
+            )),
+            Ok(0),
+            "{name}: header + key"
+        );
+        assert_eq!(
+            x(format!(
+                "[{}]
+{} = 1
+",
+                path(5),
+                path(7)
+            )),
+            depth,
+            "{name}: header + key over"
+        );
+        // Inside an inline table: its brace plus its key's dots.
+        assert_eq!(
+            x(format!(
+                "x = {{ {} = 1 }}
+",
+                path(10)
+            )),
+            Ok(0),
+            "{name}: inline at the budget"
+        );
+        assert_eq!(
+            x(format!(
+                "x = {{ {} = 1 }}
+",
+                path(11)
+            )),
+            depth,
+            "{name}: inline over it"
+        );
+        // Each inline table's keys count on their own, and dots in values never count.
+        let many = vec!["{ a.a.a = 1 }"; 50].join(", ");
+        assert_eq!(
+            x(format!(
+                "x = [{many}]
+y = [{}]
+",
+                vec!["1.5"; 50].join(", ")
+            )),
+            Ok(0),
+            "{name}: siblings"
+        );
+        // Far past the parser's own key limit: still a budget error.
+        let generous = Limits {
+            max_depth: 10_000,
+            ..LIMITS
+        };
+        let deep = format!(
+            "[{}]
+x = 1
+",
+            path(100_000)
+        );
+        assert_eq!(
+            extract(EXTRACTORS[i], name, deep.as_bytes(), &generous).map(|f| f.len()),
+            depth,
+            "{name}: ceiling"
+        );
+    }
+}
+
 // ---------- no input panics ----------
 
 fn probe_seeds() -> Vec<Vec<u8>> {
