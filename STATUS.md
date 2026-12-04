@@ -7,8 +7,8 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 ## Track A: engine, packs, outputs, CI
 
 - **Last updated:** 2026-12-04
-- **On `main`** (merging is the owner's, R22): W0-1 to W0-4, W0-7 (IR 8547 and RFC 10024 notes), W0-10 to W0-13, A-01 `fx-intake`, A-02 `fx-vocab`, A-03 `fx-packs` and the NSA pack, A-06 `fx-pipeline`, A-22 ([#1](https://github.com/raitaskeen/ferrolith/pull/1)-[#7](https://github.com/raitaskeen/ferrolith/pull/7), [#10](https://github.com/raitaskeen/ferrolith/pull/10)-[#14](https://github.com/raitaskeen/ferrolith/pull/14), [#18](https://github.com/raitaskeen/ferrolith/pull/18), [#20](https://github.com/raitaskeen/ferrolith/pull/20), [#21](https://github.com/raitaskeen/ferrolith/pull/21)); W0-5 with this PR ([#22](https://github.com/raitaskeen/ferrolith/pull/22)).
-- **Open PRs:** schema 1.1 (Q-E8 `certificate`, Q-E30 `protocol-setting`), a shared-contract change that Track B reviews (R25).
+- **On `main`** (merging is the owner's, R22): W0-1 to W0-4, W0-7 (IR 8547 and RFC 10024 notes), W0-10 to W0-13, A-01 `fx-intake`, A-02 `fx-vocab`, A-03 `fx-packs` and the NSA pack, A-06 `fx-pipeline`, A-22 ([#1](https://github.com/raitaskeen/ferrolith/pull/1)-[#7](https://github.com/raitaskeen/ferrolith/pull/7), [#10](https://github.com/raitaskeen/ferrolith/pull/10)-[#14](https://github.com/raitaskeen/ferrolith/pull/14), [#18](https://github.com/raitaskeen/ferrolith/pull/18), [#20](https://github.com/raitaskeen/ferrolith/pull/20), [#21](https://github.com/raitaskeen/ferrolith/pull/21)); W0-5 ([#22](https://github.com/raitaskeen/ferrolith/pull/22)); schema 1.1, the `certificate` and `protocol-setting` kinds ([#28](https://github.com/raitaskeen/ferrolith/pull/28)); AB-05 the queue check ([#29](https://github.com/raitaskeen/ferrolith/pull/29)).
+- **Open PRs:** A-05 `fx-assess` ([ADR-0009](docs/adr/0009-assessment.md)): eight of the NSA pack's ten rule ids, judged over facts with dated compliance and integer scores; the other two wait on B-05 (A-05b) and every assessment lists them. 29 probe tests over hand-made facts, because no extractor emits certificates or TLS settings yet (B-01, B-02a).
 - **Verified (A-06):** the same `facts.ndjson` and `skipped.ndjson` bytes for 1 to 16 threads and any batch, run and fan-in size, equal to a plain sequential reference: in tests (green on Linux, macOS and Windows in CI), in 24 random option sets, and on all 26 public corpus repositories, 252,359 files, peak 104 MiB ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)). 22 of 22 mutants fail the suite, one per rule, including a ledger path in NFC.
 - **Not verified:**
   - an independent JSON Schema validator;
@@ -23,7 +23,7 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
   - Q-E30: a `protocol-setting` kind for TLS and IPsec versions and cipher selectors (schema 1.1; for B-02a);
   - Q-E31: a recognized directive that cannot be resolved is an unresolved `crypto-use` (no contract change).
 - **Next, in order:**
-  1. A-05 `fx-assess`: must implement every rule id the NSA pack names (ready);
+  1. A-08 `fx-report` once A-05 is merged: findings JSON and NDJSON and the CSV inventory, then A-09 CBOM and SARIF and A-11 the CLI, so a scan ends in a report;
   2. A-16 `fx-vocab` spelling map (ready);
   3. A-27 the `docs-numbers` CI job (ready): measured numbers in READMEs are still typed from local runs (R6); then A-29, the corpus in CI;
   4. A-24 lazy views and A-26 decoded views, both shared-contract changes to `FileInput`, one after the other (ready); then A-23 zstd (ready);
