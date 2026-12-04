@@ -70,35 +70,36 @@ The reference ([tests/common](tests/common/mod.rs)) is one thread, no batches an
 
 ## Measurements (2026-12-04)
 
-Release build, on the owner's laptop (16 logical cores, 16 GB; it runs hot, so only same-session comparisons count). `fx_deps::EXTRACTORS` over real trees, with intake's default 4 MiB file cap. These are local measurements, not CI's: they move to `docs/numbers.json` with QUEUE A-27 (R6). Reproduce:
+Release build, on the owner's laptop (16 logical cores, 16 GB; it runs hot, so only same-session comparisons count). `fx_deps::EXTRACTORS` over the public corpus pinned in [corpus/manifest.toml](../../corpus/manifest.toml), with intake's default 4 MiB file cap. These are local measurements, not CI's: they move to `docs/numbers.json` with QUEUE A-27 (R6). Reproduce:
 
 ```bash
 FX_PIPELINE_ROOT=<tree> FX_PIPELINE_OUT=<empty folder outside it> FX_PIPELINE_THREADS=1,16 FX_PIPELINE_ORACLE=1 \
   cargo test -p fx-pipeline --release --test measure -- --ignored --nocapture
 ```
 
-**Same bytes.** On the LegacyExodus checkout (35,814 files read, 7,198 facts, 54 ledger records), every run gives `facts.ndjson` with SHA-256 `fe19c7fe…3c4afc` and `skipped.ndjson` with `671ef882…ea683`: 1, 2, 4, 8 and 16 threads, and the sequential reference.
+**Same bytes.** Every run on a tree gives the same `facts.ndjson` and `skipped.ndjson`, equal to the sequential reference's:
 
-**Speed** (warm file cache, same session; the first, cold run took 274 s, most of it the first read of each file):
+| Tree | Files read | Facts | Ledger records | `facts.ndjson` SHA-256 | `skipped.ndjson` SHA-256 | Runs that agreed |
+|---|---|---|---|---|---|---|
+| deno `61c773e7` | 14,962 | 1,064 | 3 | `ebe5753f…eb5546` | `1b7f1259…cd367e` | 1, 2, 4, 8, 16 threads and the reference |
+| kubernetes `f0132307` | 32,098 | 1,940 | 4 | `f0addfb2…0c715c` | `6970c8b7…d8bcc5` | 7 runs from 1 to 16 threads and the reference |
+| All 26 corpus repositories | 252,359 | 17,008 | 58 | `a16e6852…d291c4` | `02d4c840…2af5e6` | 16, 1 and 16 threads and the reference |
+
+The ledger records are correct results: each checkout's `.git` folder (vcs-metadata), 31 files over the 4 MiB cap (among them kubernetes' three `swagger.json`, and deno's bundled TypeScript compiler and an npm registry fixture) and one malformed lockfile, poetry's `tests/fixtures/invalid_lock/poetry.lock`, which is broken on purpose. The 17,008 facts are 7,167 Go, 4,512 Cargo, 3,270 npm, 2,059 PyPI and 2 inferred dependencies.
+
+**Speed** on kubernetes (warm file cache, same session):
 
 | Threads | 1 | 2 | 4 | 8 | 16 |
 |---|---|---|---|---|---|
-| Time | 7.3 s, 7.3 s | 5.5 s | 3.7 s | 2.2 s | 2.2 s, 2.2 s |
+| Time | 3.19 s | 2.10 s | 1.23 s | 0.76 s | 0.78 s, 0.74 s |
 
-The speed-up flattens at 8 threads, at 3.3x. The work is opening, reading and hashing 35,814 mostly small files, which the operating system bounds, not the extractors. A later warm run of the final code, with less else running, took 3.3 s on 1 thread and 1.0 s on 16: faster in absolute terms, the same ratio.
+The speed-up flattens at 8 threads, at about 4.3x. The sequential reference took 3.26 s. The work is opening, reading and hashing 32,098 mostly small files, which the operating system bounds, not the extractors.
 
-**Views** (the 2026-12-04 audit). A throwaway build that skipped the LF view and line index for every file ran 5.9 s and 5.4 s against 7.0 s and 5.8 s (1 thread), and 1.8 s and 1.9 s against 2.2 s and 2.0 s (16 threads). That is at most about 12%, and less in fact, because that build also skipped the lockfiles' extraction. Building views lazily is a shared-contract change, so it is QUEUE A-24, not part of this crate.
+**The first read is the cost.** The first, cold pass over kubernetes took 583 s on 1 thread, and over deno 225 s: Windows reads each file for the first time at about 15 to 18 ms. On the whole corpus, times moved with what the file cache still held (309 s on 16 threads cold, 2,821 s on 1 thread, then 170 s on 16), so they measure the disk, not the engine. A warm run of the whole corpus on 16 threads took 13.0 s, after a 4.2 s plan.
 
-**At scale.** Same bytes from 16 threads, 1 thread, 16 threads again and the sequential reference on a tree of 177,157 files (a LegacyExodus worktree with its dependencies): 55,892 facts, a 67 MB `facts.ndjson` with SHA-256 `b61fe99c…67a265a9`, 339 ledger records. Warm: 27.6 s on 1 thread, 6.2 s on 16. Those two times overlapped a build on the same machine, so they show the order of magnitude only.
+**Views** (the 2026-12-04 audit). On kubernetes, three alternating rounds against a throwaway build that skipped the LF view and line index for every file: 2.45, 2.39 and 2.43 s against 2.10, 2.10 and 2.08 s on 1 thread (about 14%), and 0.75, 0.76 and 0.84 s against 0.86, 0.78 and 0.80 s on 16 threads (no measurable difference). The 14% is an upper bound, because that build also skipped the lockfiles' extraction. Building views lazily is a shared-contract change, so it is QUEUE A-24, not part of this crate.
 
-**Memory** (peak working set, measured by the OS, 16 threads, no reference run in the process):
-
-| Tree | Files read | Facts | Sorted runs | Peak |
-|---|---|---|---|---|
-| LegacyExodus checkout | 35,814 | 7,198 | 1 | 36 MiB |
-| All of the owner's projects | 784,020 | 84,223 (103 MB of JSON) | 2 | 258 MiB |
-
-The part that grows with the number of files is intake's sorted path list, which ADR-0002 accepts, plus the skip ledger. The pipeline's own buffers are capped by `run_bytes` (64 MiB), the channel and one file per worker. The 784,020-file run took 14.6 minutes, almost all of it the first, cold read of each file.
+**Memory.** Peak working set, measured by the OS, on all 26 repositories (252,359 files read, 17,008 facts, a 19 MB `facts.ndjson`), 16 threads, no reference run in the process: **104 MiB**. The part that grows with the number of files is intake's sorted path list, which ADR-0002 accepts, plus the skip ledger. The pipeline's own buffers are capped by `run_bytes` (64 MiB), the channel and one file per worker.
 
 ## Not in this crate yet
 
