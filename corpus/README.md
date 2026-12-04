@@ -34,8 +34,8 @@ node corpus/census.mjs --self-test
 | Tier | Repositories | Tracked files | Use |
 |---|---|---|---|
 | `small` | 8 | 4,084 | Every PR (A-29), and the first triage run (B-06) |
-| `full` | `small` plus 8 | 37,378 | Nightly (A-29) |
-| `scale` | 3 | 47,244 | Speed and memory runs (A-06, the scale gate) |
+| `full` | `small` plus 11 | 58,727 | Nightly (A-29) |
+| `scale` | 7 | 193,681 | Speed and memory runs (A-06, the scale gate) |
 
 HARNESS §3 also names a synthetic generator for `scale`; it is not written yet. CI does not fetch the corpus yet (QUEUE A-29), so the `small` tier's CI time is not measured.
 
@@ -43,27 +43,31 @@ HARNESS §3 also names a synthetic generator for `scale`; it is not written yet.
 
 ### Encoding census (Q-E6, Q-E12)
 
-`node corpus/census.mjs` over the 19 repositories, Windows checkouts. Paths come from the git index as raw bytes; each regular file's first 8 KiB is read, the window intake uses for its binary rule.
+`node corpus/census.mjs` over the 26 repositories, Windows checkouts. Paths come from the git index as raw bytes; each regular file's first 8 KiB is read, the window intake uses for its binary rule.
 
 | Count | Value |
 |---|---|
-| Index entries | 84,622 |
-| Submodules, symlinks (not read) | 7, 52 |
+| Index entries | 252,408 |
+| Submodules, symlinks (not read) | 19, 90 |
 | Paths that are not valid UTF-8 | 0 |
 | Files that could not be read | 0 |
-| UTF-16 with a byte order mark | 7 |
+| UTF-16 with a byte order mark | 12 |
+| of those, not strict UTF-16 text (Q-E12) | 1 |
 | UTF-16 without one (heuristic: one byte lane at least 90% NUL, the other at least 90% printable ASCII) | 2 |
-| UTF-32 with a byte order mark | 0 |
-| UTF-8 with a byte order mark | 32 |
-| A NUL byte in the first 8 KiB (binary today) | 3,486 |
+| UTF-32 with a byte order mark | 4 |
+| UTF-8 with a byte order mark | 62 |
+| A NUL byte in the first 8 KiB (binary today) | 6,475 |
 
-- The 7 UTF-16 files with a mark are encoding test fixtures: deno's `tests/testdata/encoding/utf-16le.ts` and `utf-16be.ts`, and 5 `.css` fixtures in vscode.
+- 11 of the 12 UTF-16 files with a mark are encoding test fixtures and decode as strict UTF-16: deno's `tests/testdata/encoding/utf-16le.ts` and `utf-16be.ts`, 5 `.css` fixtures in vscode, and 4 web-platform-test fixtures in node (2 `.html`, 2 `.js`).
+- The twelfth is home-assistant's `homeassistant/components/voip/problem.pcm`: 190,976 bytes of audio that start with `FE FF`. Read as UTF-16 it holds a U+0000 at byte 14 and an unpaired surrogate at byte 1,624. A rule that trusted the mark alone would decode it into text facts; under Q-E12 it stays binary and is listed.
+- The 4 UTF-32 files are node's web-platform-test encoding fixtures. Q-E12 lists them; it does not decode them.
 - The 2 without a mark are also vscode fixtures, named for it: `src/vs/workbench/services/textfile/test/node/encoding/fixtures/utf16_le_nobom.txt` and `utf16_be_nobom.txt`.
 - **Outside the corpus,** the same rules over folders of this Windows 11 machine (not repositories):
   - `C:\Windows\System32\WindowsPowerShell\v1.0`: 769 files; 80 UTF-16, all with a mark (`.psd1` 31, `.mfl` 15, `.mof` 14, `.ps1xml` 11, `.psm1` 6, `.ps1` 2, `.xsl` 1); none without.
   - `C:\Windows\INF`: 1,273 files; 813 UTF-16 with a mark (`.inf` 778, `.ini` 35); 8 without, all `PERFLIB\*\perf?.dat`, which are performance-counter name tables (index and name strings separated by NULs), not source or configuration.
+  - All 893 files with a mark there decode as strict UTF-16 with no U+0000.
 
-**Self-test:** `--self-test` plants one file of each kind in a fresh repository, including a non-UTF-8 name, a symlink and a submodule written straight into the index, and checks every count. 10 of 10 mutants of the census fail it (2026-12-04).
+**Self-test:** `--self-test` plants one file of each kind in a fresh repository, including a non-UTF-8 name, a symlink and a submodule written straight into the index, three files with a UTF-16 mark that are not text (an unpaired surrogate, a U+0000, an odd length), and checks every count. 13 of 13 mutants of the census fail it (2026-12-04).
 
 ### `fetch.sh`
 
@@ -82,5 +86,5 @@ A mutant with `core.autocrlf true` fails the byte check on all 84 files.
 - **CI:** fetching `small` on every PR and `full` nightly (QUEUE A-29).
 - **Triage:** the first corpus run and its triage log, `corpus/triage/*.toml` (B-06).
 - **Planted cases** (HARNESS §3).
-- **The `fx-deps` agreement checks on these lockfiles.** They ran on lockfiles from the owner's machine ([fx-deps README](../crates/fx-deps/README.md#measurements-2026-12-04)). The 19 repositories hold 14 `pnpm-lock.yaml`, 14 `poetry.lock`, 13 `Cargo.lock`, 8 `package-lock.json`, 6 `go.mod`, 4 `uv.lock` and 2 `yarn.lock`, and no `Pipfile.lock` or `pylock.toml`.
+- **The `fx-deps` agreement checks on these lockfiles.** They ran on lockfiles from the owner's machine ([fx-deps README](../crates/fx-deps/README.md#measurements-2026-12-04)). The 26 repositories hold 107 `go.mod`, 55 `Cargo.lock`, 19 `package-lock.json`, 17 `pnpm-lock.yaml`, 14 `poetry.lock`, 4 `uv.lock` and 2 `yarn.lock`, and no `Pipfile.lock` or `pylock.toml`. The A-06 scale run over all 26 already reads them: 17,008 facts and one malformed lockfile, poetry's deliberately broken fixture ([fx-pipeline README](../crates/fx-pipeline/README.md#measurements-2026-12-04)); an independent reader has not checked them yet.
 - **The synthetic generator** for `scale`.
