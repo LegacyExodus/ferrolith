@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/fx-config", "crates/fx-core", "crates/fx-deps", "crates/fx-intake", "crates/fx-packs", "crates/fx-pipeline", "crates/fx-vocab"]
+members = ["crates/fx-assess", "crates/fx-config", "crates/fx-core", "crates/fx-deps", "crates/fx-intake", "crates/fx-packs", "crates/fx-pipeline", "crates/fx-vocab"]
 
 [workspace.package]
 version = "0.0.0"
@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 fx-core = { path = "crates/fx-core" }
+fx-packs = { path = "crates/fx-packs" }
 fx-intake = { path = "crates/fx-intake" }
 # Dev only: the pipeline's tests run the real lockfile extractors.
 fx-deps = { path = "crates/fx-deps" }
