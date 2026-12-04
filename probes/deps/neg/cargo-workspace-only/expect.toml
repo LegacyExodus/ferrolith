@@ -1,0 +1,2 @@
+# Packages without a source are workspace members or path crates: first-party.
+facts = []

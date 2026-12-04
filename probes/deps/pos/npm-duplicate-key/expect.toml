@@ -1,0 +1,4 @@
+# A repeated key: JSON.parse, and so npm, keeps the last one. So do we.
+facts = [
+  { ecosystem = "npm", name = "jose", version = "5.2.0", line = 5 },
+]

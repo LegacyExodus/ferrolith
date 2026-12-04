@@ -1,0 +1,4 @@
+# A git source is a dependency too, pinned to a commit.
+facts = [
+  { ecosystem = "cargo", name = "oqs", version = "0.9.0", line = 5 },
+]

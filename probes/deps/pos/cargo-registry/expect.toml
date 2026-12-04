@@ -1,0 +1,4 @@
+# A registry package is a dependency; the workspace member (no source) is not.
+facts = [
+  { ecosystem = "cargo", name = "ring", version = "0.17.8", line = 14 },
+]

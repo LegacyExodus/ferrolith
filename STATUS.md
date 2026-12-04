@@ -41,12 +41,23 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 
 ## Track B: extractors, corpus, evidence
 
-- **Last updated:** —
+- **Last updated:** 2026-12-04. Track A's builder took B-04 with the owner's OK while the partner has not joined.
 - **Merged since last update:** —
-- **Open PRs:** —
-- **Verified:** —
-- **Not verified:** —
-- **Next:** Week 0: corpus manifest, synthetic generator spec, first 10 held-out cases
+- **Open PRs:** [#16](https://github.com/raitaskeen/ferrolith/pull/16) B-04 `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock`.
+- **Verified:**
+  - 17 probes (11 positive, 6 negative) and 17 hostile-input tests pass;
+  - 16 of 16 mutants are caught;
+  - on 599 unique real lockfiles, the same 35,271 dependencies as an independent reader ([fx-deps README](crates/fx-deps/README.md#measurements-2026-12-04)).
+- **Not verified:**
+  - lockfiles above 4 MiB (none available; Q-E9);
+  - the corpus repositories (W0-5 not pinned yet).
+- **Decisions waiting on the owner:**
+  - Q-E9 (proposed: a 32 MiB lockfile cap);
+  - Q-E10 (YAML for pnpm and yarn Berry).
+- **Next:**
+  1. B-04c Go and Python lockfiles;
+  2. B-04d Gradle;
+  3. W0-5 corpus manifest, so B-06 can run.
 
 ## Blocked
 

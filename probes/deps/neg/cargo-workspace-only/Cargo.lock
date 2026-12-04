@@ -1,0 +1,12 @@
+version = 4
+
+[[package]]
+name = "probe-core"
+version = "0.1.0"
+
+[[package]]
+name = "probe-cli"
+version = "0.1.0"
+dependencies = [
+ "probe-core",
+]

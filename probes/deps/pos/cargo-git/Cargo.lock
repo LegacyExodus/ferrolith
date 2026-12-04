@@ -1,0 +1,6 @@
+version = 3
+
+[[package]]
+name = "oqs"
+version = "0.9.0"
+source = "git+https://github.com/open-quantum-safe/liboqs-rust?rev=abc1234#abc1234"

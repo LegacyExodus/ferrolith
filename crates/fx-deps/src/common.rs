@@ -1,0 +1,270 @@
+//! What both lockfile extractors share: budgets, text decoding, offsets and drafts.
+
+use crate::PARSER_DEPTH_CEILING;
+use fx_core::{
+    ByteRange, Confidence, Dependency, DraftStep, Ecosystem, ExtractError, FactDraft, LimitKind, Limits, PackageName,
+    PackageVersion, Payload, Resolved, UnresolvedReason,
+};
+
+const BOM: &str = "\u{feff}";
+
+/// The file's view as UTF-8 text, after the byte budget.
+///
+/// Returns the whole text and the part to parse: a UTF-8 byte order mark is
+/// skipped, as npm and Cargo do. Offsets are always into the whole text.
+pub(crate) fn text<'a>(bytes: &'a [u8], limits: &Limits) -> Result<(&'a str, &'a str), ExtractError> {
+    let len = u64::try_from(bytes.len()).map_err(|_| ExtractError::LimitExceeded(LimitKind::Bytes))?;
+    if len > limits.max_bytes {
+        return Err(ExtractError::LimitExceeded(LimitKind::Bytes));
+    }
+    let whole = std::str::from_utf8(bytes).map_err(|e| ExtractError::Malformed {
+        at: to_u64(e.valid_up_to()),
+    })?;
+    Ok((whole, whole.strip_prefix(BOM).unwrap_or(whole)))
+}
+
+/// The depth budget for this parse: the caller's, never above the ceiling.
+pub(crate) fn depth_budget(limits: &Limits) -> u32 {
+    limits.max_depth.min(PARSER_DEPTH_CEILING)
+}
+
+/// Whether JSON text nests brackets deeper than `limit`, outside strings.
+///
+/// Runs before the parser, so a hostile file meets a budget error rather
+/// than the parser's own recursion limit (R12).
+pub(crate) fn json_too_deep(text: &str, limit: u32) -> bool {
+    let mut depth: u32 = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &b in text.as_bytes() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'{' | b'[' => {
+                depth = depth.saturating_add(1);
+                if depth > limit {
+                    return true;
+                }
+            }
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether TOML text nests brackets deeper than `limit`, outside strings and comments.
+pub(crate) fn toml_too_deep(text: &str, limit: u32) -> bool {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum State {
+        Code,
+        Comment,
+        Basic,
+        Literal,
+        MultiBasic,
+        MultiLiteral,
+    }
+    let bytes = text.as_bytes();
+    let triple = |i: usize, q: u8| bytes.get(i..i + 3) == Some(&[q, q, q][..]);
+    let mut state = State::Code;
+    let mut depth: u32 = 0;
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        let mut step = 1;
+        match state {
+            State::Code => match b {
+                b'#' => state = State::Comment,
+                b'"' if triple(i, b'"') => (state, step) = (State::MultiBasic, 3),
+                b'"' => state = State::Basic,
+                b'\'' if triple(i, b'\'') => (state, step) = (State::MultiLiteral, 3),
+                b'\'' => state = State::Literal,
+                b'[' | b'{' => {
+                    depth = depth.saturating_add(1);
+                    if depth > limit {
+                        return true;
+                    }
+                }
+                b']' | b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            },
+            State::Comment => {
+                if b == b'\n' {
+                    state = State::Code;
+                }
+            }
+            State::Basic => match b {
+                b'\\' => step = 2,
+                b'"' | b'\n' => state = State::Code,
+                _ => {}
+            },
+            State::Literal => {
+                if b == b'\'' || b == b'\n' {
+                    state = State::Code;
+                }
+            }
+            State::MultiBasic => match b {
+                b'\\' => step = 2,
+                b'"' if triple(i, b'"') => (state, step) = (State::Code, 3),
+                _ => {}
+            },
+            State::MultiLiteral => {
+                if triple(i, b'\'') {
+                    (state, step) = (State::Code, 3);
+                }
+            }
+        }
+        i = i.saturating_add(step);
+    }
+    false
+}
+
+/// Counts lockfile entries against `max_nodes`.
+pub(crate) struct Budget {
+    left: u64,
+    spent: bool,
+}
+
+impl Budget {
+    pub(crate) fn new(limits: &Limits) -> Self {
+        Self {
+            left: limits.max_nodes,
+            spent: false,
+        }
+    }
+
+    /// Takes one entry, or fails once the budget is spent.
+    pub(crate) fn take(&mut self) -> Result<(), ExtractError> {
+        match self.left.checked_sub(1) {
+            Some(left) => {
+                self.left = left;
+                Ok(())
+            }
+            None => {
+                self.spent = true;
+                Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+            }
+        }
+    }
+
+    /// Whether a [`Budget::take`] has failed. A parser that reports errors
+    /// through its own error type checks this to tell a budget stop apart.
+    pub(crate) fn spent(&self) -> bool {
+        self.spent
+    }
+}
+
+pub(crate) fn to_u64(n: usize) -> u64 {
+    // usize is at most 64 bits on every target Rust supports.
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// Where `part`, a slice of `whole`, starts in `whole`.
+pub(crate) fn offset_in(whole: &str, part: &str) -> u64 {
+    let start = part.as_ptr().addr().wrapping_sub(whole.as_ptr().addr());
+    debug_assert!(start <= whole.len(), "part is a slice of whole");
+    to_u64(start)
+}
+
+/// The byte range of `part`, a slice of `whole`.
+pub(crate) fn range_of(whole: &str, part: &str) -> Result<ByteRange, ExtractError> {
+    let start = offset_in(whole, part);
+    let end = start.saturating_add(to_u64(part.len()));
+    Ok(ByteRange::new(start, end)?)
+}
+
+/// The range of a quoted string token without its quotes, which are one
+/// character (`"`, `'`) or three (`"""`, `'''`) on each side.
+pub(crate) fn unquoted(range: ByteRange, token: &str) -> Result<ByteRange, ExtractError> {
+    let quote = ["\"\"\"", "'''", "\"", "'"]
+        .into_iter()
+        .find(|q| token.len() >= 2 * q.len() && token.starts_with(q) && token.ends_with(q));
+    let Some(q) = quote else {
+        return Ok(range);
+    };
+    let q = to_u64(q.len());
+    Ok(ByteRange::new(
+        range.start.saturating_add(q),
+        range.end.saturating_sub(q),
+    )?)
+}
+
+/// A `dependency` fact. A name or version the contract refuses (empty, too
+/// long, whitespace or control characters) makes the file malformed at `at`.
+pub(crate) fn dependency(
+    ecosystem: Ecosystem,
+    name: &str,
+    version: &str,
+    range: ByteRange,
+    derivation: Vec<DraftStep>,
+    at: u64,
+) -> Result<FactDraft, ExtractError> {
+    let malformed = |_| ExtractError::Malformed { at };
+    Ok(FactDraft {
+        range,
+        payload: Payload::Dependency(Dependency {
+            ecosystem,
+            name: PackageName::new(name).map_err(malformed)?,
+            version: PackageVersion::new(version).map_err(malformed)?,
+        }),
+        context: Resolved::unknown(UnresolvedReason::NoContextSignal),
+        confidence: Confidence::Proven,
+        derivation,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_depth_counts_brackets_outside_strings_only() {
+        assert!(!json_too_deep(r#"{"a":[1,{"b":2}]}"#, 3));
+        assert!(json_too_deep(r#"{"a":[1,{"b":2}]}"#, 2));
+        // Brackets inside strings, and escaped quotes, do not count.
+        assert!(!json_too_deep(r#"{"a":"[[[[\"[[[[{{{{"}"#, 1));
+        assert!(json_too_deep(&"[".repeat(101), 100));
+        assert!(!json_too_deep(&"[".repeat(100), 100));
+    }
+
+    #[test]
+    fn toml_depth_skips_strings_and_comments() {
+        assert!(!toml_too_deep("[[package]]\nname = \"a\"\n", 2));
+        assert!(toml_too_deep("[[package]]\n", 1));
+        assert!(!toml_too_deep("a = \"[[[[\" # [[[[\nb = '[[[['\n", 1));
+        assert!(!toml_too_deep("a = \"\"\"\n[[[[ \" ]]\n\"\"\"\nb = '''[[[[ ' '''\n", 0));
+        assert!(!toml_too_deep("a = \"\\\"[[[[\"\n", 0));
+        assert!(toml_too_deep(&format!("a = {}", "[".repeat(101)), 100));
+    }
+
+    #[test]
+    fn budget_allows_exactly_max_nodes() {
+        let limits = Limits {
+            max_bytes: 10,
+            max_depth: 10,
+            max_nodes: 2,
+        };
+        let mut b = Budget::new(&limits);
+        assert!(b.take().is_ok());
+        assert!(b.take().is_ok());
+        assert_eq!(b.take(), Err(ExtractError::LimitExceeded(LimitKind::Nodes)));
+    }
+
+    #[test]
+    fn unquoted_strips_one_or_three_quotes() {
+        let r = ByteRange::new(10, 17).unwrap();
+        assert_eq!(unquoted(r, "\"1.2.3\"").unwrap(), ByteRange::new(11, 16).unwrap());
+        let r = ByteRange::new(0, 11).unwrap();
+        assert_eq!(unquoted(r, "'''1.2.3'''").unwrap(), ByteRange::new(3, 8).unwrap());
+        let r = ByteRange::new(0, 1).unwrap();
+        assert_eq!(unquoted(r, "\"").unwrap(), r);
+    }
+}

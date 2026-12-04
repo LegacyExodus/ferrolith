@@ -1,0 +1,4 @@
+# v1 writes an alias into the version: "npm:<real name>@<version>".
+facts = [
+  { ecosystem = "npm", name = "jsonwebtoken", version = "8.5.1", line = 4 },
+]

@@ -1,0 +1,6 @@
+# v3 (npm 9+): installed packages are the "node_modules/" keys of "packages".
+# The root project (key "") is not a dependency.
+facts = [
+  { ecosystem = "npm", name = "@noble/hashes", version = "1.4.0", line = 15 },
+  { ecosystem = "npm", name = "jose", version = "5.2.0", line = 20 },
+]

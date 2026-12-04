@@ -1,0 +1,4 @@
+# A dependency installed inside a workspace folder is still a dependency.
+facts = [
+  { ecosystem = "npm", name = "jose", version = "4.15.5", line = 7 },
+]

@@ -1,0 +1,5 @@
+# An alias installs a package under another folder name; the entry's "name"
+# field is the real package, which is what readiness data is keyed by.
+facts = [
+  { ecosystem = "npm", name = "jsonwebtoken", version = "9.0.2", line = 5 },
+]
