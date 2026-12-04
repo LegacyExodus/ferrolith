@@ -43,7 +43,7 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 
 - **Last updated:** 2026-12-04. Track A's builder took B-04 with the owner's OK while the partner has not joined.
 - **Merged since last update:** —
-- **Open PRs:** B-04 `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock`.
+- **Open PRs:** [#16](https://github.com/raitaskeen/ferrolith/pull/16) B-04 `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock`.
 - **Verified:**
   - 17 probes (11 positive, 6 negative) and 17 hostile-input tests pass;
   - 16 of 16 mutants are caught;
