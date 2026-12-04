@@ -1,0 +1,10 @@
+# mod_ssl passes OpenSSL commands; SSLCipherSuite with TLSv1.3 lists TLS 1.3 suites.
+facts = [
+  { algorithm = "x25519mlkem768", name = "X25519MLKEM768", position = 1, line = 3 },
+  { algorithm = "x25519", name = "x25519", position = 2, line = 3 },
+  { algorithm = "ecdh-brainpoolp256r1", name = "brainpoolP256r1", position = 1, line = 4 },
+  { algorithm = "aes-128", name = "TLS_AES_128_GCM_SHA256", position = 1, line = 5 },
+  { algorithm = "sha-256", name = "TLS_AES_128_GCM_SHA256", position = 1, line = 5 },
+  # A value continued on the next line: the fact spans the first line.
+  { algorithm = "x25519mlkem768", name = "X25519MLKEM768", position = 1, line = 8 },
+]

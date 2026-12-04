@@ -30,7 +30,10 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<String>, accepted: &mut u64) {
             // The names any extractor here accepts; other files are never read.
             let name = e.file_name();
             let name = name.to_string_lossy();
-            name.ends_with(".conf") || name.starts_with("nginx.conf")
+            name.ends_with(".conf")
+                || name.ends_with(".conf.in")
+                || name == ".htaccess"
+                || name.starts_with("nginx.conf")
         } {
             let Some(rel) = path
                 .strip_prefix(root)

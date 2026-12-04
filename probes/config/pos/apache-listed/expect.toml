@@ -1,0 +1,11 @@
+# Versions and cipher strings (Q-E30), SRP, unknown directives and commands: listed (Q-E31).
+facts = [
+  { reason = "unsupported-syntax", symbol = "SSLProtocol", line = 1 },
+  { reason = "unsupported-syntax", symbol = "SSLCipherSuite", line = 2 },
+  { reason = "unsupported-syntax", symbol = "sslproxyprotocol", line = 3 },
+  { reason = "config-indirection", symbol = "SSLCipherSuite", line = 4 },
+  { reason = "unsupported-syntax", symbol = "SSLSRPVerifierFile", line = 5 },
+  { reason = "unsupported-syntax", symbol = "SSLFutureThing", line = 6 },
+  { reason = "unsupported-syntax", symbol = "SSLOpenSSLConfCmd", line = 7 },
+  { reason = "unsupported-syntax", symbol = "SSLCipherSuite", line = 8 },
+]

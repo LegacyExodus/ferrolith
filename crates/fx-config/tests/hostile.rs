@@ -155,3 +155,77 @@ proptest! {
         twice(&raw);
     }
 }
+
+// ---------- Apache httpd ----------
+
+fn apache(raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
+    let path = RelPath::new("httpd.conf").expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    let mut sink = FactSink::new(&file);
+    fx_config::ApacheConf.extract(&mut sink, limits)?;
+    Ok(sink.finish()?)
+}
+
+#[test]
+fn apache_budgets_and_broken_text() {
+    let nested = |n: usize| {
+        format!(
+            "{}SSLOpenSSLConfCmd Groups x25519\n{}",
+            "<If a>\n".repeat(n),
+            "</If>\n".repeat(n)
+        )
+    };
+    let ten = Limits {
+        max_depth: 10,
+        ..LIMITS
+    };
+    assert_eq!(apache(nested(10).as_bytes(), &ten).map(|f| f.len()), Ok(1));
+    assert_eq!(
+        apache(nested(11).as_bytes(), &ten),
+        Err(ExtractError::LimitExceeded(LimitKind::Depth))
+    );
+    assert_eq!(
+        apache("<If a>\n".repeat(100_000).as_bytes(), &LIMITS),
+        Err(ExtractError::LimitExceeded(LimitKind::Depth))
+    );
+    let lines = "SSLProtocol TLSv1.2\n".repeat(3);
+    assert_eq!(
+        apache(lines.as_bytes(), &Limits { max_nodes: 3, ..LIMITS }).map(|f| f.len()),
+        Ok(3)
+    );
+    assert_eq!(
+        apache(lines.as_bytes(), &Limits { max_nodes: 2, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+    assert_eq!(
+        apache(b"</If>\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 0 }),
+        "a close with no open"
+    );
+    assert_eq!(
+        apache(b"<If a>\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 7 }),
+        "a section never closed"
+    );
+    assert_eq!(
+        apache(b"SSLCipherSuite \"HIGH\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 15 }),
+        "an unclosed quote"
+    );
+    // A continuation at the end of the file is a line of its own.
+    assert_eq!(apache(b"SSLProtocol TLSv1.2 \\", &LIMITS).map(|f| f.len()), Ok(1));
+}
+
+proptest! {
+    #[test]
+    fn apache_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = apache(&raw, &LIMITS);
+        prop_assert_eq!(apache(&raw, &LIMITS), first);
+    }
+
+    #[test]
+    fn apache_structural_noise_never_panics(raw in "[<>/\"'\\$ {}\nSLa-z:#]{0,200}") {
+        let first = apache(raw.as_bytes(), &LIMITS);
+        prop_assert_eq!(apache(raw.as_bytes(), &LIMITS), first);
+    }
+}

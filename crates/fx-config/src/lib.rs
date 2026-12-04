@@ -16,13 +16,16 @@
 //! **Budgets** (R12): `max_bytes` before parsing, `max_depth` block nesting,
 //! `max_nodes` statements. Includes are never followed (R11).
 
+pub mod apache;
 mod common;
 pub mod nginx;
 mod tls;
+mod values;
 
+pub use apache::ApacheConf;
 pub use nginx::NginxConf;
 
 use fx_core::Extractor;
 
 /// Every extractor in this crate, in a fixed order.
-pub static EXTRACTORS: &[&dyn Extractor] = &[&NginxConf];
+pub static EXTRACTORS: &[&dyn Extractor] = &[&NginxConf, &ApacheConf];
