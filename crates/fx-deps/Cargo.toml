@@ -1,0 +1,22 @@
+[package]
+name = "fx-deps"
+description = "Ferrolith lockfile extractors: exact dependency versions from npm and Cargo lockfiles, with no network and no package manager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+fx-core.workspace = true
+serde.workspace = true
+# raw_value adds no crate: it lets the npm parser borrow values with their positions.
+serde_json = { workspace = true, features = ["raw_value"] }
+toml.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

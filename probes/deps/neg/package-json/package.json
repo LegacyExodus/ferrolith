@@ -1,0 +1,6 @@
+{
+  "name": "probe-app",
+  "dependencies": {
+    "jose": "^5.2.0"
+  }
+}

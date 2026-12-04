@@ -1,0 +1,8 @@
+# A nested copy is named by what follows the last "node_modules/" segment,
+# and each installed copy is its own fact.
+facts = [
+  { ecosystem = "npm", name = "jsonwebtoken", version = "9.0.2", line = 5 },
+  { ecosystem = "npm", name = "jws", version = "3.2.2", line = 6 },
+  { ecosystem = "npm", name = "jws", version = "4.0.0", line = 7 },
+  { ecosystem = "npm", name = "@peculiar/asn1-schema", version = "2.3.8", line = 8 },
+]

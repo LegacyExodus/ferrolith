@@ -1,0 +1,7 @@
+{
+  "lockfileVersion": 3,
+  "packages": {
+    "": { "name": "probe-cli" },
+    "node_modules/node-rsa": { "version": "1.1.1" }
+  }
+}

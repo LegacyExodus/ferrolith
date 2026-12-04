@@ -1,0 +1,3 @@
+# A manifest declares requirements, not exact versions: not a lockfile.
+accepts = false
+facts = []

@@ -73,7 +73,10 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | B-01 | `fx-x509`: PEM and DER certificates, keys, CSRs; ML-DSA key encodings; MTC recognition (X21) | W0-1; Q-E8 | `crates/fx-x509`, `probes/x509/` | Probe pairs per rule | blocked: Q-E8 |
 | B-02 | `fx-config`: nginx, Apache, HAProxy, `openssl.cnf`, `sshd_config`, strongSwan; PQ group order (X20) | W0-1 | `crates/fx-config`, `probes/config/` | Unknown directives listed, not ignored | ready |
 | B-03 | `fx-config`: Kubernetes ingress, `java.security`, Spring TLS | B-02 | `crates/fx-config`, `probes/config/` | Probes pass | blocked: B-02 |
-| B-04 | `fx-deps`: npm, pnpm, yarn, Cargo, Go, pip and Poetry, Maven lockfiles | W0-1 | `crates/fx-deps`, `probes/deps/` | Exact versions, no network | claimed |
+| B-04 | `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock` | W0-1 | `crates/fx-deps`, `probes/deps/` | Exact versions, no network; probe pairs per rule; agrees with an independent reader on real lockfiles | claimed |
+| B-04b | `fx-deps`: pnpm (`pnpm-lock.yaml`) and yarn (`yarn.lock` v1 and Berry) | B-04; Q-E10 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | blocked: Q-E10 |
+| B-04c | `fx-deps`: Go (`go.mod` requirements, `go.sum`) and Python (`poetry.lock`, `uv.lock`, `Pipfile.lock`, `requirements.txt` pins with `==`) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | blocked: B-04 |
+| B-04d | `fx-deps`: Gradle (`gradle.lockfile`) and Maven (`pom.xml` needs an XML reader: a question first) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | blocked: B-04 |
 | B-05 | Readiness DB v0: 30 libraries, each claim with a source URL and a checked date | — | `data/readiness/` | Schema-checked | ready |
 | B-06 | Corpus run; every finding triaged by hand | W0-5, A-06, B-01, B-02, B-04 | `corpus/` | Triage log committed | blocked: A-06 |
 | B-07 | `fx-lang-js` on `oxc` (beta) | W0-1; Q-E1, Q-T5 | `crates/fx-lang-js`, `probes/js/` | Probe pairs per API | blocked: Q-E1, Q-T5 |

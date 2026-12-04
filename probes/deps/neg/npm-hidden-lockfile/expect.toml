@@ -1,0 +1,4 @@
+# npm writes node_modules/.package-lock.json as a cache of what is installed.
+# It is not the project's lockfile, so it is not read (crate README).
+accepts = false
+facts = []

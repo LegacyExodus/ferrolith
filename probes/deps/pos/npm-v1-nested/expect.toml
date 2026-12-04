@@ -1,0 +1,6 @@
+# v1 (npm 5, 6) nests "dependencies" inside entries; every level is read.
+facts = [
+  { ecosystem = "npm", name = "jsonwebtoken", version = "8.5.1", line = 6 },
+  { ecosystem = "npm", name = "jws", version = "3.2.2", line = 10 },
+  { ecosystem = "npm", name = "jws", version = "4.0.0", line = 13 },
+]

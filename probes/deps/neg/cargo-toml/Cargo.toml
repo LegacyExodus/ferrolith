@@ -1,0 +1,6 @@
+[package]
+name = "probe-app"
+version = "0.1.0"
+
+[dependencies]
+ring = "0.17"

@@ -1,0 +1,5 @@
+# v2 (npm 7, 8) carries both sections; npm reads "packages" and ignores the
+# legacy "dependencies" section, so we do too: no second fact, no stale version.
+facts = [
+  { ecosystem = "npm", name = "node-forge", version = "1.3.1", line = 5 },
+]

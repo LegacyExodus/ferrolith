@@ -112,6 +112,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-deps"
+version = "0.0.0"
+dependencies = [
+ "fx-core",
+ "proptest",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "fx-intake"
 version = "0.0.0"
 dependencies = [

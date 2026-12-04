@@ -1,0 +1,3 @@
+# The root, a workspace link and the workspace folder are the project itself,
+# not third-party dependencies.
+facts = []
