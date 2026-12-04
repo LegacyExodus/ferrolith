@@ -8,7 +8,7 @@ use fx_core::{
     Confidence, ExtractError, Extractor, Fact, FactSink, FileInput, Limits, PathClass, Payload, RelPath,
     UnresolvedReason,
 };
-use fx_deps::{CargoLock, NpmLock};
+use fx_deps::EXTRACTORS;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -37,17 +37,19 @@ struct Want {
     name: String,
     version: String,
     line: u64,
+    #[serde(default = "proven")]
+    confidence: String,
 }
 
-fn extractors() -> [&'static dyn Extractor; 2] {
-    [&NpmLock, &CargoLock]
+fn proven() -> String {
+    "proven".to_owned()
 }
 
 /// Runs the extractors that accept the file; `None` when none does.
 fn run(rel: &str, raw: &[u8]) -> Option<Result<Vec<Fact>, ExtractError>> {
     let path = RelPath::new(rel).expect("a valid probe path");
     let file = FileInput::text(&path, PathClass::Prod, raw);
-    let accepting: Vec<_> = extractors().into_iter().filter(|x| x.accepts(&file)).collect();
+    let accepting: Vec<&dyn Extractor> = EXTRACTORS.iter().copied().filter(|x| x.accepts(&file)).collect();
     assert!(accepting.len() <= 1, "{rel}: more than one extractor accepts it");
     let x = accepting.first()?;
     let mut sink = FactSink::new(&file);
@@ -61,7 +63,13 @@ fn wants(facts: &[Fact]) -> Vec<Want> {
             let Payload::Dependency(d) = &f.payload else {
                 panic!("not a dependency fact: {f:?}");
             };
-            assert_eq!(f.confidence, Confidence::Proven);
+            let confidence = match f.confidence {
+                Confidence::Proven => "proven",
+                Confidence::Inferred => "inferred",
+                Confidence::Candidate | Confidence::Unresolved { .. } | Confidence::Observed => {
+                    panic!("a dependency fact is proven or inferred: {f:?}")
+                }
+            };
             assert_eq!(
                 f.context.confidence,
                 Confidence::Unresolved {
@@ -74,6 +82,7 @@ fn wants(facts: &[Fact]) -> Vec<Want> {
                 name: d.name.as_str().to_owned(),
                 version: d.version.as_str().to_owned(),
                 line: f.span.lines.expect("a text span").start.line,
+                confidence: confidence.to_owned(),
             }
         })
         .collect();
@@ -127,7 +136,7 @@ fn lockfile(dir: &Path) -> (String, Vec<u8>) {
 #[test]
 fn every_probe_gives_exactly_its_expected_facts() {
     let dirs = probe_dirs();
-    assert!(dirs.len() >= 16, "probes/deps went missing");
+    assert!(dirs.len() >= 41, "probes/deps went missing");
     for dir in &dirs {
         let name = dir.display();
         let expect: Expect = toml::from_str(&std::fs::read_to_string(dir.join("expect.toml")).unwrap()).unwrap();

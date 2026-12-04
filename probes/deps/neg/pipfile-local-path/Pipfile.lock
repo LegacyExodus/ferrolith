@@ -1,0 +1,6 @@
+{
+    "_meta": { "pipfile-spec": 6 },
+    "default": {
+        "probe-lib": { "editable": true, "path": "./libs/probe-lib" }
+    }
+}

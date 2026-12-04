@@ -1,0 +1,17 @@
+lock-version = "1.0"
+created-by = "probe"
+
+[[packages]]
+name = "cryptography"
+version = "42.0.5"
+index = "https://pypi.org/simple"
+wheels = [{ name = "cryptography-42.0.5-cp39-abi3-win_amd64.whl", url = "https://files.example/c.whl", hashes = { sha256 = "00" } }]
+
+[[packages]]
+name = "pyjwt"
+version = "2.8.0"
+
+[packages.vcs]
+type = "git"
+url = "https://github.com/jpadilla/pyjwt"
+commit-id = "0123456789abcdef0123456789abcdef01234567"

@@ -1,0 +1,4 @@
+# Requirements kept in a requirements/ folder are read too.
+facts = [
+  { ecosystem = "pypi", name = "pyjwt", version = "2.8.0", line = 1 },
+]

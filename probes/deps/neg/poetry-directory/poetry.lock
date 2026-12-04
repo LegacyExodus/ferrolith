@@ -1,0 +1,14 @@
+[[package]]
+name = "crypto-utils"
+version = "0.1.0"
+description = ""
+optional = false
+python-versions = "^3.11"
+develop = true
+
+[package.source]
+type = "directory"
+url = "libs/crypto-utils"
+
+[metadata]
+lock-version = "2.0"

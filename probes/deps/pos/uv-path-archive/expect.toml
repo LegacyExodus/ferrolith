@@ -1,0 +1,4 @@
+# A local wheel is a third-party package whose code is not scanned (A-9).
+facts = [
+  { ecosystem = "pypi", name = "pycryptodome", version = "3.20.0", line = 6 },
+]

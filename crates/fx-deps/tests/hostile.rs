@@ -2,8 +2,9 @@
 //! with a budget error, broken input is malformed at the right byte, and no
 //! input panics.
 
+use fx_core::Confidence;
 use fx_core::{ExtractError, Extractor, Fact, FactSink, FileInput, LimitKind, Limits, PathClass, Payload, RelPath};
-use fx_deps::{CargoLock, NpmLock, PARSER_DEPTH_CEILING};
+use fx_deps::{CargoLock, EXTRACTORS, GoMod, NpmLock, PARSER_DEPTH_CEILING};
 use proptest::prelude::*;
 
 const LIMITS: Limits = Limits {
@@ -308,23 +309,342 @@ fn broken_cargo_lock_is_malformed() {
 }
 
 #[test]
-fn hidden_and_manifest_files_are_not_accepted() {
-    let check = |rel: &str| {
+fn each_file_is_accepted_by_its_extractor_only() {
+    let check = |rel: &str| -> Vec<String> {
         let path = RelPath::new(rel).unwrap();
         let file = FileInput::text(&path, PathClass::Prod, b"{}");
-        (NpmLock.accepts(&file), CargoLock.accepts(&file))
+        EXTRACTORS
+            .iter()
+            .filter(|x| x.accepts(&file))
+            .map(|x| x.id().to_string())
+            .collect()
     };
-    assert_eq!(check("node_modules/.package-lock.json"), (false, false));
-    assert_eq!(check("package.json"), (false, false));
-    assert_eq!(check("Cargo.toml"), (false, false));
-    assert_eq!(check("a/package-lock.json.bak"), (false, false));
-    assert_eq!(check("not-package-lock.json"), (false, false));
-    assert_eq!(check("cargo.lock"), (false, false));
-    assert_eq!(check("deep/dir/package-lock.json"), (true, false));
-    assert_eq!(check("deep/dir/Cargo.lock"), (false, true));
+    let none: [&str; 0] = [];
+    for rel in [
+        "node_modules/.package-lock.json",
+        "package.json",
+        "Cargo.toml",
+        "a/package-lock.json.bak",
+        "not-package-lock.json",
+        "cargo.lock",
+        "go.sum",
+        "go.work",
+        "go.mod.bak",
+        "pyproject.toml",
+        "Pipfile",
+        "poetry.toml",
+        "requirements.in",
+        "pylock.a.b.toml",
+        "notes.txt",
+        "docs/requirements.md",
+    ] {
+        assert_eq!(check(rel), none, "{rel}");
+    }
+    for (rel, id) in [
+        ("deep/dir/package-lock.json", "deps-npm"),
+        ("deep/dir/Cargo.lock", "deps-cargo"),
+        ("svc/go.mod", "deps-go"),
+        ("poetry.lock", "deps-poetry"),
+        ("a/uv.lock", "deps-uv"),
+        ("pylock.toml", "deps-pylock"),
+        ("pylock.dev.toml", "deps-pylock"),
+        ("Pipfile.lock", "deps-pipfile"),
+        ("requirements/dev.txt", "deps-requirements"),
+        ("dev-requirements.txt", "deps-requirements"),
+    ] {
+        assert_eq!(check(rel), [id], "{rel}");
+    }
+    for (x, rel) in EXTRACTORS.iter().zip(NAMES) {
+        assert_eq!(check(rel), [x.id().to_string()], "{rel}");
+    }
     // Binary files are never read as lockfiles.
-    let path = RelPath::new("package-lock.json").unwrap();
-    assert!(!NpmLock.accepts(&FileInput::binary(&path, PathClass::Prod, b"{}")));
+    for (x, rel) in EXTRACTORS.iter().zip(NAMES) {
+        let path = RelPath::new(rel).unwrap();
+        assert!(!x.accepts(&FileInput::binary(&path, PathClass::Prod, b"{}")), "{rel}");
+    }
+}
+
+// ---------- Go ----------
+
+fn go(raw: &str) -> Result<Vec<Fact>, ExtractError> {
+    extract(&GoMod, "go.mod", raw.as_bytes(), &LIMITS)
+}
+
+/// The extractor of `NAMES` that reads `rel`.
+fn by_name(rel: &str, raw: &str) -> Result<Vec<Fact>, ExtractError> {
+    let i = NAMES.iter().position(|n| *n == rel).expect("a known file name");
+    extract(EXTRACTORS[i], rel, raw.as_bytes(), &LIMITS)
+}
+
+fn malformed_at(raw: &str, needle: &str) -> Result<Vec<Fact>, ExtractError> {
+    Err(ExtractError::Malformed { at: at(raw, needle) })
+}
+
+#[test]
+fn go_tokens_quotes_comments_and_spans() {
+    let raw = "module m // c\ngo 1.21\nrequire \"example.com/a\" \"v1.0.0\" // indirect\n";
+    assert_eq!(
+        seen(raw, &go(raw).unwrap()),
+        [("example.com/a".into(), "v1.0.0".into(), "example.com/a".into())]
+    );
+    // Blocks, unknown directives and blocks, blank and comment lines.
+    let raw = "go 1.22\ntoolchain go1.22.1\ngodebug (\n\tdefault=go1.21\n)\n\n// x\nrequire (\n\ta v1\n\t// b v2\n)\n";
+    let got: Vec<_> = seen(raw, &go(raw).unwrap()).into_iter().map(|(n, ..)| n).collect();
+    assert_eq!(got, ["a"]);
+    // Escapes are decoded as Go decodes them; the span is the token as written.
+    let raw = "go 1.22\nrequire \"ex\\\\ample.com/a\" v1\n";
+    assert_eq!(seen(raw, &go(raw).unwrap())[0].0, "ex\\ample.com/a");
+    let raw = "go 1.22\nrequire \"ex\\u0061mple.com/a\" v1\n";
+    assert_eq!(
+        seen(raw, &go(raw).unwrap()),
+        [("example.com/a".into(), "v1".into(), "ex\\u0061mple.com/a".into())]
+    );
+    // A quoted verb is an unknown directive to Go, not a require.
+    assert_eq!(go("go 1.22\n\"require\" a v1\n").unwrap(), []);
+}
+
+#[test]
+fn go_confidence_follows_the_go_directive() {
+    let confidence = |raw: &str| go(raw).unwrap()[0].confidence;
+    assert_eq!(confidence("go 1.17\nrequire a v1\n"), Confidence::Proven);
+    assert_eq!(confidence("go 1.21.0\nrequire a v1\n"), Confidence::Proven);
+    assert_eq!(confidence("require a v1\ngo 1.16\n"), Confidence::Inferred);
+    assert_eq!(
+        confidence("require a v1\n"),
+        Confidence::Inferred,
+        "no go line reads as 1.16"
+    );
+}
+
+#[test]
+fn go_replacements() {
+    let raw = "go 1.22\nrequire (\n a v1.0.0\n b v1.0.0\n c v1.0.0\n)\n\
+               replace a => x.org/a v2.0.0\n\
+               replace b v1.0.0 => ../b\n\
+               replace c v0.9.0 => y.org/c v9.0.0\n";
+    let got: Vec<_> = seen(raw, &go(raw).unwrap())
+        .into_iter()
+        .map(|(n, v, s)| format!("{n} {v} {s}"))
+        .collect();
+    // a is replaced by a module; b by a folder (first-party); c's replace is for another version.
+    assert_eq!(got, ["c v1.0.0 c", "x.org/a v2.0.0 a"]);
+}
+
+#[test]
+fn broken_go_mod_is_malformed_where_it_breaks() {
+    let raw = "go 1.22\nrequire (\n a v1\n";
+    assert_eq!(go(raw), malformed_at(raw, "require ("), "an unclosed block");
+    let raw = "go 1.22\nrequire \"a v1\n";
+    assert_eq!(go(raw), malformed_at(raw, "\"a"), "an unclosed quote");
+    let raw = "go 1.22\nrequire a `v1\n";
+    assert_eq!(go(raw), malformed_at(raw, "`v1"), "an unclosed raw string");
+    let raw = "go 1.22\nrequire \"a\\q\" v1\n";
+    assert_eq!(go(raw), malformed_at(raw, "\"a"), "an escape Go refuses");
+    let raw = "go 1.22\nrequire \"a\\n\" v1\n";
+    assert!(
+        matches!(go(raw), Err(ExtractError::Malformed { .. })),
+        "a control character in a path"
+    );
+    // Go refuses a raw string or a quote inside a bare word as an argument.
+    let raw = "go 1.22\nrequire a `v1`\n";
+    assert_eq!(go(raw), malformed_at(raw, "require"), "a raw string");
+    let raw = "go 1.22\nrequire ex'ample.com/a v1\n";
+    assert_eq!(go(raw), malformed_at(raw, "require"), "a quote in a bare word");
+    let raw = "go 1.22\n)\n";
+    assert_eq!(go(raw), malformed_at(raw, ")"), "a block close outside a block");
+    let raw = "go 1.22\ngo 1.23\n";
+    assert_eq!(go(raw), malformed_at(raw, "go 1.23"), "a second go line");
+    let raw = "go one\n";
+    assert_eq!(go(raw), malformed_at(raw, "go one"), "a go version that is not one");
+    let raw = "require a v1 extra\n";
+    assert_eq!(go(raw), malformed_at(raw, "require"), "three words");
+    let raw = "require a\n";
+    assert_eq!(go(raw), malformed_at(raw, "require"), "no version");
+    let raw = "replace a => b\n";
+    assert_eq!(
+        go(raw),
+        malformed_at(raw, "replace"),
+        "a one-word target that is not a folder"
+    );
+    let raw = "replace a b\n";
+    assert_eq!(go(raw), malformed_at(raw, "replace"), "no arrow");
+    let raw = "replace a => x v1\nreplace a => y v2\n";
+    assert_eq!(
+        go(raw),
+        malformed_at(raw, "replace a => y"),
+        "conflicting replacements, which the go command refuses"
+    );
+    let raw = "replace a => ./a\nreplace a => ./b\n";
+    assert_eq!(go(raw), malformed_at(raw, "replace a => ./b"), "two folders");
+    // The same replacement twice is accepted, as Go accepts it; so are a
+    // version-specific replace and a wildcard one.
+    let raw = "require a v1\nreplace a => x v2\nreplace a => x v2\n";
+    assert_eq!(seen(raw, &go(raw).unwrap())[0].0, "x");
+    assert!(go("replace a => ./a\nreplace a => ./a\n").is_ok());
+    assert!(go("replace a => x v1\nreplace a v1 => y v2\n").is_ok());
+    // A require that names an invalid version for the contract.
+    let raw = "require a \"v 1\"\n";
+    assert!(matches!(go(raw), Err(ExtractError::Malformed { .. })));
+}
+
+#[test]
+fn go_node_budget_counts_directives() {
+    let raw = "module m\ngo 1.22\nrequire a v1\n";
+    let three = Limits { max_nodes: 3, ..LIMITS };
+    let two = Limits { max_nodes: 2, ..LIMITS };
+    assert_eq!(extract(&GoMod, "go.mod", raw.as_bytes(), &three).unwrap().len(), 1);
+    let e = extract(&GoMod, "go.mod", raw.as_bytes(), &two);
+    assert_eq!(e, Err(ExtractError::LimitExceeded(LimitKind::Nodes)));
+}
+
+// ---------- Python ----------
+
+#[test]
+fn python_spans_are_the_version_text() {
+    let raw = "[[package]]\nname = \"cryptography\"\nversion = \"42.0.5\"\nsource = { registry = \"x\" }\n";
+    assert_eq!(
+        seen(raw, &by_name("uv.lock", raw).unwrap()),
+        [("cryptography".into(), "42.0.5".into(), "42.0.5".into())]
+    );
+    let raw = "{\"default\":{\"pyjwt\":{\"version\":\"==2.8.0\"},\"x\":{\"version\":\"===1.0\"}}}";
+    assert_eq!(
+        seen(raw, &by_name("Pipfile.lock", raw).unwrap()),
+        [
+            ("pyjwt".into(), "2.8.0".into(), "2.8.0".into()),
+            ("x".into(), "1.0".into(), "1.0".into())
+        ]
+    );
+    // An escaped version maps to the whole string: its text is not the file's.
+    let raw = "{\"default\":{\"a\":{\"version\":\"\\u003d=1.0\"}}}";
+    assert_eq!(seen(raw, &by_name("Pipfile.lock", raw).unwrap())[0].2, "\\u003d=1.0");
+}
+
+#[test]
+fn requirements_continuations_and_comments() {
+    let req = |raw: &str| seen(raw, &by_name("requirements.txt", raw).unwrap());
+    // The version continues on the next line: the span crosses the join.
+    let raw = "a==1.\\\n0\n";
+    assert_eq!(req(raw), [("a".into(), "1.0".into(), "1.\\\n0".into())]);
+    // A continuation at the end of the file.
+    assert_eq!(req("b==2 \\")[0].1, "2");
+    // A comment line ends a continuation and is never continued itself.
+    let raw = "# c \\\nc==3\n";
+    assert_eq!(req(raw), [("c".into(), "3".into(), "3".into())]);
+    let raw = "d==4 \\\n# hashes follow\n";
+    assert_eq!(req(raw), [("d".into(), "4".into(), "4".into())]);
+    // CRLF line ends.
+    assert_eq!(req("e==5\r\nf==6\r\n").len(), 2);
+}
+
+#[test]
+fn broken_python_locks_are_malformed_where_they_break() {
+    let poetry = |raw: &str| by_name("poetry.lock", raw);
+    let uv = |raw: &str| by_name("uv.lock", raw);
+    let pipfile = |raw: &str| by_name("Pipfile.lock", raw);
+    // Never read by position: an array where a table belongs.
+    let raw = "package = [[\"a\", \"1\"]]\n";
+    assert_eq!(uv(raw), malformed_at(raw, "[\"a\""));
+    let raw = "package = 5\n";
+    assert_eq!(poetry(raw), malformed_at(raw, "5"));
+    // Poetry: an unknown source type; a package without a version.
+    let raw = "[[package]]\nname = \"a\"\nversion = \"1\"\n[package.source]\ntype = \"hg\"\n";
+    assert_eq!(poetry(raw), malformed_at(raw, "\"hg\""));
+    let raw = "[[package]]\nname = \"a\"\n";
+    assert!(matches!(poetry(raw), Err(ExtractError::Malformed { .. })));
+    // uv: no source, two sources, an unknown source, a registry package without a version.
+    let raw = "[[package]]\nname = \"a\"\nversion = \"1\"\n";
+    assert!(matches!(uv(raw), Err(ExtractError::Malformed { .. })));
+    let raw = "[[package]]\nname = \"a\"\nversion = \"1\"\nsource = { registry = \"x\", git = \"y\" }\n";
+    assert_eq!(uv(raw), malformed_at(raw, "{ registry"));
+    let raw = "[[package]]\nname = \"a\"\nversion = \"1\"\nsource = { svn = \"x\" }\n";
+    assert_eq!(uv(raw), malformed_at(raw, "svn"));
+    let raw = "[[package]]\nname = \"a\"\nsource = { registry = \"x\" }\n";
+    assert!(matches!(uv(raw), Err(ExtractError::Malformed { .. })));
+    // A git package without a version is skipped (Q-E11), not malformed.
+    assert_eq!(uv("[[package]]\nname = \"a\"\nsource = { git = \"x\" }\n").unwrap(), []);
+    assert_eq!(
+        by_name(
+            "pylock.toml",
+            "[[packages]]\nname = \"a\"\n[packages.vcs]\ntype = \"git\"\n"
+        )
+        .unwrap(),
+        []
+    );
+    // A name that is not a string; a repeated key (TOML forbids it).
+    let raw = "[[package]]\nname = 1\nversion = \"1\"\n";
+    assert_eq!(poetry(raw), malformed_at(raw, "1\nversion"));
+    let raw = "[[package]]\nname = \"a\"\nname = \"b\"\nversion = \"1\"\n";
+    assert!(matches!(poetry(raw), Err(ExtractError::Malformed { .. })));
+    // Pipfile: no exact version; no version and no VCS or file; a category that is not an object.
+    let raw = "{\"default\":{\"a\":{\"version\":\">=1\"}}}";
+    assert_eq!(pipfile(raw), malformed_at(raw, "\">=1"));
+    let raw = "{\"default\":{\"a\":{\"hashes\":[]}}}";
+    assert_eq!(pipfile(raw), malformed_at(raw, "\"a\""));
+    let raw = "{\"default\":[]}";
+    assert_eq!(pipfile(raw), malformed_at(raw, "[]"));
+    assert_eq!(pipfile("[]"), Err(ExtractError::Malformed { at: 0 }));
+    // A git entry without a version is skipped (Q-E11).
+    assert_eq!(pipfile("{\"default\":{\"a\":{\"git\":\"https://x\"}}}").unwrap(), []);
+    // A folder is skipped, editable or not; an editable git checkout with a
+    // version is someone else's code, so it is reported.
+    assert_eq!(
+        pipfile("{\"default\":{\"a\":{\"path\":\"./a\",\"version\":\"==1\"}}}").unwrap(),
+        []
+    );
+    let raw = "{\"default\":{\"a\":{\"editable\":true,\"git\":\"https://x\",\"ref\":\"0abc\",\"version\":\"==1.0\"}}}";
+    assert_eq!(seen(raw, &pipfile(raw).unwrap())[0].1, "1.0");
+}
+
+#[test]
+fn python_budgets() {
+    let one = Limits { max_nodes: 1, ..LIMITS };
+    let two = Limits { max_nodes: 2, ..LIMITS };
+    let raw = "[[package]]\nname='a'\nversion='1'\n[[package]]\nname='b'\nversion='2'\n";
+    let e = extract(EXTRACTORS[3], "poetry.lock", raw.as_bytes(), &one);
+    assert_eq!(e, Err(ExtractError::LimitExceeded(LimitKind::Nodes)));
+    assert_eq!(
+        extract(EXTRACTORS[3], "poetry.lock", raw.as_bytes(), &two)
+            .unwrap()
+            .len(),
+        2
+    );
+    // Pipfile counts categories and entries.
+    let raw = r#"{"default":{"a":{"version":"==1"}}}"#;
+    let e = extract(EXTRACTORS[6], "Pipfile.lock", raw.as_bytes(), &one);
+    assert_eq!(e, Err(ExtractError::LimitExceeded(LimitKind::Nodes)));
+    assert_eq!(
+        extract(EXTRACTORS[6], "Pipfile.lock", raw.as_bytes(), &two)
+            .unwrap()
+            .len(),
+        1
+    );
+    // requirements counts lines that are not blank.
+    let raw = "a==1\n\n# c\n";
+    let e = extract(EXTRACTORS[7], "requirements.txt", raw.as_bytes(), &one);
+    assert_eq!(e, Err(ExtractError::LimitExceeded(LimitKind::Nodes)));
+    assert_eq!(
+        extract(EXTRACTORS[7], "requirements.txt", raw.as_bytes(), &two)
+            .unwrap()
+            .len(),
+        1
+    );
+    // Depth: TOML and JSON nesting stop as a budget error, far below the parsers' own limits.
+    let generous = Limits {
+        max_depth: 10_000,
+        ..LIMITS
+    };
+    let toml = format!("x = {}{}\n", "[".repeat(200_000), "]".repeat(200_000));
+    let json = format!("{{\"x\":{}{}}}", "[".repeat(200_000), "]".repeat(200_000));
+    for (i, raw) in [(3, &toml), (4, &toml), (5, &toml), (6, &json)] {
+        let e = extract(EXTRACTORS[i], NAMES[i], raw.as_bytes(), &generous);
+        assert_eq!(e, Err(ExtractError::LimitExceeded(LimitKind::Depth)), "{}", NAMES[i]);
+    }
+    // Bytes, before anything is read.
+    let tight = Limits { max_bytes: 3, ..LIMITS };
+    for (x, rel) in EXTRACTORS.iter().zip(NAMES) {
+        let e = extract(*x, rel, b"abcd", &tight);
+        assert_eq!(e, Err(ExtractError::LimitExceeded(LimitKind::Bytes)), "{rel}");
+    }
 }
 
 // ---------- no input panics ----------
@@ -332,10 +652,13 @@ fn hidden_and_manifest_files_are_not_accepted() {
 fn probe_seeds() -> Vec<Vec<u8>> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../probes/deps/pos");
     let mut seeds = Vec::new();
-    for dir in std::fs::read_dir(root).expect("probes/deps/pos exists") {
-        for f in std::fs::read_dir(dir.expect("a probe folder").path()).expect("a readable probe folder") {
+    let mut stack = vec![root];
+    while let Some(dir) = stack.pop() {
+        for f in std::fs::read_dir(dir).expect("a readable probe folder") {
             let p = f.expect("a probe file").path();
-            if p.file_name().expect("a file name") != "expect.toml" {
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.file_name().expect("a file name") != "expect.toml" {
                 seeds.push(std::fs::read(p).expect("a readable probe file"));
             }
         }
@@ -344,11 +667,24 @@ fn probe_seeds() -> Vec<Vec<u8>> {
     seeds
 }
 
-fn both(raw: &[u8]) {
-    let all: [(&dyn Extractor, &str); 2] = [(&NpmLock, "package-lock.json"), (&CargoLock, "Cargo.lock")];
-    for (x, rel) in all {
-        let first = extract(x, rel, raw, &LIMITS);
-        assert_eq!(extract(x, rel, raw, &LIMITS), first, "deterministic");
+/// A file name each extractor of [`EXTRACTORS`] accepts, in the same order.
+const NAMES: [&str; 8] = [
+    "package-lock.json",
+    "Cargo.lock",
+    "go.mod",
+    "poetry.lock",
+    "uv.lock",
+    "pylock.toml",
+    "Pipfile.lock",
+    "requirements.txt",
+];
+
+/// Every extractor reads `raw` twice, with the same answer.
+fn every(raw: &[u8]) {
+    assert_eq!(EXTRACTORS.len(), NAMES.len());
+    for (x, rel) in EXTRACTORS.iter().zip(NAMES) {
+        let first = extract(*x, rel, raw, &LIMITS);
+        assert_eq!(extract(*x, rel, raw, &LIMITS), first, "deterministic");
     }
 }
 
@@ -357,12 +693,12 @@ proptest! {
 
     #[test]
     fn arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
-        both(&raw);
+        every(&raw);
     }
 
     #[test]
     fn mutated_probes_never_panic(
-        seed in 0..16_usize,
+        seed in 0..64_usize,
         edits in proptest::collection::vec((any::<usize>(), any::<u8>()), 1..8),
     ) {
         let seeds = probe_seeds();
@@ -371,11 +707,11 @@ proptest! {
             let i = at % raw.len();
             raw[i] = byte;
         }
-        both(&raw);
+        every(&raw);
     }
 
     #[test]
     fn structural_bytes_never_panic(raw in "[{}\\[\\]\":,a-z0-9 \\\\n@/._-]{0,200}") {
-        both(raw.as_bytes());
+        every(raw.as_bytes());
     }
 }
