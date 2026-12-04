@@ -1,4 +1,4 @@
-# Work queue
+# Work queueclaimed |
 
 The one list of work that people and agents claim. [PLAN.md](PLAN.md) says what and why; this file says who is doing what, now. Any number of agents can work in parallel if each follows the claim rule (R27).
 
