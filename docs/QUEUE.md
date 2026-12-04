@@ -75,7 +75,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | B-03 | `fx-config`: Kubernetes ingress, `java.security`, Spring TLS | B-02 | `crates/fx-config`, `probes/config/` | Probes pass | blocked: B-02 |
 | B-04 | `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock` | W0-1 | `crates/fx-deps`, `probes/deps/` | Exact versions, no network; probe pairs per rule; agrees with an independent reader on real lockfiles | done #16 |
 | B-04b | `fx-deps`: pnpm (`pnpm-lock.yaml`) and yarn (`yarn.lock` v1 and Berry) | B-04; Q-E10 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | blocked: Q-E10 |
-| B-04c | `fx-deps`: Go (`go.mod` requirements, `go.sum`) and Python (`poetry.lock`, `uv.lock`, `Pipfile.lock`, `requirements.txt` pins with `==`) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | blocked: B-04 |
+| B-04c | `fx-deps`: Go (`go.mod` requirements and replacements; `go.sum` is checksums, not a lock) and Python (`poetry.lock`, `uv.lock`, `Pipfile.lock`, `pylock.toml` (PEP 751), requirements pins with `==`). Stacked on B-04 (#16) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | claimed |
 | B-04d | `fx-deps`: Gradle (`gradle.lockfile`) and Maven (`pom.xml` needs an XML reader: a question first) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | blocked: B-04 |
 | B-05 | Readiness DB v0: 30 libraries, each claim with a source URL and a checked date | — | `data/readiness/` | Schema-checked | ready |
 | B-06 | Corpus run; every finding triaged by hand | W0-5, A-06, B-01, B-02, B-04 | `corpus/` | Triage log committed | blocked: A-06 |
