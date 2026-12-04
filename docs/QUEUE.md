@@ -91,7 +91,9 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 
 | Id | Item | Needs | Paths | Done when | Status |
 |---|---|---|---|---|---|
-| B-01 | `fx-x509`: PEM and DER certificates, keys, CSRs; ML-DSA key encodings; MTC recognition (X21) | W0-1; Q-E8 (decided: `certificate` plus one `crypto-use` per algorithm, ADR-0007 §7) | `crates/fx-x509`, `probes/x509/` | Probe pairs per rule | ready |
+| B-01 | `fx-x509`: PEM and DER certificates, keys, CSRs; ML-DSA key encodings; MTC recognition (X21) | W0-1; B-01a, B-01b; Q-E8 (decided: `certificate` plus one `crypto-use` per algorithm, ADR-0007 §7) | `crates/fx-x509`, `probes/x509/` | Probe pairs per rule | blocked: B-01a, B-01b |
+| B-01a | `fx-x509` crate; X.509 certificates in PEM and DER: one `certificate` fact each (fingerprint, format, validity, basic constraints, self-issued, MTC flags) and one `crypto-use` per algorithm (subject key with `key-bits` or curve, signature and its hash), joined on `cert-sha256` (ADR-0009 §3) | W0-1; Q-E8 | `crates/fx-x509`, `probes/x509/`, `Cargo.toml`, `Cargo.lock` | Probe pairs per rule; agrees with `openssl x509` on the corpus certificates; every PEM certificate block in the corpus is a fact or listed | claimed |
+| B-01b | `fx-x509`: public and private keys (PKCS#8, SPKI, PKCS#1, SEC1, OpenSSH), CSRs, and ML-DSA key encodings (seed-only, expanded) | B-01a | `crates/fx-x509`, `probes/x509/` | Probe pairs per rule | blocked: B-01a |
 | B-02 | `fx-config`: nginx, Apache, HAProxy, `openssl.cnf`, `sshd_config`, strongSwan; PQ group order (X20) | W0-1 | `crates/fx-config`, `probes/config/` | Unknown directives listed, not ignored | ready |
 | B-03 | `fx-config`: Kubernetes ingress, `java.security`, Spring TLS | B-02 | `crates/fx-config`, `probes/config/` | Probes pass | blocked: B-02 |
 | B-04 | `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock` | W0-1 | `crates/fx-deps`, `probes/deps/` | Exact versions, no network; probe pairs per rule; agrees with an independent reader on real lockfiles | done #16 |
