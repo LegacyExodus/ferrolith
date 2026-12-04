@@ -1,0 +1,2 @@
+# A module replaced by a local folder is the project's own code.
+facts = []

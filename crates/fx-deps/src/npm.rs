@@ -10,16 +10,13 @@
 //! - **v1** (npm 5 and 6) has only `dependencies`: entries keyed by name,
 //!   each with a `version` and its own nested `dependencies`.
 
-use crate::common::{Budget, dependency, depth_budget, json_too_deep, offset_in, range_of, text, to_u64, unquoted};
+use crate::common::{Budget, dependency, depth_budget, file_name, json_too_deep, text};
+use crate::json::Json;
 use fx_core::{
     DraftStep, Ecosystem, ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, StepId,
 };
-use serde::Deserialize;
-use serde::de::{self, Deserializer as _, MapAccess, Visitor};
 use serde_json::value::RawValue;
 use std::borrow::Cow;
-use std::collections::BTreeMap;
-use std::fmt;
 
 /// Reads npm's `package-lock.json` and `npm-shrinkwrap.json`.
 ///
@@ -50,83 +47,22 @@ impl Extractor for NpmLock {
         if json_too_deep(body, depth_budget(limits)) {
             return Err(ExtractError::LimitExceeded(LimitKind::Depth));
         }
-        let top: Fields<'_> = serde_json::from_str(body).map_err(|e| malformed(whole, body, &e))?;
+        let json = Json::new(whole);
+        let [packages, dependencies] = json.fields(json.document(body)?, ["packages", "dependencies"])?;
         let mut run = Run {
-            whole,
+            json,
             sink,
             budget: Budget::new(limits),
             steps: Steps::new(),
         };
         // npm reads `packages` when it exists and never looks at `dependencies` then.
-        match (top.packages, top.dependencies) {
+        match (packages, dependencies) {
             (Some(packages), _) => run.packages(packages),
             (None, Some(dependencies)) => run.v1(dependencies),
             (None, None) => Ok(()),
         }
     }
 }
-
-/// The last `/`-separated part of a path.
-fn file_name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
-}
-
-/// The fields read from any lockfile object: the top level (`packages`,
-/// `dependencies`), a `packages` entry (`name`, `version`, `link`) or a v1
-/// entry (`version`, `dependencies`). Other fields say nothing about which
-/// package is installed and are skipped unread.
-///
-/// Only a JSON object is accepted. serde's derived structs would also read an
-/// array by position, which npm never does. A repeated field keeps its last
-/// value and `null` counts as absent, as with `JSON.parse`.
-#[derive(Default)]
-struct Fields<'a> {
-    packages: Option<&'a RawValue>,
-    dependencies: Option<&'a RawValue>,
-    name: Option<&'a RawValue>,
-    version: Option<&'a RawValue>,
-    link: Option<&'a RawValue>,
-}
-
-impl<'de> Deserialize<'de> for Fields<'de> {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        d.deserialize_map(FieldsVisitor)
-    }
-}
-
-struct FieldsVisitor;
-
-impl<'de> Visitor<'de> for FieldsVisitor {
-    type Value = Fields<'de>;
-
-    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("an object")
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-        let mut fields = Fields::default();
-        while let Some(key) = map.next_key::<JsonStr<'de>>()? {
-            let slot = match key.0.as_ref() {
-                "packages" => &mut fields.packages,
-                "dependencies" => &mut fields.dependencies,
-                "name" => &mut fields.name,
-                "version" => &mut fields.version,
-                "link" => &mut fields.link,
-                _ => {
-                    map.next_value::<de::IgnoredAny>()?;
-                    continue;
-                }
-            };
-            let value: &'de RawValue = map.next_value()?;
-            *slot = (value.get() != "null").then_some(value);
-        }
-        Ok(fields)
-    }
-}
-
-/// One JSON string, borrowed when it has no escapes.
-#[derive(Deserialize)]
-struct JsonStr<'a>(#[serde(borrow)] Cow<'a, str>);
 
 struct Steps {
     packages_entry: StepId,
@@ -148,7 +84,7 @@ impl Steps {
 }
 
 struct Run<'a, 's, 'f> {
-    whole: &'a str,
+    json: Json<'a>,
     sink: &'s mut FactSink<'f>,
     budget: Budget,
     steps: Steps,
@@ -157,29 +93,29 @@ struct Run<'a, 's, 'f> {
 impl<'a> Run<'a, '_, '_> {
     /// v2 and v3: one fact per installed package folder.
     fn packages(&mut self, packages: &'a RawValue) -> Result<(), ExtractError> {
-        for (key, (key_raw, value_raw)) in self.entries(packages)? {
-            let at = offset_in(self.whole, key_raw.get());
+        let json = self.json;
+        for (key, (key_raw, value_raw)) in json.entries(packages, &mut self.budget)? {
+            let at = json.at(key_raw);
             let Some(folder_name) = installed_name(&key).map_err(|()| ExtractError::Malformed { at })? else {
                 // First-party: the root project (key ""), a workspace folder,
                 // anything not under a node_modules segment.
                 continue;
             };
-            let entry: Fields<'_> = self.parse(value_raw)?;
-            if let Some(link) = entry.link
-                && self.parse::<bool>(link)?
+            let [name, version, link] = json.fields(value_raw, ["name", "version", "link"])?;
+            if let Some(link) = link
+                && json.parse::<bool>(link)?
             {
                 continue; // A link to a workspace folder, listed under its own key.
             }
-            let Some(version_raw) = entry.version else {
+            let Some(version_raw) = version else {
                 return Err(ExtractError::Malformed { at });
             };
-            let version = self.string(version_raw)?;
-            let name = match entry.name {
-                Some(n) => self.string(n)?,
+            let version = json.string(version_raw)?;
+            let name = match name {
+                Some(n) => json.string(n)?,
                 None => Cow::Borrowed(folder_name),
             };
-            let key_range = unquoted(range_of(self.whole, key_raw.get())?, key_raw.get())?;
-            let version_range = unquoted(range_of(self.whole, version_raw.get())?, version_raw.get())?;
+            let key_range = json.range(key_raw)?;
             let derivation = vec![
                 DraftStep {
                     step: self.steps.packages_entry.clone(),
@@ -187,7 +123,7 @@ impl<'a> Run<'a, '_, '_> {
                 },
                 DraftStep {
                     step: self.steps.version.clone(),
-                    range: Some(version_range),
+                    range: Some(json.range(version_raw)?),
                 },
             ];
             let draft = dependency(Ecosystem::Npm, &name, &version, key_range, derivation, at)?;
@@ -200,15 +136,16 @@ impl<'a> Run<'a, '_, '_> {
     /// Recursion is bounded by the depth pre-scan: every level is two
     /// brackets deeper.
     fn v1(&mut self, dependencies: &'a RawValue) -> Result<(), ExtractError> {
-        for (key, (key_raw, value_raw)) in self.entries(dependencies)? {
-            let at = offset_in(self.whole, key_raw.get());
-            let entry: Fields<'_> = self.parse(value_raw)?;
-            let Some(version_raw) = entry.version else {
+        let json = self.json;
+        for (key, (key_raw, value_raw)) in json.entries(dependencies, &mut self.budget)? {
+            let at = json.at(key_raw);
+            let [version, nested] = json.fields(value_raw, ["version", "dependencies"])?;
+            let Some(version_raw) = version else {
                 return Err(ExtractError::Malformed { at });
             };
-            let written = self.string(version_raw)?;
-            let key_range = unquoted(range_of(self.whole, key_raw.get())?, key_raw.get())?;
-            let version_range = unquoted(range_of(self.whole, version_raw.get())?, version_raw.get())?;
+            let written = json.string(version_raw)?;
+            let key_range = json.range(key_raw)?;
+            let version_range = json.range(version_raw)?;
             let mut derivation = vec![
                 DraftStep {
                     step: self.steps.v1_entry.clone(),
@@ -236,41 +173,11 @@ impl<'a> Run<'a, '_, '_> {
                 let draft = dependency(Ecosystem::Npm, name, version, key_range, derivation, at)?;
                 self.sink.push(draft)?;
             }
-            if let Some(nested) = entry.dependencies {
+            if let Some(nested) = nested {
                 self.v1(nested)?;
             }
         }
         Ok(())
-    }
-
-    /// An object's entries, by decoded key. A repeated key keeps its last
-    /// value, as `JSON.parse` does. Every entry read counts against the budget.
-    fn entries(&mut self, object: &'a RawValue) -> Result<Entries<'a>, ExtractError> {
-        let mut de = serde_json::Deserializer::from_str(object.get());
-        let visitor = EntriesVisitor {
-            budget: &mut self.budget,
-        };
-        match de.deserialize_map(visitor) {
-            Ok(entries) => Ok(entries),
-            Err(_) if self.budget.spent() => Err(ExtractError::LimitExceeded(LimitKind::Nodes)),
-            Err(_) => Err(self.bad_value(object)),
-        }
-    }
-
-    /// Reads a value of the shape `T`. The value's syntax was checked by the
-    /// first parse, so an error here is a wrong shape: malformed at its start.
-    fn parse<T: Deserialize<'a>>(&self, raw: &'a RawValue) -> Result<T, ExtractError> {
-        serde_json::from_str(raw.get()).map_err(|_| self.bad_value(raw))
-    }
-
-    fn bad_value(&self, raw: &RawValue) -> ExtractError {
-        ExtractError::Malformed {
-            at: offset_in(self.whole, raw.get()),
-        }
-    }
-
-    fn string(&self, raw: &'a RawValue) -> Result<Cow<'a, str>, ExtractError> {
-        self.parse::<JsonStr<'a>>(raw).map(|s| s.0)
     }
 }
 
@@ -306,49 +213,6 @@ fn split_alias(alias: &str) -> Option<(&str, &str)> {
     let at = alias.get(1..)?.rfind('@')?.checked_add(1)?;
     let (name, version) = (&alias[..at], &alias[at + 1..]);
     (!name.is_empty() && !version.is_empty()).then_some((name, version))
-}
-
-/// Malformed input at a syntax error's line and column inside `part`, a slice of `whole`.
-fn malformed(whole: &str, part: &str, e: &serde_json::Error) -> ExtractError {
-    let mut at = 0_usize;
-    for (i, line) in part.split_inclusive('\n').enumerate() {
-        if i.saturating_add(1) >= e.line() {
-            at = at.saturating_add(e.column().saturating_sub(1).min(line.len()));
-            break;
-        }
-        at = at.saturating_add(line.len());
-    }
-    ExtractError::Malformed {
-        at: offset_in(whole, part).saturating_add(to_u64(at.min(part.len()))),
-    }
-}
-
-type Entries<'a> = BTreeMap<Cow<'a, str>, (&'a RawValue, &'a RawValue)>;
-
-/// Collects an object's entries with their raw keys, so each key keeps its position.
-struct EntriesVisitor<'b> {
-    budget: &'b mut Budget,
-}
-
-impl<'de> Visitor<'de> for EntriesVisitor<'_> {
-    type Value = Entries<'de>;
-
-    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("an object")
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-        let mut out = Entries::new();
-        while let Some((key_raw, value_raw)) = map.next_entry::<&'de RawValue, &'de RawValue>()? {
-            // The caller tells this stop apart through `Budget::spent`.
-            self.budget.take().map_err(|_| de::Error::custom("node budget spent"))?;
-            let key = serde_json::from_str::<JsonStr<'de>>(key_raw.get())
-                .map_err(de::Error::custom)?
-                .0;
-            out.insert(key, (key_raw, value_raw));
-        }
-        Ok(out)
-    }
 }
 
 #[cfg(test)]
@@ -387,11 +251,5 @@ mod tests {
         assert_eq!(split_alias("@s/b"), None);
         assert_eq!(split_alias("a@"), None);
         assert_eq!(split_alias(""), None);
-    }
-
-    #[test]
-    fn file_name_is_the_last_segment() {
-        assert_eq!(file_name("a/b/package-lock.json"), "package-lock.json");
-        assert_eq!(file_name("package-lock.json"), "package-lock.json");
     }
 }

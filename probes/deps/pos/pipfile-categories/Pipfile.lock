@@ -1,0 +1,19 @@
+{
+    "_meta": {
+        "hash": { "sha256": "0000" },
+        "pipfile-spec": 6,
+        "requires": { "python_version": "3.12" }
+    },
+    "default": {
+        "cryptography": {
+            "hashes": [],
+            "version": "==42.0.5"
+        }
+    },
+    "develop": {
+        "pyjwt": { "hashes": [], "version": "==2.8.0" }
+    },
+    "docs": {
+        "pyopenssl": { "hashes": [], "markers": "python_version >= '3.7'", "version": "==24.1.0" }
+    }
+}

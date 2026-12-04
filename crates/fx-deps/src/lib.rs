@@ -10,13 +10,26 @@
 //! |---|---|---|
 //! | [`NpmLock`] (`deps-npm`) | `package-lock.json`, `npm-shrinkwrap.json` | v2 and v3: the `node_modules/` keys of `packages`; v1: the nested `dependencies` |
 //! | [`CargoLock`] (`deps-cargo`) | `Cargo.lock` | every `[[package]]` with a `source` |
+//! | [`GoMod`] (`deps-go`) | `go.mod` | every `require`, through its `replace` |
+//! | [`PoetryLock`] (`deps-poetry`) | `poetry.lock` | every `[[package]]` not from a directory |
+//! | [`UvLock`] (`deps-uv`) | `uv.lock` | every `[[package]]` from a registry, git, URL or archive |
+//! | [`PylockToml`] (`deps-pylock`) | `pylock.toml`, `pylock.<name>.toml` | every `[[packages]]` with a version, not from a directory |
+//! | [`PipfileLock`] (`deps-pipfile`) | `Pipfile.lock` | every category's `==` pins |
+//! | [`Requirements`] (`deps-requirements`) | `requirements*.txt`, `requirements/*.txt` | exact `==` and `===` pins only |
 //!
-//! **First-party code is not a dependency.** The root project, workspace
-//! members, workspace links and local `file:` or path packages are skipped by
-//! rule, and each rule has a negative probe in `probes/deps/neg/`.
+//! [`EXTRACTORS`] lists them all; no two accept the same file.
+//!
+//! **First-party code is not a dependency** (A-9). The root project,
+//! workspace members and links, and packages from a local folder (npm
+//! `file:`, a Cargo path crate, a Go `replace` by a folder, a Python
+//! directory or editable source tree) are skipped by rule, and each rule has
+//! a negative probe in `probes/deps/neg/`. A local archive (a wheel or sdist
+//! file) is someone else's package and stays a dependency.
 //!
 //! **Facts.** Confidence is `proven`: the fact restates a structural record
-//! of the file, and every rule has positive and negative probes (R1). How a
+//! of the file, and every rule has positive and negative probes (R1). The
+//! one exception is a `go.mod` older than Go 1.17, whose requirements are
+//! minimums another module may raise: `inferred` (A-10). How a
 //! version is used is not in a lockfile, so the context is unresolved with
 //! reason `no-context-signal` (ADR-0006).
 //!
@@ -32,10 +45,33 @@
 
 mod cargo;
 mod common;
+mod go;
+mod json;
 mod npm;
+mod pipfile;
+mod python;
+mod requirements;
 
 pub use cargo::CargoLock;
+pub use go::GoMod;
 pub use npm::NpmLock;
+pub use pipfile::PipfileLock;
+pub use python::{PoetryLock, PylockToml, UvLock};
+pub use requirements::Requirements;
+
+use fx_core::Extractor;
+
+/// Every extractor in this crate, in a fixed order.
+pub static EXTRACTORS: &[&dyn Extractor] = &[
+    &NpmLock,
+    &CargoLock,
+    &GoMod,
+    &PoetryLock,
+    &UvLock,
+    &PylockToml,
+    &PipfileLock,
+    &Requirements,
+];
 
 /// The deepest bracket nesting a lockfile may have, whatever the budget says.
 ///

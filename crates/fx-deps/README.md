@@ -1,6 +1,6 @@
 # fx-deps
 
-Lockfile extractors (QUEUE B-04). A lockfile pins the exact version of every package a project installs. `fx-deps` reads those pins from the file's bytes alone and writes one `dependency` fact per installed package: ecosystem, name and exact version. There is no network, no package manager and no registry lookup (ADR-0004).
+Lockfile extractors (QUEUE B-04, B-04c). A lockfile pins the exact version of every package a project installs. `fx-deps` reads those pins from the file's bytes alone and writes one `dependency` fact per installed package: ecosystem, name and exact version. There is no network, no package manager and no registry lookup (ADR-0004).
 
 Readiness data (B-05) is keyed by these facts. A version alone says nothing about cryptography; it becomes a finding only when a rule joins it to the readiness database.
 
@@ -10,6 +10,12 @@ Readiness data (B-05) is keyed by these facts. A version alone says nothing abou
 |---|---|---|
 | `deps-npm` | `package-lock.json`, `npm-shrinkwrap.json` | **v2, v3** (npm 7+): each key of `packages` under a `node_modules` segment. **v1** (npm 5, 6): each entry of `dependencies`, at every nesting level |
 | `deps-cargo` | `Cargo.lock` (formats 1 to 4) | each `[[package]]` that has a `source` (registry, sparse registry or git) |
+| `deps-go` | `go.mod` | each `require`, after its `replace`: a module replacement is reported instead of the original |
+| `deps-poetry` | `poetry.lock` | each `[[package]]` except a `directory` source |
+| `deps-uv` | `uv.lock` | each `[[package]]` from a `registry`, `git`, `url` or `path` (archive) source |
+| `deps-pylock` | `pylock.toml`, `pylock.<name>.toml` (PEP 751) | each `[[packages]]` with a `version`, except a `directory` |
+| `deps-pipfile` | `Pipfile.lock` | each entry of every category (`default`, `develop`, custom) with an `==` or `===` version, except a `path` |
+| `deps-requirements` | `requirements.txt`, `requirements-*.txt`, `*-requirements.txt` (also `_` and `.`), any `.txt` in a `requirements/` folder | each exact pin: one `==` or `===` clause with a literal version |
 
 **The rules**, each with a probe in [`probes/deps/`](../../probes/deps/):
 
@@ -26,18 +32,32 @@ Readiness data (B-05) is keyed by these facts. A version alone says nothing abou
 | A Cargo package without `source` is skipped | a workspace member or path crate: first-party | `neg/cargo-workspace-only` |
 | `node_modules/.package-lock.json` is not read | npm's cache of one machine's install, not the project's lockfile | `neg/npm-hidden-lockfile` |
 | Manifests (`package.json`, `Cargo.toml`) are not read | they declare ranges, not exact versions; the stack profile reports them as `declared` (PLAN §10.4) | `neg/package-json`, `neg/cargo-toml` |
+| Go: from `go 1.17` a `require` is the selected version, `proven`; before 1.17 or with no `go` line it is a minimum, `inferred` (A-10) | module graph pruning puts every module that provides a package in `go.mod` at its selected version (go.dev/ref/mod) | `pos/go-require-block`, `pos/go-before-117` |
+| Go: a `replace` by a module reports the replacement; a version-specific `replace` wins over one for all versions | that is what the build compiles | `pos/go-replace-module`, `pos/go-replace-specific-wins` |
+| Go: a `replace` by a folder is skipped | local code (A-9) | `neg/go-replace-local` |
+| `go.sum` and `go.work` are not read | `go.sum` holds checksums of every version the build looked at, not the selected ones; `go.work` lists local modules | `neg/go-sum`, `neg/go-work` |
+| Python: a package from a folder is skipped (Poetry `directory`; uv `editable`, `virtual`, `directory`; PEP 751 `directory`; Pipfile `path`) | a local source tree is the project's own code (A-9) | `neg/poetry-directory`, `neg/uv-local-trees`, `neg/pylock-directory`, `neg/pipfile-local-path` |
+| Python: a local archive is read (Poetry `file`, uv `path`) | a wheel or sdist file is someone else's package (A-9) | `pos/poetry-file-archive`, `pos/uv-path-archive` |
+| uv: two versions of one package are both reported | a universal lock forks by environment; each version is installed somewhere | `pos/uv-forked-versions` |
+| Pipfile: every category is read, and the `==` is not part of the version | custom categories install too | `pos/pipfile-categories` |
+| requirements: only exact pins; ranges, wildcards, several clauses, URLs, `${VAR}`, options and comments are skipped, never malformed | a requirements file may hold any of them; only a pin names what is installed | `pos/requirements-pins`, `neg/requirements-not-pins` |
+| requirements: lines are read as pip reads them: `\` continues a line unless it is a comment, `#` after whitespace starts a comment, a word starting with `-` ends the requirement, `;` starts markers | pip's `req_file.py` | `pos/requirements-pins` |
+| `requirements.in` is not read | it is pip-compile's input, not what is installed | `neg/requirements-in` |
 
 **Each fact:**
-- **span:** for npm, the entry's key (`node_modules/a/node_modules/b`), which is unique in the file, so adding another copy of the same version elsewhere does not renumber this one's id; for Cargo, the version string;
-- **derivation:** the entry and the version (and the source for Cargo, the alias for npm v1);
-- **confidence:** `proven`, because every rule has positive and negative probes (R1);
+- **span:** for npm, the entry's key (`node_modules/a/node_modules/b`), which is unique in the file, so adding another copy of the same version elsewhere does not renumber this one's id; for Go, the required module path; for Cargo and the Python formats, the version text (after `==` in Pipfile and requirements files);
+- **derivation:** the entry and the version, plus the source (Cargo, Poetry, uv, pylock), the alias (npm v1) or the replacement (Go);
+- **confidence:** `proven`, because every rule has positive and negative probes (R1); a `go.mod` older than Go 1.17 gives `inferred` (A-10);
 - **context:** unresolved with reason `no-context-signal`, because a lockfile does not say which protocol uses a package (ADR-0006).
 
-A byte order mark is skipped, as npm and Cargo skip it. A CRLF checkout gives byte-identical facts and ids (D5); a test checks both on every probe.
+A byte order mark is skipped, as the package managers skip it. A CRLF checkout gives byte-identical facts and ids (D5); a test checks both on every probe.
 
 ## What is not read yet
 
-- **pnpm, yarn, Go, Python, Maven and Gradle lockfiles:** QUEUE B-04b to B-04d.
+- **pnpm, yarn, Maven and Gradle lockfiles:** QUEUE B-04b and B-04d.
+- **A pin without a version** (Q-E11): a Pipfile `git` or `file` entry without one, a PEP 751 package without one, a uv `git`, `url` or `path` package without one, and a requirements `name @ url` line. The contract needs a version, so these are skipped.
+- **Requirements files under other names.** A file pulled in by `-r` or `-c` with a name outside the patterns above (`base.txt`, `constraints.txt`) is not read; includes are not followed.
+- **Python names are kept as written**, not PEP 503-normalized (`PyJWT`, `pyjwt`); the readiness join (B-05) normalizes.
 - **Development or production scope.** npm marks `dev`, `optional` and `peer` entries, but the fact contract has no field for scope, so all installed packages are reported alike. Adding a field is a contract change (fx-core).
 - **Which lockfile wins** when a folder holds both `npm-shrinkwrap.json` and `package-lock.json` (npm uses the shrinkwrap). Both are read and reported by path; the linking stage can decide.
 
@@ -47,7 +67,7 @@ A byte order mark is skipped, as npm and Cargo skip it. A CRLF checkout gives by
 |---|---|
 | `max_bytes` | A larger file stops with `limit-exceeded: bytes` before parsing |
 | `max_depth` | A pre-scan counts bracket nesting outside strings (and TOML comments). Deeper than the budget, or than `PARSER_DEPTH_CEILING` (100), stops with `limit-exceeded: depth`. The JSON parser's own limit (128) is never reached, so a deep file is never misreported as malformed |
-| `max_nodes` | Each lockfile entry read counts one, including nested v1 entries and Cargo workspace members |
+| `max_nodes` | Each lockfile entry read counts one, including nested v1 entries and Cargo workspace members; each `go.mod` directive; each Python package table; each Pipfile category and entry; each requirements line that is not blank |
 
 Text that is not UTF-8 or does not parse, an entry without a version, a value of the wrong shape (an array where npm expects an object), or a name or version the contract refuses (whitespace, control characters, too long) stops with `malformed` at the byte offset. Facts pushed before the stop are kept, and intake lists the file in `skipped.ndjson`.
 
@@ -78,9 +98,47 @@ Text that is not UTF-8 or does not parse, an entry without a version, a value of
 - The slowest file was axios: 1.7 MB in 11 ms.
 - Cargo is about 3× slower per byte than npm: the `toml` crate builds a document table before deserializing (`Deserializer::parse`), while the npm parser only validates and borrows. That is not worth optimising at these sizes.
 
-**Mutation proof.** 16 deliberate bugs, each made the test suite fail:
-- 10 break a rule in the table above;
-- 6 break the BOM skip, span quotes, the depth scan's string handling, the depth ceiling, the node budget or the byte budget.
+**Mutation proof.** 66 deliberate bugs, one per rule, budget and parsing corner, each made the test suite fail. The list is `ferrolith-workbench/tools/mutate-deps.mjs`:
+- 19 for B-04: npm (8), the shared JSON reader (3), Cargo (1), and the BOM skip, span quotes, depth scans, the depth ceiling and the node and byte budgets (7);
+- 47 for B-04c: Go (20), Poetry, uv and PEP 751 (11), Pipfile (5), requirements files (11).
+
+### Go and Python (B-04c)
+
+**Agreement with each ecosystem's own parser.**
+- **Corpus:** 20 files from 15 public repositories, each pinned to a commit (`ferrolith-workbench/evidence/2026-12-04-deps-b04c/sources.tsv` lists repository, path, commit and size), plus the one `go.mod` on the development machine:
+  - 10 `go.mod`: cloudflare/circl, cloudflare/cfssl, kubernetes, ingress-nginx, age, golang/crypto, smallstep/certificates, vault, etcd, and a test module in rustls-platform-verifier;
+  - 3 `uv.lock` (pydantic, fastapi, flask), 1 `poetry.lock` (poetry), 1 `Pipfile.lock` and 1 `pylock.toml` (pipenv);
+  - 5 requirements files (home-assistant ×2, pyca/cryptography, certbot, httpx).
+- **Oracle:** `ferrolith-workbench/tools/deps-oracle-c.py`, written from each format's documentation and run through each ecosystem's own parser where one exists:
+  - `go.mod`: `go mod edit -json` (Go 1.27.4), with replacements applied as the Go reference describes;
+  - requirements files: pip 26.2's own line handling (`req_file.preprocess`, `break_args_options`) and its vendored `packaging` requirement parser;
+  - TOML lockfiles: Python's `tomllib`; `Pipfile.lock`: Python's `json`.
+- **Result:** the **same 3,371 dependencies** (1,130 Go, 2,241 PyPI), line for line, confidence included.
+- **Errors:** none on either side; pip's parser refused no line.
+- **Go corner cases, checked against Go itself** (`go mod edit -json`, `go list -m`): escapes in quoted strings, raw strings, quotes inside bare words, repeated and conflicting `replace`s, stray parentheses, quoted verbs. Each disagreement found was changed to Go's behaviour and has a hostile test.
+
+**What the files hold.**
+- Every `go.mod` declares `go 1.17` or later (one at exactly 1.17, the rest 1.25 to 1.27.4), so all 1,130 Go facts are `proven`. Folder replacements (`./staging/...`) appear in kubernetes, etcd and vault.
+- uv: 410 registry, 1 git and 4 editable packages. The editable ones are the projects themselves; 3 of them have no version.
+
+**Speed.** One run of the release build on the development machine:
+
+| Extractor | Files | Bytes | Time |
+|---|---|---|---|
+| `deps-go` | 10 | 66 KB | 4.6 ms |
+| `deps-uv` | 3 | 1.7 MB | 17 ms |
+| `deps-requirements` | 5 | 100 KB | 6.3 ms |
+| `deps-pylock` | 1 | 295 KB | 3.4 ms |
+| `deps-poetry` | 1 | 234 KB | 3.0 ms |
+| `deps-pipfile` | 1 | 93 KB | 0.6 ms |
+
+The slowest file was fastapi's `uv.lock`: 791 KB in 7.7 ms.
+
+**Limits of this evidence.** 21 files is a small sample:
+- one file each for Poetry, Pipfile and PEP 751;
+- no `go.mod` below Go 1.17, so the `inferred` rule rests on its probes and the Go reference.
+
+The corpus run (B-06) widens it.
 
 **Q-E9 (lockfile size).**
 - No lockfile here comes near intake's 4 MiB cap; the largest is 1.7 MB. Ghost's `pnpm-lock.yaml`, for a later item, is 1.1 MB.
@@ -94,6 +152,10 @@ Text that is not UTF-8 or does not parse, an entry without a version, a value of
 # A list of lockfile paths, one per line (C:/... form on Windows), then:
 FX_DEPS_FILES=files.txt FX_DEPS_DUMP=fx-deps.tsv \
   cargo test -p fx-deps --release --test measure -- --ignored --nocapture
+# npm and Cargo (the B-04 oracle writes no confidence column):
 node deps-oracle.mjs files.txt oracle.tsv
-diff <(sort fx-deps.tsv) <(sort oracle.tsv)
+diff <(cut -f1-4 fx-deps.tsv | sort) <(sort oracle.tsv)
+# Go and Python (needs Go and Python 3.11+ with pip):
+python -I deps-oracle-c.py files.txt oracle-c.tsv path/to/go.exe
+diff <(sort fx-deps.tsv) <(sort oracle-c.tsv)
 ```
