@@ -1,0 +1,15 @@
+# Cipher strings, sigalgs, DH parameters, providers, unknown keywords,
+# variables and groups with no registry id: listed, never ignored (Q-E31).
+facts = [
+  { reason = "unsupported-syntax", symbol = "ssl-default-bind-ciphers", line = 2 },
+  { reason = "unsupported-syntax", symbol = "ssl-default-server-sigalgs", line = 3 },
+  { reason = "unsupported-syntax", symbol = "ssl-dh-param-file", line = 4 },
+  { reason = "unsupported-syntax", symbol = "ssl-provider", line = 5 },
+  { reason = "unsupported-syntax", symbol = "ssl-future-thing", line = 6 },
+  { reason = "config-indirection", symbol = "ssl-default-bind-curves", line = 7 },
+  { reason = "unsupported-syntax", symbol = "ecdhe", name = "sect571r1", line = 10 },
+  { reason = "unsupported-syntax", symbol = "ssl-max-ver", line = 10 },
+  # An option with its value missing; a DH size outside the known keywords.
+  { reason = "unsupported-syntax", symbol = "ciphers", line = 11 },
+  { reason = "unsupported-syntax", symbol = "tune.ssl.default-dh-param", line = 14 },
+]

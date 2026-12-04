@@ -229,3 +229,51 @@ proptest! {
         prop_assert_eq!(apache(raw.as_bytes(), &LIMITS), first);
     }
 }
+
+// ---------- HAProxy ----------
+
+fn haproxy(raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
+    let path = RelPath::new("haproxy.cfg").expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    let mut sink = FactSink::new(&file);
+    fx_config::HaproxyCfg.extract(&mut sink, limits)?;
+    Ok(sink.finish()?)
+}
+
+#[test]
+fn haproxy_budgets_and_broken_text() {
+    let lines = "ssl-default-bind-curves X25519\n".repeat(3);
+    assert_eq!(
+        haproxy(lines.as_bytes(), &Limits { max_nodes: 3, ..LIMITS }).map(|f| f.len()),
+        Ok(3)
+    );
+    assert_eq!(
+        haproxy(lines.as_bytes(), &Limits { max_nodes: 2, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+    assert_eq!(
+        haproxy(b"ssl-default-bind-curves \"X25519\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 24 }),
+        "an unclosed quote"
+    );
+    // Quotes and escapes join a word; its facts then span the whole word.
+    let facts = haproxy(b"ssl-default-bind-curves 'X25519':x448\n", &LIMITS).expect("reads");
+    assert_eq!(facts.len(), 2);
+    // A # inside a word starts a comment, as HAProxy reads it.
+    let facts = haproxy(b"ssl-default-bind-curves X25519#:x448\n", &LIMITS).expect("reads");
+    assert_eq!(facts.len(), 1);
+}
+
+proptest! {
+    #[test]
+    fn haproxy_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = haproxy(&raw, &LIMITS);
+        prop_assert_eq!(haproxy(&raw, &LIMITS), first);
+    }
+
+    #[test]
+    fn haproxy_structural_noise_never_panics(raw in "(ssl-default-bind-curves |bind |curves |ciphersuites |[\"'\\\\#$ \\na-zX0-9:])*") {
+        let first = haproxy(raw.as_bytes(), &LIMITS);
+        prop_assert_eq!(haproxy(raw.as_bytes(), &LIMITS), first);
+    }
+}

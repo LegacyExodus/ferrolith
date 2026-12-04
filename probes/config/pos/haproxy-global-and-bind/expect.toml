@@ -1,0 +1,14 @@
+# Global defaults, a bind line and a server line: groups and suites in place;
+# version settings listed (Q-E30); files and switches state no algorithm.
+facts = [
+  { algorithm = "x25519mlkem768", name = "X25519MLKEM768", position = 1, line = 2 },
+  { algorithm = "x25519", name = "X25519", position = 2, line = 2 },
+  { algorithm = "aes-256", name = "TLS_AES_256_GCM_SHA384", position = 1, line = 3 },
+  { algorithm = "sha-384", name = "TLS_AES_256_GCM_SHA384", position = 1, line = 3 },
+  { reason = "unsupported-syntax", name = "ssl-min-ver", line = 4 },
+  { algorithm = "secp256r1mlkem768", name = "SecP256r1MLKEM768", position = 1, line = 7 },
+  { algorithm = "ecdh-p256", name = "P-256", position = 2, line = 7 },
+  { algorithm = "chacha20-poly1305", name = "TLS_CHACHA20_POLY1305_SHA256", symbol = "ciphersuites", position = 1, line = 11 },
+  { algorithm = "sha-256", name = "TLS_CHACHA20_POLY1305_SHA256", symbol = "ciphersuites", position = 1, line = 11 },
+  { reason = "unsupported-syntax", symbol = "no-tlsv10", line = 11 },
+]

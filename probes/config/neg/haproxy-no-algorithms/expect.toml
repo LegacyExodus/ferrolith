@@ -1,0 +1,3 @@
+# Verification, caches, a comment, certificates and ALPN state no algorithm;
+# "curves" as a header value is not an option of a bind line.
+facts = []

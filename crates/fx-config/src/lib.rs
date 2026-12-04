@@ -18,14 +18,16 @@
 
 pub mod apache;
 mod common;
+pub mod haproxy;
 pub mod nginx;
 mod tls;
 mod values;
 
 pub use apache::ApacheConf;
+pub use haproxy::HaproxyCfg;
 pub use nginx::NginxConf;
 
 use fx_core::Extractor;
 
 /// Every extractor in this crate, in a fixed order.
-pub static EXTRACTORS: &[&dyn Extractor] = &[&NginxConf, &ApacheConf];
+pub static EXTRACTORS: &[&dyn Extractor] = &[&NginxConf, &ApacheConf, &HaproxyCfg];
