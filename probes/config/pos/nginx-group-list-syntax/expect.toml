@@ -1,7 +1,9 @@
-# x448 is removed; places after DEFAULT depend on the OpenSSL build.
+# x448 is removed; places after DEFAULT depend on the OpenSSL build. DEFAULT is
+# a key-establishment member that cannot be named (ADR-0009 §3); ffdhe3072
+# keeps its size from its name (RFC 7919).
 facts = [
   { algorithm = "x25519mlkem768", name = "X25519MLKEM768", position = 1, line = 2 },
   { algorithm = "ecdh-p384", name = "secp384r1", position = 2, line = 2 },
-  { reason = "config-indirection", name = "DEFAULT", line = 2 },
-  { algorithm = "dh", name = "ffdhe3072", line = 2 },
+  { reason = "config-indirection", name = "DEFAULT", role = "key-establishment", line = 2 },
+  { algorithm = "dh", name = "ffdhe3072", key_bits = 3072, line = 2 },
 ]

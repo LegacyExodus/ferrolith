@@ -48,6 +48,12 @@ struct Want {
     name: Option<String>,
     #[serde(default)]
     position: Option<u64>,
+    /// The role, compared only for a fact whose algorithm is unresolved: a
+    /// group-list member (`key-establishment`) or a listed directive (none).
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    key_bits: Option<u64>,
     line: u64,
 }
 
@@ -82,6 +88,8 @@ fn want(f: &Fact, symbol_too: bool) -> Want {
                 symbol: symbol_too.then(|| s.symbol.as_str().to_owned()),
                 name: None,
                 position: None,
+                role: None,
+                key_bits: None,
                 line,
             };
         }
@@ -95,6 +103,20 @@ fn want(f: &Fact, symbol_too: bool) -> Want {
     {
         Some(ParamValue::Text(t)) => Some(t.as_str().to_owned()),
         Some(ParamValue::Int(_)) | None => None,
+    };
+    let int = |key: &str| {
+        c.params
+            .iter()
+            .find(|(k, _)| k.as_str() == key)
+            .and_then(|(_, v)| match v.value {
+                Some(ParamValue::Int(n)) => Some(n),
+                Some(ParamValue::Text(_)) | None => None,
+            })
+    };
+    let role = if c.algorithm.value.is_none() {
+        c.role.value.map(|r| r.as_str().to_owned())
+    } else {
+        None
     };
     let position = c
         .params
@@ -118,6 +140,8 @@ fn want(f: &Fact, symbol_too: bool) -> Want {
             .flatten(),
         name: text("name"),
         position,
+        role,
+        key_bits: int("key-bits"),
         line,
     }
 }

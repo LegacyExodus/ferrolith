@@ -40,6 +40,8 @@ pub(crate) struct Use<'a> {
     pub(crate) tuple: Option<u64>,
     /// The AEAD mode of a TLS 1.3 suite.
     pub(crate) mode: Option<&'static str>,
+    /// A size the name fixes and the id does not (`ffdhe3072`).
+    pub(crate) key_bits: Option<u64>,
 }
 
 /// Writes the facts of one directive.
@@ -73,19 +75,42 @@ impl<'a> Draft<'a> {
     pub(crate) fn used(&self, sink: &mut FactSink<'_>, at: &Range<usize>, u: &Use<'_>) -> Result<(), ExtractError> {
         let bad = |_| ExtractError::Malformed { at: offset(at.start) };
         let mut params = self.params(Some(u.name));
-        let position = match u.position {
-            Some(p) => known(ParamValue::Int(p)),
-            None => Resolved::unknown(UnresolvedReason::ConfigIndirection),
-        };
-        params.insert(param("position"), position);
-        if let Some(t) = u.tuple {
-            params.insert(param("tuple"), known(ParamValue::Int(t)));
-        }
+        place(&mut params, u.position, u.tuple);
         if let Some(m) = u.mode {
             params.insert(param("mode"), known(ParamValue::Text(ParamText::new(m).map_err(bad)?)));
         }
+        if let Some(bits) = u.key_bits {
+            params.insert(param("key-bits"), known(ParamValue::Int(bits)));
+        }
         let algorithm = AlgorithmId::new(u.id).map_err(bad)?;
         self.push(sink, at, known(algorithm), known(u.role), params, Confidence::Proven)
+    }
+
+    /// A member of a group list that cannot be named: `DEFAULT`
+    /// (`config-indirection`) or a name with no registry id
+    /// (`unsupported-syntax`). The list states its role, so the role is
+    /// known; the algorithm is unresolved; it keeps its place, so an
+    /// assessment can tell whether it comes before a named group (ADR-0009
+    /// §3, "a list is open when a member cannot be named or placed").
+    pub(crate) fn member(
+        &self,
+        sink: &mut FactSink<'_>,
+        at: &Range<usize>,
+        reason: UnresolvedReason,
+        name: &str,
+        position: Option<u64>,
+        tuple: Option<u64>,
+    ) -> Result<(), ExtractError> {
+        let mut params = self.params(Some(name));
+        place(&mut params, position, tuple);
+        self.push(
+            sink,
+            at,
+            Resolved::unknown(reason),
+            known(Role::KeyEstablishment),
+            params,
+            Confidence::Unresolved { reason },
+        )
     }
 
     /// A directive or value that names no registry algorithm yet: listed
@@ -198,6 +223,19 @@ impl<'a> Draft<'a> {
             ],
         };
         Ok(sink.push(draft)?)
+    }
+}
+
+/// The `position` parameter (unresolved when the place cannot be known, as
+/// after `DEFAULT`) and the `tuple` parameter, when there is one.
+fn place(params: &mut BTreeMap<ParamName, Resolved<ParamValue>>, position: Option<u64>, tuple: Option<u64>) {
+    let position = match position {
+        Some(p) => known(ParamValue::Int(p)),
+        None => Resolved::unknown(UnresolvedReason::ConfigIndirection),
+    };
+    params.insert(param("position"), position);
+    if let Some(t) = tuple {
+        params.insert(param("tuple"), known(ParamValue::Int(t)));
     }
 }
 

@@ -40,6 +40,21 @@ pub(crate) fn group_id(name: &str) -> Option<&'static str> {
     })
 }
 
+/// The size a group's name fixes, for groups whose registry id does not
+/// (the `dh` family): the RFC 7919 finite-field groups, Appendix A
+/// (`ffdhe2048` is a 2048-bit prime, and so on). Curve and ML-KEM groups
+/// carry their size in their id.
+pub(crate) fn group_bits(name: &str) -> Option<u64> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "ffdhe2048" => 2048,
+        "ffdhe3072" => 3072,
+        "ffdhe4096" => 4096,
+        "ffdhe6144" => 6144,
+        "ffdhe8192" => 8192,
+        _ => return None,
+    })
+}
+
 /// One element of a group list, as configured.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Group {

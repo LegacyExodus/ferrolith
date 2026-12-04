@@ -118,16 +118,41 @@ pub(crate) fn reason(value: &str) -> UnresolvedReason {
 /// One fact per group of an OpenSSL group list, in its configured place (X20).
 pub(crate) fn groups(sink: &mut FactSink<'_>, d: &Draft<'_>, list: &Token<'_>) -> Result<(), ExtractError> {
     if list.text.contains('$') {
-        return d.listed(sink, &list.range, UnresolvedReason::ConfigIndirection, None);
+        // A variable: the whole list is one member that cannot be named or placed.
+        return d.member(
+            sink,
+            &list.range,
+            UnresolvedReason::ConfigIndirection,
+            &list.text,
+            None,
+            None,
+        );
     }
     for g in tls::groups(&list.text) {
         let range = list.inner(&g.name);
         let name = list.text.get(g.name.clone()).unwrap_or_default();
+        // DEFAULT and names with no registry id are members all the same: an
+        // assessment must see them to know the list is open (ADR-0009 §3).
         if g.default {
-            d.listed(sink, &range, UnresolvedReason::ConfigIndirection, Some(name))?;
+            d.member(
+                sink,
+                &range,
+                UnresolvedReason::ConfigIndirection,
+                name,
+                g.position,
+                Some(g.tuple),
+            )?;
             continue;
         }
         match tls::group_id(name) {
+            None => d.member(
+                sink,
+                &range,
+                UnresolvedReason::UnsupportedSyntax,
+                name,
+                g.position,
+                Some(g.tuple),
+            )?,
             Some(id) => d.used(
                 sink,
                 &range,
@@ -138,9 +163,9 @@ pub(crate) fn groups(sink: &mut FactSink<'_>, d: &Draft<'_>, list: &Token<'_>) -
                     position: g.position,
                     tuple: Some(g.tuple),
                     mode: None,
+                    key_bits: tls::group_bits(name),
                 },
             )?,
-            None => d.listed(sink, &range, UnresolvedReason::UnsupportedSyntax, Some(name))?,
         }
     }
     Ok(())
@@ -170,6 +195,7 @@ pub(crate) fn suites(sink: &mut FactSink<'_>, d: &Draft<'_>, list: &Token<'_>) -
                     position: Some(position),
                     tuple: None,
                     mode,
+                    key_bits: None,
                 };
                 d.used(sink, &range, &at(aead, Role::SymmetricEncryption, Some(mode)))?;
                 d.used(sink, &range, &at(hash, Role::Hash, None))?;

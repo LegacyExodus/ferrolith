@@ -88,7 +88,7 @@ impl Extractor for NginxConf {
         1
     }
 
-    /// A text file named `*.conf` or `nginx.conf*` in which a line starts
+    /// A text file named `*.conf` or `nginx.conf*` in which a statement starts
     /// with an nginx TLS directive written as a statement, not as `key =
     /// value` (which is PostgreSQL's and others' `ssl_ciphers = '…'`).
     fn accepts(&self, file: &FileInput<'_>) -> bool {
@@ -96,7 +96,9 @@ impl Extractor for NginxConf {
         if !file.is_text() || !(name.ends_with(".conf") || name.starts_with("nginx.conf")) {
             return false;
         }
-        file.bytes().split(|&b| b == b'\n').any(|line| {
+        // A statement starts a line or follows `{`, `;` or `}`, so one-line
+        // blocks (`server { ssl_ecdh_curve X25519; }`) count too.
+        file.bytes().split(|&b| matches!(b, b'\n' | b'{' | b';' | b'}')).any(|line| {
             let line = line.trim_ascii_start();
             let word_len = line
                 .iter()
@@ -122,9 +124,15 @@ impl Extractor for NginxConf {
             let d = Draft::new("nginx", &st.name.text, st.name.range.clone());
             match base {
                 "ssl_ecdh_curve" if st.name.text == base => match st.args.as_slice() {
-                    [list] if list.text == "auto" => {
-                        d.listed(sink, &list.range, UnresolvedReason::ConfigIndirection, None)?
-                    }
+                    // `auto`: the library's own list, a member that cannot be named.
+                    [list] if list.text == "auto" => d.member(
+                        sink,
+                        &list.range,
+                        UnresolvedReason::ConfigIndirection,
+                        "auto",
+                        None,
+                        None,
+                    )?,
                     [list] => groups(sink, &d, list)?,
                     _ => d.listed(sink, &st.name.range, UnresolvedReason::UnsupportedSyntax, None)?,
                 },

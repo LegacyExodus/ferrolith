@@ -1,12 +1,14 @@
 # Versions, cipher strings and MinProtocol are protocol settings (Q-E30).
-# Directives with a value but no registry algorithm or setting: listed (Q-E31).
+# A group list that cannot be named (auto, a variable, a name with no registry
+# id) gives key-establishment members (ADR-0009 §3). Other directives with a
+# value but no registry algorithm or setting: listed (Q-E31).
 facts = [
   { setting = "versions", values = ["tls1.2", "tls1.3"], symbol = "ssl_protocols", line = 1 },
   { setting = "cipher-selector", values = ["HIGH", "!aNULL", "!MD5"], symbol = "ssl_ciphers", line = 2 },
   { reason = "unsupported-syntax", symbol = "ssl_dhparam", line = 3 },
-  { reason = "config-indirection", symbol = "ssl_ecdh_curve", line = 4 },
-  { reason = "config-indirection", symbol = "ssl_ecdh_curve", line = 5 },
-  { reason = "unsupported-syntax", symbol = "ssl_ecdh_curve", name = "sect571r1", line = 6 },
+  { reason = "config-indirection", symbol = "ssl_ecdh_curve", name = "auto", role = "key-establishment", line = 4 },
+  { reason = "config-indirection", symbol = "ssl_ecdh_curve", name = "$curve", role = "key-establishment", line = 5 },
+  { reason = "unsupported-syntax", symbol = "ssl_ecdh_curve", name = "sect571r1", position = 1, role = "key-establishment", line = 6 },
   { setting = "min-version", values = ["tls1.2"], symbol = "ssl_conf_command", line = 7 },
   { reason = "unsupported-syntax", symbol = "ssl_future_thing", line = 8 },
   { reason = "config-indirection", symbol = "ssl_ciphers", line = 9 },
