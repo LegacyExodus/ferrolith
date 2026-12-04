@@ -34,7 +34,7 @@
 //! reason `no-context-signal` (ADR-0006).
 //!
 //! **Budgets** (R12). Each extractor refuses a file over `max_bytes`, any
-//! bracket nesting deeper than `max_depth` (and never deeper than
+//! nesting deeper than `max_depth` (brackets, and TOML's dotted headers and keys) (and never deeper than
 //! [`PARSER_DEPTH_CEILING`]), and more than `max_nodes` lockfile entries. It
 //! returns [`fx_core::ExtractError::LimitExceeded`] rather than skipping
 //! silently. Text that does not parse, and an entry that breaks the format,
