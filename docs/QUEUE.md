@@ -106,7 +106,7 @@ From [audits/2026-12-04-account-b.md](audits/2026-12-04-account-b.md). AB-01 to 
 | Id | Item | Needs | Paths | Done when | Status |
 |---|---|---|---|---|---|
 | AB-R | The audit report; Track B's stale rows (AB-05) | — | `docs/audits/2026-12-04-account-b.md`, `docs/QUEUE.md` (Track B rows) | Merged | done #23 |
-| AB-01 | A panicking extractor ends the scan: contain it to its file, as a `contract-violation` record | — | `crates/fx-pipeline` | One panicking file among many gives the facts of the rest, the same for 1 and N threads, and one ledger record | ready |
+| AB-01 | A panicking extractor ends the scan: contain it to its file, as a `contract-violation` record | — | `crates/fx-pipeline` | One panicking file among many gives the facts of the rest, the same for 1 and N threads, and one ledger record | done #24 |
 | AB-02 | Ledger paths over 4,096 characters on disk: fail the run (pipeline) or are cut without a mark (intake). One constructor that never fails | — | `crates/fx-intake`, `crates/fx-pipeline` | A tree with a long NFD path runs to the end; two long names that differ late give two records told apart | ready |
 | AB-03 | Prefilter recall: Solidity, PHP, Python `secrets`, Rust `rand` and Swift `SecKey` crypto passes nothing | — | `crates/fx-vocab` | A realistic file per language passes; each new term has a near-miss probe | ready |
 | AB-04 | TOML depth by dotted keys and headers is not counted (budget bypassed; deep files `malformed`) | — | `crates/fx-deps` | Dotted depth at the budget passes, one more is `limit-exceeded: depth`, for every TOML extractor | ready |
