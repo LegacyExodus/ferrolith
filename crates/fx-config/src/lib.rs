@@ -3,7 +3,12 @@
 //!
 //! | Extractor | Files | Reads |
 //! |---|---|---|
-//! | [`NginxConf`] (`config-nginx`) | `*.conf`, `nginx.conf*` with an nginx TLS directive | `ssl_ecdh_curve`, `ssl_conf_command` `Groups`, `Curves`, `Ciphersuites`; every other TLS directive is listed or named in [`nginx::NOT_ALGORITHMS`] |
+//! | [`NginxConf`] (`config-nginx`) | `*.conf`, `nginx.conf*` with an nginx TLS directive | `ssl_ecdh_curve`, `ssl_conf_command` `Groups`, `Curves`, `ECDHParameters`, `Ciphersuites`; every other TLS directive is listed or named in [`nginx::NOT_ALGORITHMS`] |
+//! | [`ApacheConf`] (`config-apache`) | `*.conf`, `*.conf.in`, `.htaccess` with a `mod_ssl` directive | `SSLOpenSSLConfCmd` (as above), `SSLCipherSuite TLSv1.3 …`; the rest listed or in [`apache::NOT_ALGORITHMS`] |
+//! | [`HaproxyCfg`] (`config-haproxy`) | `*.cfg`, `haproxy.cfg*` with a TLS keyword or option | `ssl-default-{bind,server}-curves` and `-ciphersuites`; `bind`/`server` `curves`, `ecdhe`, `ciphersuites`; the rest listed or in [`haproxy::NOT_ALGORITHMS`] |
+//!
+//! No two extractors accept one file: nginx's directives are `ssl_…`,
+//! `mod_ssl`'s `SSL…` (letters only), and HAProxy reads `.cfg` files.
 //!
 //! **Facts.** A group, curve or TLS 1.3 suite is a `crypto-use` fact with its
 //! registry id, its `position` in the list (X20: the first is preferred, the
@@ -13,8 +18,9 @@
 //! variable; an unknown name) is a `crypto-use` with an unresolved algorithm
 //! and the directive as `symbol` (Q-E31), so nothing is silent (R2).
 //!
-//! **Budgets** (R12): `max_bytes` before parsing, `max_depth` block nesting,
-//! `max_nodes` statements. Includes are never followed (R11).
+//! **Budgets** (R12): `max_bytes` before parsing, `max_depth` block or
+//! section nesting, `max_nodes` statements or lines. No reader recurses, and
+//! includes are never followed (R11).
 
 pub mod apache;
 mod common;
