@@ -74,6 +74,12 @@ pub const RULES: &[&str] = &["cnsa2.kex", "ir8547.sig-dates", "nsa.inventory"];
 pub const CLAUSES: &[&str] = &["cnsa-2.0/kex", "ir-8547/sig", "nsa-pp-26-4956/action-1"];
 pub const PROFILES: &[&str] = &["cnsa-2.0", "ir-8547"];
 pub const DATES: &[&str] = &["2025-01-01", "2030-12-31", "2035-01-01"];
+pub const TIMES: &[&str] = &[
+    "2024-02-29T00:00:00Z",
+    "2030-12-31T23:59:59Z",
+    "2049-12-31T23:59:59Z",
+    "2016-12-31T23:59:60Z",
+];
 
 pub fn text(rng: &mut Rng, lines: usize, crlf: bool) -> Vec<u8> {
     let eol = if crlf { "\r\n" } else { "\n" };
@@ -116,6 +122,28 @@ pub fn resolved<T>(rng: &mut Rng, make: impl FnOnce(&mut Rng) -> T) -> Resolved<
 }
 
 pub fn payload(rng: &mut Rng) -> Payload {
+    if rng.chance(5) {
+        return Payload::ProtocolSetting(protocol_setting(rng));
+    }
+    if rng.chance(5) {
+        return Payload::Certificate(Certificate {
+            sha256: Digest256::of(&rng.next().to_be_bytes()),
+            format: *rng.pick(CertFormat::ALL),
+            not_before: Timestamp::new(*rng.pick(TIMES)).expect("time"),
+            not_after: Timestamp::new(*rng.pick(TIMES)).expect("time"),
+            basic_constraints: if rng.chance(3) {
+                None
+            } else {
+                Some(BasicConstraints {
+                    ca: rng.chance(2),
+                    path_len: rng.chance(2).then(|| u32::try_from(rng.next() % 4).unwrap_or(0)),
+                })
+            },
+            self_issued: rng.chance(2),
+            mtc_proof: rng.chance(4),
+            mtc_authority: rng.chance(4),
+        });
+    }
     if rng.chance(4) {
         return Payload::Dependency(Dependency {
             ecosystem: *rng.pick(Ecosystem::ALL),
@@ -387,6 +415,101 @@ pub fn fixed_fact() -> Fact {
         }],
     };
     let mut facts = run(&path, FIXED_TEXT, false, vec![draft]).expect("one fact");
+    facts.pop().expect("one fact")
+}
+
+pub const FIXED_CERT_TEXT: &[u8] = b"# root\n-----BEGIN CERTIFICATE-----\nMIIBAA==\n-----END CERTIFICATE-----\n";
+
+/// A valid protocol setting: the versions belong to the protocol, and the
+/// setting decides which list is filled (Q-E30).
+pub fn protocol_setting(rng: &mut Rng) -> ProtocolSetting {
+    let protocol = *rng.pick(&[UsageContext::Tls, UsageContext::Ipsec]);
+    let own: Vec<ProtocolVersion> = ProtocolVersion::ALL
+        .iter()
+        .copied()
+        .filter(|v| v.protocol() == protocol)
+        .collect();
+    let setting = *rng.pick(Setting::ALL);
+    let (versions, items) = match setting {
+        Setting::Versions => ((0..=rng.below(3)).map(|_| *rng.pick(&own)).collect(), vec![]),
+        Setting::MinVersion | Setting::MaxVersion => (vec![*rng.pick(&own)], vec![]),
+        Setting::CipherSelector => (
+            vec![],
+            (0..=rng.below(3))
+                .map(|_| ParamText::new(*rng.pick(SELECTOR_TOKENS)).expect("token"))
+                .collect(),
+        ),
+    };
+    ProtocolSetting {
+        protocol,
+        setting,
+        versions,
+        items,
+        symbol: Symbol::new(*rng.pick(&["ssl_protocols", "MinProtocol", "SSLCipherSuite", "version"])).expect("symbol"),
+    }
+}
+
+pub const SELECTOR_TOKENS: &[&str] = &["HIGH", "!aNULL", "!MD5", "DEFAULT@SECLEVEL=2", "ECDHE+AESGCM", "-3DES"];
+
+pub const FIXED_CONF_TEXT: &[u8] = b"server {\n    ssl_protocols TLSv1 TLSv1.2;\n}\n";
+
+/// One hand-built protocol-setting fact (Q-E30), for golden ids and strictness tests.
+pub fn fixed_protocol_setting_fact() -> Fact {
+    let path = RelPath::new("deploy/nginx.conf").expect("path");
+    let text = std::str::from_utf8(FIXED_CONF_TEXT).expect("utf-8");
+    let directive = "ssl_protocols TLSv1 TLSv1.2;";
+    let start = text.find(directive).expect("directive") as u64;
+    let range = ByteRange::new(start, start + directive.len() as u64).expect("range");
+    let draft = FactDraft {
+        range,
+        payload: Payload::ProtocolSetting(ProtocolSetting {
+            protocol: UsageContext::Tls,
+            setting: Setting::Versions,
+            versions: vec![ProtocolVersion::Tls10, ProtocolVersion::Tls12],
+            items: vec![],
+            symbol: Symbol::new("ssl_protocols").expect("symbol"),
+        }),
+        context: Resolved::known(UsageContext::Tls, Via::Config, Confidence::Proven).expect("known"),
+        confidence: Confidence::Proven,
+        derivation: vec![DraftStep {
+            step: StepId::new("config.nginx.directive").expect("step"),
+            range: Some(range),
+        }],
+    };
+    let mut facts = run(&path, FIXED_CONF_TEXT, false, vec![draft]).expect("one fact");
+    facts.pop().expect("one fact")
+}
+
+/// One hand-built certificate fact (Q-E8), for golden ids and strictness tests.
+pub fn fixed_certificate_fact() -> Fact {
+    let path = RelPath::new("certs/root.pem").expect("path");
+    let text = std::str::from_utf8(FIXED_CERT_TEXT).expect("utf-8");
+    let start = text.find("-----BEGIN").expect("begin") as u64;
+    let last = "-----END CERTIFICATE-----";
+    let end = (text.find(last).expect("end") + last.len()) as u64;
+    let draft = FactDraft {
+        range: ByteRange::new(start, end).expect("range"),
+        payload: Payload::Certificate(Certificate {
+            sha256: Digest256::of(b"ferrolith/golden-certificate"),
+            format: CertFormat::Pem,
+            not_before: Timestamp::new("2024-02-29T00:00:00Z").expect("time"),
+            not_after: Timestamp::new("2049-12-31T23:59:59Z").expect("time"),
+            basic_constraints: Some(BasicConstraints {
+                ca: true,
+                path_len: Some(1),
+            }),
+            self_issued: true,
+            mtc_proof: false,
+            mtc_authority: false,
+        }),
+        context: Resolved::known(UsageContext::X509Pki, Via::Structure, Confidence::Proven).expect("known"),
+        confidence: Confidence::Proven,
+        derivation: vec![DraftStep {
+            step: StepId::new("x509.certificate").expect("step"),
+            range: Some(ByteRange::new(start, end).expect("range")),
+        }],
+    };
+    let mut facts = run(&path, FIXED_CERT_TEXT, false, vec![draft]).expect("one fact");
     facts.pop().expect("one fact")
 }
 

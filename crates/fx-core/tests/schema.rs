@@ -7,7 +7,10 @@ use proptest::prelude::*;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use support::validator::Validator;
-use support::{Rng, finding, fixed_fact, fixed_finding, pack_record, run, sample};
+use support::{
+    Rng, finding, fixed_certificate_fact, fixed_fact, fixed_finding, fixed_protocol_setting_fact, pack_record, run,
+    sample,
+};
 
 thread_local! {
     static SCHEMA: Validator = Validator::new(schema::BUNDLE).expect("the bundle uses only supported keywords");
@@ -94,6 +97,12 @@ fn every_vocabulary_matches_the_schema() {
     assert_eq!(list("Via"), wire(Via::ALL, Via::as_str));
     assert_eq!(list("Role"), wire(Role::ALL, Role::as_str));
     assert_eq!(list("Ecosystem"), wire(Ecosystem::ALL, Ecosystem::as_str));
+    assert_eq!(list("CertFormat"), wire(CertFormat::ALL, CertFormat::as_str));
+    assert_eq!(list("Setting"), wire(Setting::ALL, Setting::as_str));
+    assert_eq!(
+        list("ProtocolVersion"),
+        wire(ProtocolVersion::ALL, ProtocolVersion::as_str)
+    );
     assert_eq!(list("Compliance"), wire(Compliance::ALL, Compliance::as_str));
     assert_eq!(list("Severity"), wire(Severity::ALL, Severity::as_str));
     assert_eq!(list("Effect"), wire(Effect::ALL, Effect::as_str));
@@ -241,6 +250,375 @@ fn bad_facts_are_refused_by_both_the_schema_and_fx_core() {
         mutate(&mut bad);
         assert!(validate("#/$defs/Fact", &bad).is_err(), "schema accepted: {name}");
         assert!(rust_refuses::<Fact>(&bad, Fact::check), "fx-core accepted: {name}");
+    }
+}
+
+/// Q-E8: the certificate kind is as strict as the others.
+#[test]
+fn bad_certificates_are_refused_by_both_the_schema_and_fx_core() {
+    let good = serde_json::to_value(fixed_certificate_fact()).expect("json");
+    assert_eq!(validate("#/$defs/Fact", &good), Ok(()));
+    assert!(!rust_refuses::<Fact>(&good, Fact::check));
+
+    let mutations: &[Mutation] = &[
+        ("unknown certificate field", |v| v["payload"]["subject"] = json!("CN=x")),
+        ("unknown basic-constraints field", |v| {
+            v["payload"]["basic_constraints"]["critical"] = json!(true)
+        }),
+        ("missing not_after", |v| {
+            v["payload"].as_object_mut().map(|o| o.remove("not_after"));
+        }),
+        ("missing self_issued", |v| {
+            v["payload"].as_object_mut().map(|o| o.remove("self_issued"));
+        }),
+        ("missing ca", |v| {
+            v["payload"]["basic_constraints"]
+                .as_object_mut()
+                .map(|o| o.remove("ca"));
+        }),
+        ("bad format", |v| v["payload"]["format"] = json!("PEM")),
+        ("uppercase fingerprint", |v| {
+            v["payload"]["sha256"] = json!("AB".repeat(32))
+        }),
+        ("short fingerprint", |v| v["payload"]["sha256"] = json!("ab")),
+        ("date without time", |v| v["payload"]["not_after"] = json!("2049-12-31")),
+        ("offset instead of Z", |v| {
+            v["payload"]["not_after"] = json!("2049-12-31T23:59:59+00:00")
+        }),
+        ("fractional seconds", |v| {
+            v["payload"]["not_before"] = json!("2024-02-29T00:00:00.5Z")
+        }),
+        ("hour 24", |v| {
+            v["payload"]["not_before"] = json!("2024-02-29T24:00:00Z")
+        }),
+        ("flag as a string", |v| v["payload"]["self_issued"] = json!("true")),
+        ("flag as a number", |v| v["payload"]["mtc_proof"] = json!(0)),
+        ("negative path length", |v| {
+            v["payload"]["basic_constraints"]["path_len"] = json!(-1)
+        }),
+        ("path length over u32", |v| {
+            v["payload"]["basic_constraints"]["path_len"] = json!(4_294_967_296_u64)
+        }),
+        ("certificate fields on a crypto-use", |v| {
+            v["payload"]["kind"] = json!("crypto-use")
+        }),
+    ];
+    for (name, mutate) in mutations {
+        let mut bad = good.clone();
+        mutate(&mut bad);
+        assert!(validate("#/$defs/Fact", &bad).is_err(), "schema accepted: {name}");
+        assert!(rust_refuses::<Fact>(&bad, Fact::check), "fx-core accepted: {name}");
+    }
+
+    // Calendar days and ids that match content: fx-core only.
+    let only_fx_core: &[Mutation] = &[
+        ("no such day", |v| {
+            v["payload"]["not_after"] = json!("2049-02-30T00:00:00Z")
+        }),
+        ("not a leap year", |v| {
+            v["payload"]["not_before"] = json!("2023-02-29T00:00:00Z")
+        }),
+        ("id that does not match content", |v| {
+            v["payload"]["self_issued"] = json!(false)
+        }),
+    ];
+    for (name, mutate) in only_fx_core {
+        let mut bad = good.clone();
+        mutate(&mut bad);
+        assert!(rust_refuses::<Fact>(&bad, Fact::check), "fx-core accepted: {name}");
+    }
+}
+
+/// Q-E30: the protocol-setting kind is as strict as the others.
+#[test]
+fn bad_protocol_settings_are_refused_by_both_the_schema_and_fx_core() {
+    let good = serde_json::to_value(fixed_protocol_setting_fact()).expect("json");
+    assert_eq!(validate("#/$defs/Fact", &good), Ok(()));
+    assert!(!rust_refuses::<Fact>(&good, Fact::check));
+
+    let mutations: &[Mutation] = &[
+        ("protocol ssh", |v| v["payload"]["protocol"] = json!("ssh")),
+        ("protocol code-signing", |v| {
+            v["payload"]["protocol"] = json!("code-signing")
+        }),
+        ("unknown field", |v| v["payload"]["value"] = json!("TLSv1.2")),
+        ("unknown setting", |v| v["payload"]["setting"] = json!("protocols")),
+        ("version tls1.4", |v| v["payload"]["versions"] = json!(["tls1.4"])),
+        ("version as written", |v| v["payload"]["versions"] = json!(["TLSv1.2"])),
+        ("whitespace in an item", |v| {
+            v["payload"]["items"] = json!(["HIGH !aNULL"])
+        }),
+        ("empty item", |v| v["payload"]["items"] = json!([""])),
+        ("missing symbol", |v| {
+            v["payload"].as_object_mut().map(|o| o.remove("symbol"));
+        }),
+        ("missing items", |v| {
+            v["payload"].as_object_mut().map(|o| o.remove("items"));
+        }),
+        ("missing versions", |v| {
+            v["payload"].as_object_mut().map(|o| o.remove("versions"));
+        }),
+        ("setting fields on a dependency", |v| {
+            v["payload"]["kind"] = json!("dependency")
+        }),
+    ];
+    for (name, mutate) in mutations {
+        let mut bad = good.clone();
+        mutate(&mut bad);
+        assert!(validate("#/$defs/Fact", &bad).is_err(), "schema accepted: {name}");
+        assert!(rust_refuses::<Fact>(&bad, Fact::check), "fx-core accepted: {name}");
+    }
+
+    // Which list is filled, and versions of the right protocol: fx-core only.
+    // Each mutation keeps the id honest, so `check` refuses the shape itself.
+    let only_fx_core: &[Mutation] = &[
+        ("min-version with two versions", |v| {
+            v["payload"]["setting"] = json!("min-version")
+        }),
+        ("versions with none", |v| v["payload"]["versions"] = json!([])),
+        ("versions with an item", |v| v["payload"]["items"] = json!(["HIGH"])),
+        ("cipher-selector with versions", |v| {
+            v["payload"]["setting"] = json!("cipher-selector");
+            v["payload"]["items"] = json!(["HIGH"]);
+        }),
+        ("an ipsec version under tls", |v| {
+            v["payload"]["versions"] = json!(["tls1.2", "ikev2"])
+        }),
+        ("a tls version under ipsec", |v| {
+            v["payload"]["protocol"] = json!("ipsec")
+        }),
+    ];
+    for (name, mutate) in only_fx_core {
+        let mut bad = good.clone();
+        mutate(&mut bad);
+        assert!(
+            validate("#/$defs/Fact", &bad).is_ok(),
+            "the schema refused {name}, so it is not fx-core only"
+        );
+        let fact: Fact = serde_json::from_value(bad).expect("well-formed");
+        let reid = Fact {
+            id: Fact::compute_id(&fact.file, &fact.span.digest, fact.occurrence, &fact.payload),
+            ..fact
+        };
+        let err = reid.check().expect_err(name);
+        assert_eq!(
+            err.what(),
+            "ProtocolSetting",
+            "{name}: refused for the wrong reason: {err}"
+        );
+    }
+
+    let mut moved = good.clone();
+    moved["payload"]["versions"] = json!(["tls1.2", "tls1.0"]);
+    assert!(
+        rust_refuses::<Fact>(&moved, Fact::check),
+        "fx-core accepted an id that does not match content"
+    );
+}
+
+/// Q-E30: every protocol-setting value is part of the id, including the order
+/// written: a selector's order is its preference.
+#[test]
+fn every_protocol_setting_value_changes_the_id() {
+    let base = fixed_protocol_setting_fact();
+    let Payload::ProtocolSetting(s) = &base.payload else {
+        panic!("a protocol setting")
+    };
+    let text = |t: &str| ParamText::new(t).expect("item");
+    let changes: Vec<(&str, ProtocolSetting)> = vec![
+        (
+            "protocol",
+            ProtocolSetting {
+                protocol: UsageContext::Ipsec,
+                versions: vec![ProtocolVersion::Ikev2],
+                ..s.clone()
+            },
+        ),
+        (
+            "setting",
+            ProtocolSetting {
+                setting: Setting::MinVersion,
+                versions: vec![ProtocolVersion::Tls12],
+                ..s.clone()
+            },
+        ),
+        (
+            "version order",
+            ProtocolSetting {
+                versions: vec![ProtocolVersion::Tls12, ProtocolVersion::Tls10],
+                ..s.clone()
+            },
+        ),
+        (
+            "one version fewer",
+            ProtocolSetting {
+                versions: vec![ProtocolVersion::Tls12],
+                ..s.clone()
+            },
+        ),
+        (
+            "dtls",
+            ProtocolSetting {
+                versions: vec![ProtocolVersion::Dtls12],
+                ..s.clone()
+            },
+        ),
+        (
+            "symbol",
+            ProtocolSetting {
+                symbol: Symbol::new("SSLProtocol").expect("symbol"),
+                ..s.clone()
+            },
+        ),
+        (
+            "selector",
+            ProtocolSetting {
+                setting: Setting::CipherSelector,
+                versions: vec![],
+                items: vec![text("HIGH"), text("!aNULL")],
+                ..s.clone()
+            },
+        ),
+        (
+            "selector order",
+            ProtocolSetting {
+                setting: Setting::CipherSelector,
+                versions: vec![],
+                items: vec![text("!aNULL"), text("HIGH")],
+                ..s.clone()
+            },
+        ),
+        // Items are separate fields, so joining two never collides with one.
+        (
+            "selector joined",
+            ProtocolSetting {
+                setting: Setting::CipherSelector,
+                versions: vec![],
+                items: vec![text("HIGH!aNULL")],
+                ..s.clone()
+            },
+        ),
+    ];
+    let mut seen = std::collections::BTreeSet::from([base.id]);
+    for (name, changed) in changes {
+        changed
+            .check()
+            .unwrap_or_else(|e| panic!("{name} is not a valid setting: {e}"));
+        let id = Fact::compute_id(
+            &base.file,
+            &base.span.digest,
+            base.occurrence,
+            &Payload::ProtocolSetting(changed),
+        );
+        assert!(seen.insert(id), "changing {name} kept an id already seen");
+    }
+}
+
+/// Q-E8: every certificate value is part of the fact's identity, so two
+/// certificates that differ anywhere never share an id.
+#[test]
+fn every_certificate_value_changes_the_id() {
+    let base = fixed_certificate_fact();
+    let Payload::Certificate(c) = &base.payload else {
+        panic!("a certificate")
+    };
+    let changes: Vec<(&str, Certificate)> = vec![
+        (
+            "sha256",
+            Certificate {
+                sha256: Digest256::of(b"other"),
+                ..c.clone()
+            },
+        ),
+        (
+            "format",
+            Certificate {
+                format: CertFormat::Der,
+                ..c.clone()
+            },
+        ),
+        (
+            "not_before",
+            Certificate {
+                not_before: Timestamp::new("2024-02-29T00:00:01Z").expect("t"),
+                ..c.clone()
+            },
+        ),
+        (
+            "not_after",
+            Certificate {
+                not_after: Timestamp::new("2049-12-31T23:59:58Z").expect("t"),
+                ..c.clone()
+            },
+        ),
+        (
+            "no basic constraints",
+            Certificate {
+                basic_constraints: None,
+                ..c.clone()
+            },
+        ),
+        (
+            "ca false",
+            Certificate {
+                basic_constraints: Some(BasicConstraints {
+                    ca: false,
+                    path_len: Some(1),
+                }),
+                ..c.clone()
+            },
+        ),
+        (
+            "no path length",
+            Certificate {
+                basic_constraints: Some(BasicConstraints {
+                    ca: true,
+                    path_len: None,
+                }),
+                ..c.clone()
+            },
+        ),
+        (
+            "path length 0",
+            Certificate {
+                basic_constraints: Some(BasicConstraints {
+                    ca: true,
+                    path_len: Some(0),
+                }),
+                ..c.clone()
+            },
+        ),
+        (
+            "self_issued",
+            Certificate {
+                self_issued: false,
+                ..c.clone()
+            },
+        ),
+        (
+            "mtc_proof",
+            Certificate {
+                mtc_proof: true,
+                ..c.clone()
+            },
+        ),
+        (
+            "mtc_authority",
+            Certificate {
+                mtc_authority: true,
+                ..c.clone()
+            },
+        ),
+    ];
+    let mut seen = std::collections::BTreeSet::from([base.id]);
+    for (name, changed) in changes {
+        let id = Fact::compute_id(
+            &base.file,
+            &base.span.digest,
+            base.occurrence,
+            &Payload::Certificate(changed),
+        );
+        assert!(seen.insert(id), "changing {name} kept an id already seen");
     }
 }
 

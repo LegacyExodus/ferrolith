@@ -75,7 +75,7 @@ out/
 ```text
 Fact {
   id: FactId,               // SHA-256/128 over kind, NFC path, span digest, payload values, occurrence (ADR-0007)
-  kind: FactKind,           // CryptoCall, CertInfo, TlsSetting, DepVersion, ConfigKey, Summary...
+  kind: FactKind,           // crypto-use | dependency | certificate | protocol-setting (schema 1.1); new kinds are additive
   file: RelPath,            // '/' separators, NFC for ids (raw bytes kept for digests)
   span: Span,               // byte offsets in the LF view, line:col, SHA-256 of the covered bytes
   occurrence: u32,          // numbers identical uses in one file by position; never merged (R2)

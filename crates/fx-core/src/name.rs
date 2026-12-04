@@ -109,6 +109,35 @@ string_type! {
     pub struct Text, max = 1000, check = text;
 }
 
+/// `YYYY-MM-DDTHH:MM:SSZ`, a real calendar day. Second 60 is allowed for a
+/// leap second, as RFC 3339 allows it.
+pub(crate) fn timestamp(value: &str) -> Result<(), String> {
+    let b = value.as_bytes();
+    let shape = b.len() == 20 && b[10] == b'T' && b[13] == b':' && b[16] == b':' && b[19] == b'Z';
+    let day = value
+        .get(..10)
+        .filter(|_| shape)
+        .ok_or_else(|| format!("{value:?} is not YYYY-MM-DDTHH:MM:SSZ"))?;
+    crate::pack::date(day)?;
+    let two = |at: usize| -> Result<u32, String> {
+        match (b[at], b[at + 1]) {
+            (hi @ b'0'..=b'9', lo @ b'0'..=b'9') => Ok(u32::from(hi - b'0') * 10 + u32::from(lo - b'0')),
+            _ => Err(format!("{value:?} is not YYYY-MM-DDTHH:MM:SSZ")),
+        }
+    };
+    let (hour, minute, second) = (two(11)?, two(14)?, two(17)?);
+    if hour > 23 || minute > 59 || second > 60 {
+        return Err(format!("{value:?} has no time {hour:02}:{minute:02}:{second:02}"));
+    }
+    Ok(())
+}
+
+string_type! {
+    /// A UTC time to the second, `YYYY-MM-DDTHH:MM:SSZ`: the precision of
+    /// X.509 validity times (RFC 5280 §4.1.2.5 requires seconds and UTC).
+    pub struct Timestamp, max = 20, check = timestamp;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,6 +172,36 @@ mod tests {
         // Lengths count characters, as JSON Schema does.
         assert!(Symbol::new("é".repeat(256)).is_ok());
         assert!(Symbol::new("é".repeat(257)).is_err());
+    }
+
+    #[test]
+    fn timestamps_are_utc_seconds_on_real_days() {
+        for ok in [
+            "2030-12-31T23:59:59Z",
+            "2024-02-29T00:00:00Z",
+            "2016-12-31T23:59:60Z",
+            "9999-12-31T23:59:59Z",
+        ] {
+            assert!(Timestamp::new(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "",
+            "2030-12-31",
+            "2030-12-31T23:59:59",
+            "2030-12-31 23:59:59Z",
+            "2030-12-31T23:59:59+00:00",
+            "2030-12-31T23:59:59.5Z",
+            "2023-02-29T00:00:00Z",
+            "2030-13-01T00:00:00Z",
+            "2030-12-31T24:00:00Z",
+            "2030-12-31T23:60:00Z",
+            "2030-12-31T23:59:61Z",
+            "2030-12-31T2a:59:59Z",
+            "2030-12-31T23:59:5éZ",
+            "203é-12-31T23:59:59Z",
+        ] {
+            assert!(Timestamp::new(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

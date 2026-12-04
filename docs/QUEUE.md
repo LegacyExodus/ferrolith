@@ -56,7 +56,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-03 | `fx-packs`: loader, digest, NSA PP-26-4956 records | W0-1, W0-11; Q-E7 (TOML) | `crates/fx-packs`, `packs/nsa/` | Every record cites its section | done #7 |
 | A-04 | IR 8547 records with dates, from [docs/standards/nist-ir-8547.md](standards/nist-ir-8547.md) (only clauses read; each "Reading" there confirmed first) | A-03, W0-7 | `packs/` | Reviewed by the partner | blocked: W0-7 |
 | A-04b | CNSA 2.0 and 1.0 records | A-03, W0-7b | `packs/` | Reviewed by the partner | blocked: W0-7b |
-| A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts; a test fails if any built-in pack names a rule id it does not implement | ready |
+| A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views. Joins a certificate's `crypto-use` facts to its `certificate` fact on `cert-sha256` (Q-E8), so root-only rules (NSA `a3-root-*`) match roots, not every `x509-pki` key; a cipher selector (Q-E30) is unknown to algorithm rules, never compliant | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts; a test fails if any built-in pack names a rule id it does not implement | ready |
 | A-06 | Pipeline: rayon workers, bounded channel, shard writer, k-way merge (ADR-0002). ARCHITECTURE §3 names no crate for it; the proposal is `fx-pipeline` | A-01 | `crates/fx-pipeline` | `--threads 1` equals N threads byte for byte | done #20 |
 | A-07 | Determinism matrix job | A-06 | `.github/` | Required and green | blocked: A-06 |
 | A-08 | `fx-report`: findings JSON and NDJSON, CSV inventory | A-05 | `crates/fx-report` | Schema-validated | blocked: A-05 |
@@ -86,7 +86,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 
 | Id | Item | Needs | Paths | Done when | Status |
 |---|---|---|---|---|---|
-| B-01 | `fx-x509`: PEM and DER certificates, keys, CSRs; ML-DSA key encodings; MTC recognition (X21) | W0-1; Q-E8 | `crates/fx-x509`, `probes/x509/` | Probe pairs per rule | blocked: Q-E8 |
+| B-01 | `fx-x509`: PEM and DER certificates, keys, CSRs; ML-DSA key encodings; MTC recognition (X21) | W0-1; Q-E8 (decided: `certificate` plus one `crypto-use` per algorithm, ADR-0007 §7) | `crates/fx-x509`, `probes/x509/` | Probe pairs per rule | ready |
 | B-02 | `fx-config`: nginx, Apache, HAProxy, `openssl.cnf`, `sshd_config`, strongSwan; PQ group order (X20) | W0-1 | `crates/fx-config`, `probes/config/` | Unknown directives listed, not ignored | ready |
 | B-03 | `fx-config`: Kubernetes ingress, `java.security`, Spring TLS | B-02 | `crates/fx-config`, `probes/config/` | Probes pass | blocked: B-02 |
 | B-04 | `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock` | W0-1 | `crates/fx-deps`, `probes/deps/` | Exact versions, no network; probe pairs per rule; agrees with an independent reader on real lockfiles | done #16 |
