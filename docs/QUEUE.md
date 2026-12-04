@@ -26,6 +26,8 @@ The one list of work that people and agents claim. [PLAN.md](PLAN.md) says what 
 
 Rows sit on separate lines, so two PRs that change two different rows merge cleanly.
 
+**A PR that finishes an item or decides a question also updates the rows that wait on it.** A row is `blocked:` exactly the open items and questions it needs, and becomes `ready` when the last is done. CI's `queue` job (`node .github/scripts/queue-check.mjs`) refuses a row blocked on a done item or a decided question, a `ready` row that needs open work, and a blocked row that leaves out an open need (audit AB-05).
+
 ---
 
 ## 2. Week 0
@@ -54,11 +56,11 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-01 | `fx-intake`: byte-sorted walk, path classes, byte budget, skip ledger, symlinks, case and normalization collisions (D3, D13-D15) | W0-1; Q-E5, Q-E6 (defaults proposed in the PR) | `crates/fx-intake` | Hostile-repo tests pass on 3 OSes | done #4 |
 | A-02 | `fx-vocab`: Aho-Corasick prefilter over API names, OIDs, PEM headers and algorithm strings | W0-1 | `crates/fx-vocab` | No probe's file is ever filtered out | done #11 |
 | A-03 | `fx-packs`: loader, digest, NSA PP-26-4956 records | W0-1, W0-11; Q-E7 (TOML) | `crates/fx-packs`, `packs/nsa/` | Every record cites its section | done #7 |
-| A-04 | IR 8547 records with dates, from [docs/standards/nist-ir-8547.md](standards/nist-ir-8547.md) (only clauses read; each "Reading" there confirmed first) | A-03, W0-7 | `packs/` | Reviewed by the partner | blocked: W0-7 |
+| A-04 | IR 8547 records with dates, from [docs/standards/nist-ir-8547.md](standards/nist-ir-8547.md) (only clauses read; each "Reading" there confirmed first) | A-03, W0-7 | `packs/` | Reviewed by the partner | ready |
 | A-04b | CNSA 2.0 and 1.0 records | A-03, W0-7b | `packs/` | Reviewed by the partner | blocked: W0-7b |
 | A-05 | `fx-assess`: rules, three-state compliance, integer scores, both views | A-03 | `crates/fx-assess` | Snapshot tests over hand-made facts; a test fails if any built-in pack names a rule id it does not implement | ready |
 | A-06 | Pipeline: rayon workers, bounded channel, shard writer, k-way merge (ADR-0002). ARCHITECTURE §3 names no crate for it; the proposal is `fx-pipeline` | A-01 | `crates/fx-pipeline` | `--threads 1` equals N threads byte for byte | done #20 |
-| A-07 | Determinism matrix job | A-06 | `.github/` | Required and green | blocked: A-06 |
+| A-07 | Determinism matrix job | A-06 | `.github/` | Required and green | ready |
 | A-08 | `fx-report`: findings JSON and NDJSON, CSV inventory | A-05 | `crates/fx-report` | Schema-validated | blocked: A-05 |
 | A-09 | CycloneDX 1.7 CBOM and SARIF 2.1.0 | A-08 | `crates/fx-report` | Valid against the official schemas | blocked: A-08 |
 | A-10 | HTML report | A-08 | `crates/fx-report` | Sample report reviewed by both | blocked: A-08 |
@@ -68,11 +70,11 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-14 | `fx-mcp`, read-only | A-11 | `crates/fx-mcp` | Driven end to end by Claude Code | blocked: A-11 |
 | A-15 | Linux self-sandbox; network-deny test | A-11 | `crates/fx-cli` | Sandbox test green | blocked: A-11 |
 | A-16 | `fx-vocab` spelling map: surface spellings, JOSE and TLS names, OIDs → registry ids, with the role where a name alone is ambiguous (ADR-0008 §4) | A-02 | `crates/fx-vocab` | Every mapped id is registered; each table cites its source (RFC 7518, IANA TLS groups, OID registries) | ready |
-| A-17 | `prefilter-recall` gate: run the corpus with the prefilter on and off and compare the facts; add the job to `docs/CI-CD.md` | A-02, A-06, B-07 | `crates/fx-pipeline/tests/`, `.github/`, `docs/CI-CD.md` | The facts are byte-identical; the job is required in CI | blocked: A-06, B-07 |
+| A-17 | `prefilter-recall` gate: run the corpus with the prefilter on and off and compare the facts; add the job to `docs/CI-CD.md` | A-02, A-06, B-07 | `crates/fx-pipeline/tests/`, `.github/`, `docs/CI-CD.md` | The facts are byte-identical; the job is required in CI | blocked: B-07 |
 | A-18 | Release: `release.yml` builds static binaries for 3 OSes, SHA-256 checksums, artifact attestations, our own SBOM and CBOM; draft release only (PLAN §10.1) | A-11 | `.github/workflows/release.yml`, `Cargo.toml` (dist metadata) | A test tag gives artifacts that `gh attestation verify` accepts and whose checksums match | blocked: A-11 |
-| A-19 | GitHub Action: download, verify, scan, SARIF upload, job summary with denominators, policy gate (PLAN §10.2) | A-09, A-18 | `action/`, `.github/workflows/action-selftest.yml` | Self-test green on 3 OSes; a tampered checksum fails it; held-back results are counted by rule | blocked: A-18 |
-| A-20 | `fx-stack`: the stack profile, `stack.json` and its schema (PLAN §10.4) | A-06, B-04, B-05 | `crates/fx-stack` | Snapshot tests on the corpus; every count prints its denominator; manifest-only dependencies are `declared` | blocked: A-06 |
-| A-21 | Subscription design: the upload schema (no source text), threat model, tenancy, pack feed signing (PLAN §10.3) | A-09; Q-B6 | `docs/SUBSCRIPTION.md` | Owner approves; a test proves the upload schema cannot carry source text | blocked: Q-B6 |
+| A-19 | GitHub Action: download, verify, scan, SARIF upload, job summary with denominators, policy gate (PLAN §10.2) | A-09, A-18 | `action/`, `.github/workflows/action-selftest.yml` | Self-test green on 3 OSes; a tampered checksum fails it; held-back results are counted by rule | blocked: A-09, A-18 |
+| A-20 | `fx-stack`: the stack profile, `stack.json` and its schema (PLAN §10.4) | A-06, B-04, B-05 | `crates/fx-stack` | Snapshot tests on the corpus; every count prints its denominator; manifest-only dependencies are `declared` | blocked: B-05 |
+| A-21 | Subscription design: the upload schema (no source text), threat model, tenancy, pack feed signing (PLAN §10.3) | A-09; Q-B6 | `docs/SUBSCRIPTION.md` | Owner approves; a test proves the upload schema cannot carry source text | blocked: A-09, Q-B6 |
 | A-22 | Speed from the 2026-12-04 audit: the LF view and line index use `memchr` (SIMD) instead of byte loops; no output changes | A-01 | `crates/fx-core/src/span.rs`, `crates/fx-core/Cargo.toml`, `Cargo.toml`, `Cargo.lock` | Property tests prove identical output to the old code; a same-session A/B shows the gain | done #13 |
 | A-23 | Compress the sorted runs and `facts.ndjson` with zstd (ADR-0002 §5; ARCHITECTURE §2 names `facts.ndjson.zst`). A-06 writes plain NDJSON | A-06 | `crates/fx-pipeline`, `Cargo.toml`, `Cargo.lock` | The same bytes for any thread count, compressed and decompressed; a same-session A/B of size and time | ready |
 | A-24 | Lazy views (2026-12-04 audit): `FileInput` builds the LF view and line index only when an extractor reads them, so a file no extractor accepts costs no view. A shared contract: its own PR, reviewed by both (R25) | A-06 | `crates/fx-core/src/extract.rs` | A property test shows lazy and eager inputs give the same facts; a same-session A/B (A-06 measured at most about 12%, [fx-pipeline README](../crates/fx-pipeline/README.md#measurements-2026-12-04)) | ready |
@@ -80,7 +82,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-26 | UTF-16 text (2026-12-04 audit): intake classes a file with a NUL in its first 8 KiB as binary, so UTF-16 sources and configs never reach text extractors. Files with a UTF-16 mark: 12 of the 252,408 files in the 26-repository corpus (11 encoding fixtures and one audio file), but 80 of 769 in Windows PowerShell's folder. **As decided in Q-E12:** a file that starts with a UTF-16 byte order mark and whose rest decodes as strict UTF-16 with no U+0000 is decoded into a UTF-8 view; a UTF-8 byte order mark is left out of the view too, so extractors stop skipping it one by one (`fx-deps` does it itself today); a file with a UTF-16 mark that fails the strict decode (an audio file in the corpus does), one that looks like UTF-16 without a mark, or one that starts with a UTF-32 mark stays binary and is listed with a new notice reason, `undecoded-text` (outcome `scanned`), so it is never silent (R2). Digests stay over raw bytes (D5). Changes the shared contract (the new reason and its schema): its own PR, reviewed by both (R25) | A-01; Q-E12 | `crates/fx-intake`, `crates/fx-core/src/extract.rs`, `crates/fx-core/src/skip.rs`, `crates/fx-deps/src/common.rs` | Probes in UTF-16 LE and BE with a mark, and UTF-8 with a mark: spans and line:col point into the view, and the facts and ids equal those of the same text saved as UTF-8 without a mark at the same path. A UTF-16 file without a mark, a UTF-32 file and a binary file that starts with `FE FF` (a probe modelled on the corpus's `problem.pcm`) are each listed `undecoded-text` | ready |
 | A-27 | The `docs-numbers` CI job (CI-CD §1, HARNESS L14, R6), which no row created: CI regenerates `docs/numbers.json` from the scale gate and the measure runs, and a docs check fails on a hand-typed measured number. Until it exists, the fx-deps and fx-pipeline READMEs carry dated local measurements with a reproduce command | A-06 | `.github/workflows/`, `docs/numbers.json`, `crates/*/README.md`, `README.md` | The check fails on a typed number in a probe README; the fx-deps and fx-pipeline numbers come from `docs/numbers.json` | ready |
 | A-28 | Registry gaps found by W0-7: `secp256r1kyber768draft00` (RFC 10024 §7.4, code point 25498, obsoleted) and the Ascon family (IR 8547 Tables 7 and 8: Ascon-AEAD128, Ascon-Hash256, Ascon-XOF128, Ascon-CXOF128). A shared contract: its own PR, reviewed by both (R25) | W0-7 | `crates/fx-core/src/algo.rs`, the generated schema enum | Each id cites its source; schema and registry equal; golden ids unchanged | ready |
-| A-29 | The corpus in CI, which no row created (HARNESS §3 promises the `small` tier in under 2 minutes in CI and `full` nightly): a job runs `corpus/fetch.sh` into a cache keyed by the manifest's hash, then scans each repository; a nightly job does the same for `full` | W0-5, A-06 | `.github/workflows/`, `docs/CI-CD.md` | The `small` job's time is printed and under 2 minutes with a warm cache; a manifest edit invalidates the cache; a repository that fails to fetch fails the job, never skipped silently | blocked: A-06 |
+| A-29 | The corpus in CI, which no row created (HARNESS §3 promises the `small` tier in under 2 minutes in CI and `full` nightly): a job runs `corpus/fetch.sh` into a cache keyed by the manifest's hash, then scans each repository; a nightly job does the same for `full` | W0-5, A-06 | `.github/workflows/`, `docs/CI-CD.md` | The `small` job's time is printed and under 2 minutes with a warm cache; a manifest edit invalidates the cache; a repository that fails to fetch fails the job, never skipped silently | ready |
 
 ## 4. Track B: extractors, corpus, evidence
 
@@ -96,12 +98,24 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | B-04 | `fx-deps`: npm (`package-lock.json` v1-v3, `npm-shrinkwrap.json`) and `Cargo.lock` | W0-1 | `crates/fx-deps`, `probes/deps/` | Exact versions, no network; probe pairs per rule; agrees with an independent reader on real lockfiles | done #16 |
 | B-04b | `fx-deps`: pnpm (`pnpm-lock.yaml`) and yarn (`yarn.lock` v1 and Berry). YAML through `saphyr-parser` under a map-only reader (Q-E10). **Ask the owner to approve the two-crate download (about 99 KB, listed in Q-E10) before starting** | B-04; Q-E10 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04, plus hostile YAML: anchors, aliases, tags, a second document and deep nesting are each `malformed` or `limit-exceeded`, never followed | ready |
 | B-04c | `fx-deps`: Go (`go.mod` requirements and replacements; `go.sum` is checksums, not a lock) and Python (`poetry.lock`, `uv.lock`, `Pipfile.lock`, `pylock.toml` (PEP 751), requirements pins with `==`). Stacked on B-04 (#16) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | done #17 |
-| B-04d | `fx-deps`: Gradle (`gradle.lockfile`) and Maven (`pom.xml` needs an XML reader: a question first) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | blocked: B-04 |
+| B-04d | `fx-deps`: Gradle (`gradle.lockfile`) and Maven (`pom.xml` needs an XML reader: a question first) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | ready |
 | B-05 | Readiness DB v0: 30 libraries, each claim with a source URL and a checked date | — | `data/readiness/` | Schema-checked | ready |
-| B-06 | Corpus run; every finding triaged by hand | W0-5, A-06, B-01, B-02, B-04 | `corpus/` | Triage log committed | blocked: A-06 |
+| B-06 | Corpus run; every finding triaged by hand | W0-5, A-06, B-01, B-02, B-04 | `corpus/` | Triage log committed | blocked: B-01, B-02 |
 | B-07 | `fx-lang-js` on `oxc` (beta) | W0-1; Q-E1, Q-T5 | `crates/fx-lang-js`, `probes/js/` | Probe pairs per API | blocked: Q-E1, Q-T5 |
-| B-08 | Held-out run for Track A's code | W0-6, A-11 | `ferrolith-heldout` | Results recorded separately | blocked: A-11 |
-| B-09 | JS/TS precision on the triaged corpus, with denominators | B-06, B-07 | `docs/numbers.json` via CI | In the scorecard | blocked: B-07 |
+| B-08 | Held-out run for Track A's code | W0-6, A-11 | `ferrolith-heldout` | Results recorded separately | blocked: W0-6, A-11 |
+| B-09 | JS/TS precision on the triaged corpus, with denominators | B-06, B-07 | `docs/numbers.json` via CI | In the scorecard | blocked: B-06, B-07 |
+
+### Track B: findings of the 2026-12-04 audit
+
+From [audits/2026-12-04-account-b.md](audits/2026-12-04-account-b.md). AB-01 to AB-03 are in Track A's crates; Track A had no claim or open PR on them, so Track B fixes them and each PR says so.
+
+| Id | Item | Needs | Paths | Done when | Status |
+|---|---|---|---|---|---|
+| AB-R | The audit report; Track B's stale rows (AB-05) | — | `docs/audits/2026-12-04-account-b.md`, `docs/QUEUE.md` (Track B rows) | Merged | done #23 |
+| AB-01 | A panicking extractor ends the scan: contain it to its file, as a `contract-violation` record | — | `crates/fx-pipeline` | One panicking file among many gives the facts of the rest, the same for 1 and N threads, and one ledger record | done #24 |
+| AB-02 | Ledger paths over 4,096 characters on disk: fail the run (pipeline) or are cut without a mark (intake). One constructor that never fails | — | `crates/fx-intake`, `crates/fx-pipeline` | A tree with a long NFD path runs to the end; two long names that differ late give two records told apart | done #25 |
+| AB-03 | Prefilter recall: Solidity, PHP, Python `secrets`, Rust `rand` and Swift `SecKey` crypto passes nothing | — | `crates/fx-vocab` | A realistic file per language passes; each new term has a near-miss probe | done #26 |
+| AB-04 | TOML depth by dotted keys and headers is not counted (budget bypassed; deep files `malformed`) | — | `crates/fx-deps` | Dotted depth at the budget passes, one more is `limit-exceeded: depth`, for every TOML extractor | ready |
 
 ## Corpus candidates for W0-5
 

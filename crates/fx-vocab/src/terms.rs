@@ -67,6 +67,24 @@ pub const TERMS: &[Term] = &[
     t("dhparam", Api, Anywhere),
     t("diffie", Api, Anywhere),
     t("elgamal", Api, Anywhere),
+    // Built-ins and modules whose names say nothing about crypto (AB-03):
+    // Solidity, PHP, Python `secrets`, Swift's Security framework.
+    t("ecrecover", Api, Anywhere),
+    t("password_hash", Api, Anywhere),
+    t("password_verify", Api, Anywhere),
+    t("token_bytes", Api, Anywhere),
+    t("token_hex", Api, Anywhere),
+    t("token_urlsafe", Api, Anywhere),
+    t("seckey", Api, Anywhere),
+    // Secure random numbers: Java and Ruby `SecureRandom`, Rust `rand` and
+    // `getrandom`, libsodium, PHP, Python `os.urandom`.
+    t("securerandom", Api, Anywhere),
+    t("osrng", Api, Anywhere),
+    t("thread_rng", Api, Anywhere),
+    t("getrandom", Api, Anywhere),
+    t("randombytes", Api, Anywhere),
+    t("random_bytes", Api, Anywhere),
+    t("urandom", Api, Anywhere),
     // Libraries and modules.
     t("openssl", Library, Anywhere),
     t("boringssl", Library, Anywhere),
@@ -112,6 +130,7 @@ pub const TERMS: &[Term] = &[
     t("sha-", Algorithm, Prefix),
     t("sha_", Algorithm, Prefix),
     t("ripemd", Algorithm, Anywhere),
+    t("keccak", Algorithm, Anywhere),
     t("hmac", Algorithm, Anywhere),
     t("hkdf", Algorithm, Anywhere),
     t("pbkdf", Algorithm, Anywhere),

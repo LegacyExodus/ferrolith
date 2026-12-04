@@ -77,7 +77,7 @@ impl Drop for Scratch {
 /// A test extractor: one `dependency` fact per non-empty line of files whose
 /// path ends with `suffix`. A line `STOP-MALFORMED` or `STOP-LIMIT` stops it
 /// there; a line `BREAK` pushes two different drafts at one range, which
-/// the sink refuses.
+/// the sink refuses; a line `PANIC` panics, as a parser bug on hostile input would.
 struct Lines {
     id: &'static str,
     suffix: &'static str,
@@ -115,6 +115,7 @@ impl Extractor for Lines {
                     return Err(ExtractError::Malformed { at: offset(start) });
                 }
                 b"STOP-LIMIT" => return Err(ExtractError::LimitExceeded(LimitKind::Nodes)),
+                b"PANIC" => panic!("the test extractor panics on purpose"),
                 b"BREAK" => {
                     sink.push(self.draft(range, "break", Confidence::Proven))?;
                     sink.push(self.draft(range, "break", Confidence::Inferred))?;
@@ -194,6 +195,7 @@ fn corpus(test: &str) -> Scratch {
     s.write("stops/limit.lines", b"b1\nSTOP-LIMIT\n");
     s.write("stops/broken.lines", b"c1\nBREAK\n");
     s.write("stops/crlf.lines", b"d1\r\nd2\r\n");
+    s.write("stops/panic.lines", b"p1\nPANIC\n");
     s.write("stops/nfd-cafe\u{301}.lines", b"e1\nSTOP-LIMIT\n");
     s.write("big/huge.lines", &b"x\n".repeat(80 * 1024));
     s.write("broken/package-lock.json", b"{\"lockfileVersion\": 3, \"packages\": [");
@@ -359,6 +361,10 @@ fn a_stopped_extractor_keeps_its_facts_and_is_listed() {
         2,
         "CRLF is read through the LF view"
     );
+    assert!(
+        versions_in("stops/panic.lines").is_empty(),
+        "a panic keeps nothing from that file and extractor"
+    );
     // An NFD name: the fact uses the NFC path, the ledger the name on disk (D14).
     assert_eq!(versions_in("stops/nfd-caf\u{e9}.lines"), ["e1"]);
 
@@ -377,6 +383,7 @@ fn a_stopped_extractor_keeps_its_facts_and_is_listed() {
             ("stops/limit.lines".to_owned(), SkipReason::LimitExceeded),
             ("stops/malformed.lines".to_owned(), SkipReason::Malformed),
             ("stops/nfd-cafe\u{301}.lines".to_owned(), SkipReason::LimitExceeded),
+            ("stops/panic.lines".to_owned(), SkipReason::ContractViolation),
         ]
     );
 }
@@ -471,4 +478,24 @@ fn an_empty_tree_gives_empty_outputs() {
     let (summary, facts, skipped) = scan(&s, &p, &extractors(), &options(3, 1, 1, 2));
     assert_eq!(summary, Summary::default());
     assert!(facts.is_empty() && skipped.is_empty());
+}
+
+/// AB-02: an extractor stops on a file whose name on disk is longer than a
+/// ledger record allows (2,184 NFC characters, 4,344 on disk). The run ends
+/// normally and lists the file once, by its cut and marked name.
+#[cfg(windows)]
+#[test]
+fn a_stop_on_a_long_nfd_path_is_listed_and_the_run_goes_on() {
+    let s = Scratch::new("long-nfd");
+    let rel = vec!["e\u{301}".repeat(120); 18].join("/");
+    s.write(&format!("{rel}/x.lines"), b"x1\nSTOP-MALFORMED\n");
+    s.write("short.lines", b"s1\n");
+    let p = s.plan();
+    let (summary, _, skipped) = scan(&s, &p, &[&LINES], &options(2, 1, 1, 2));
+    assert_eq!((summary.read, summary.facts), (2, 2));
+    let ledger = records(&skipped);
+    assert_eq!(ledger.len(), 1);
+    assert_eq!(ledger[0].reason, SkipReason::Malformed);
+    let digest = fx_core::Digest256::of(format!("{rel}/x.lines").as_bytes()).to_hex();
+    assert!(ledger[0].path.ends_with(&digest), "{}", ledger[0].path);
 }

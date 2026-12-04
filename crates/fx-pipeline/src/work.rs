@@ -4,6 +4,7 @@
 use crate::PipelineError;
 use fx_core::{ExtractError, Extractor, FactId, FactSink, Limits, SkipReason, SkipRecord};
 use fx_intake::{FileJob, Plan, PlannedFile};
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::SyncSender;
 
 /// One worker's facts, serialized, plus its ledger records and read count.
@@ -72,26 +73,37 @@ impl Work<'_> {
     /// keeps the facts it pushed and leaves a `partial` record (R12). Like
     /// intake's records, it names the file as it is named on disk; facts use
     /// the NFC path (D14).
+    ///
+    /// A panic in `accepts` or `extract` is a broken contract confined to
+    /// this file and extractor: its drafts are dropped and the file is listed
+    /// `contract-violation`, so one hostile file cannot end the scan. A pure
+    /// extractor panics on the same bytes on every run, so the output stays
+    /// the same for any thread count.
     fn file(&self, planned: &PlannedFile, job: &FileJob, batch: &mut Batch) -> Result<(), PipelineError> {
         let input = job.input();
         for extractor in self.extractors {
-            if !extractor.accepts(&input) {
-                continue;
-            }
-            let mut sink = FactSink::new(&input);
-            let stopped = extractor.extract(&mut sink, &self.limits).err();
-            let reason = match sink.finish() {
-                Ok(facts) => {
+            let ran = panic::catch_unwind(AssertUnwindSafe(|| {
+                if !extractor.accepts(&input) {
+                    return None;
+                }
+                let mut sink = FactSink::new(&input);
+                let stopped = extractor.extract(&mut sink, &self.limits).err();
+                Some((sink.finish(), stopped))
+            }));
+            let reason = match ran {
+                Ok(None) => continue,
+                Ok(Some((Ok(facts), stopped))) => {
                     for fact in &facts {
                         batch.push(fact)?;
                     }
                     stopped.map(reason_for)
                 }
-                // The drafts break the contract, so none of them is a fact.
-                Err(_) => Some(SkipReason::ContractViolation),
+                // The drafts break the contract, or the extractor panicked:
+                // none of them is a fact.
+                Ok(Some((Err(_), _))) | Err(_) => Some(SkipReason::ContractViolation),
             };
             if let Some(reason) = reason {
-                let record = SkipRecord::new(planned.on_disk(), reason, Some(extractor.id()))
+                let record = SkipRecord::new(fx_intake::ledger_path(planned.on_disk()), reason, Some(extractor.id()))
                     .map_err(|e| PipelineError::Contract(e.to_string()))?;
                 batch.skips.push(record);
             }

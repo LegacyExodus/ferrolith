@@ -8,7 +8,7 @@ GitHub Actions. Every gate in [HARNESS.md](HARNESS.md) has a job here. Action ve
 
 | File | Trigger | Jobs |
 |---|---|---|
-| `ci.yml` | Pull request, push to `main` | `fmt`, `clippy`, `test` (Linux, Windows, macOS), `probes`, `corpus-small`, `finding-diff`, `determinism`, `scale-pr`, `hostile-repos`, `schemas`, `docs-numbers`, `no-exec-no-net`, `deny`, `osv-scanner`, `golden-ids` |
+| `ci.yml` | Pull request, push to `main` | `fmt`, `clippy`, `test` (Linux, Windows, macOS), `probes`, `corpus-small`, `finding-diff`, `determinism`, `scale-pr`, `hostile-repos`, `schemas`, `docs-numbers`, `no-exec-no-net`, `deny`, `osv-scanner`, `golden-ids`, `queue` |
 | `nightly.yml` | Schedule (daily) | `corpus-full`, `scale-nightly` (50k synthetic plus Ghost), `fuzz` (10 minutes per target), `heldout-full`, `oracle` (v0.2) |
 | `weekly.yml` | Schedule (weekly) | `mutants` (`cargo-mutants` **[K]**), `deps-outdated` report |
 | `codeql.yml` | PR, schedule | CodeQL for Rust **[K: confirm language support]** and Actions. **Paid on private repos [K]:** enabled when the repo goes public or Code Security is licensed |
@@ -19,9 +19,9 @@ GitHub Actions. Every gate in [HARNESS.md](HARNESS.md) has a job here. Action ve
 
 ## 2. Required checks on `main`
 
-`fmt`, `clippy (ubuntu-latest)`, `clippy (windows-latest)`, `test (ubuntu-latest)`, `test (windows-latest)`, `test (macos-latest)`, `probes`, `corpus-small`, `finding-diff`, `determinism`, `scale-pr`, `hostile-repos`, `schemas`, `docs-numbers`, `no-exec-no-net`, `deny`, `osv-scanner`. Add `dependency-review` and `codeql` the day the repo goes public (or Code Security is licensed).
+`fmt`, `clippy (ubuntu-latest)`, `clippy (windows-latest)`, `test (ubuntu-latest)`, `test (windows-latest)`, `test (macos-latest)`, `probes`, `corpus-small`, `finding-diff`, `determinism`, `scale-pr`, `hostile-repos`, `schemas`, `docs-numbers`, `no-exec-no-net`, `deny`, `osv-scanner`, `queue`. Add `dependency-review` and `codeql` the day the repo goes public (or Code Security is licensed).
 
-**Live now (W0-3, W0-10):** `fmt`, `clippy` (Linux and Windows), `test` (3 OSes), `golden-ids` (an independent Node implementation of the ADR-0007 id recipe must print the values `determinism.rs` pins), `deny`, `osv-scanner`. A job is added by the queue item that first gives it something to check (R28); until then it is not a required check. The hostile-repo suite (`crates/fx-intake/tests/hostile.rs`) runs inside `test` on all three OSes rather than in its own job. `cargo-deny`'s advisories check reads the RustSec database, so there is no separate `audit` job. A ruleset names each matrix check exactly as GitHub reports it, such as `clippy (windows-latest)`: a required name that no job reports blocks every PR. So the ruleset (W0-4) is set only after W0-10 merges, once the matrix names are final.
+**Live now (W0-3, W0-10):** `fmt`, `clippy` (Linux and Windows), `test` (3 OSes), `golden-ids` (an independent Node implementation of the ADR-0007 id recipe must print the values `determinism.rs` pins), `queue` (`.github/scripts/queue-check.mjs`: no queue row blocked on a done item or a decided question, none ready while it needs open work, every blocked row naming all its open needs; audit AB-05), `deny`, `osv-scanner`. A job is added by the queue item that first gives it something to check (R28); until then it is not a required check. The hostile-repo suite (`crates/fx-intake/tests/hostile.rs`) runs inside `test` on all three OSes rather than in its own job. `cargo-deny`'s advisories check reads the RustSec database, so there is no separate `audit` job. A ruleset names each matrix check exactly as GitHub reports it, such as `clippy (windows-latest)`: a required name that no job reports blocks every PR. So the ruleset (W0-4) is set only after W0-10 merges, once the matrix names are final.
 
 **Minutes [E]:** private repositories bill macOS minutes at 10× and Windows at 2×. If the monthly allowance runs short, move `test (macos)` to pushes on `main` and the nightly run, and keep Linux and Windows on every PR.
 

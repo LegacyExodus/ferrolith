@@ -35,7 +35,7 @@ for job in plan.jobs() {
 | `case-collision` | Sibling names equal but for case: both scanned, and both noted (D13) | scanned |
 | `changed-during-scan` | Gone, or no longer the regular file that was planned | skipped |
 
-Ledger paths are names as they are on disk. Paths in facts are NFC.
+Ledger paths are names as they are on disk. Paths in facts are NFC. A name on disk can be longer than its NFC path (a decomposed name is), and longer than the 4,096 characters a record holds: `ledger_path` then cuts it at a character boundary and ends it with `…sha256:` and the SHA-256 of the whole name, so the record says it was cut and two long names stay apart. The pipeline's `partial` records use the same function.
 
 ## Path classes
 
