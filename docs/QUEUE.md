@@ -38,7 +38,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | W0-4 | O | `main` ruleset with the required checks (CI-CD §2). Set it after W0-10: that PR renames `clippy` to `clippy (ubuntu-latest)` and `clippy (windows-latest)`, so a ruleset set earlier would block it | W0-3, W0-10 | GitHub settings | Checks enforced on `main` | done #10 |
 | W0-5 | B | Corpus manifest: 15 public repositories pinned by commit, licences recorded | — | `corpus/` | Manifest merged | ready |
 | W0-6 | B | First 10 held-out cases for Track A's code, in the private held-out repository | — | `ferrolith-heldout` | Cases exist; Track A never reads them (R8) | ready |
-| W0-7 | O | Standards notes: IR 8547 and RFC 10024 (the CNSA 2.0 notes moved to W0-7b) | — | `docs/standards/` | Every note cites its section | claimed |
+| W0-7 | O | Standards notes: IR 8547 and RFC 10024 (the CNSA 2.0 notes moved to W0-7b) | — | `docs/standards/` | Every note cites its section | done #21 |
 | W0-7b | O, then A | CNSA 2.0 notes: CNSS Policy 15 (4 March 2025) tables and NSA's CNSA 2.0 FAQ v2.2. Neither can be fetched on the build PC (cnss.gov's certificate chain is not trusted there; the FAQ is download-only), so the owner saves both into `ferrolith-workbench/sources/`; then they are noted like W0-7 | W0-7 | `docs/standards/` | Every note cites its section | ready |
 | W0-8 | Any | Competitor trials: CBOMkit, IBM Quantum Safe Explorer (if its licence allows), Cloudflare's prompts (public code or a local model only) | — | `docs/competitors.md` | Strengths and misses recorded | ready |
 | W0-9 | O | 10 interview requests; 3 advisor candidates | — | Outside the repo | Sent | ready |
