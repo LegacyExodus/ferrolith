@@ -72,7 +72,7 @@ impl<'a> Draft<'a> {
     /// A registry algorithm at `at` (proven: every rule has probe pairs, R1).
     pub(crate) fn used(&self, sink: &mut FactSink<'_>, at: &Range<usize>, u: &Use<'_>) -> Result<(), ExtractError> {
         let bad = |_| ExtractError::Malformed { at: offset(at.start) };
-        let mut params = self.params(at, Some(u.name))?;
+        let mut params = self.params(Some(u.name));
         let position = match u.position {
             Some(p) => known(ParamValue::Int(p)),
             None => Resolved::unknown(UnresolvedReason::ConfigIndirection),
@@ -97,7 +97,7 @@ impl<'a> Draft<'a> {
         reason: UnresolvedReason,
         name: Option<&str>,
     ) -> Result<(), ExtractError> {
-        let params = self.params(at, name)?;
+        let params = self.params(name);
         self.push(
             sink,
             at,
@@ -108,19 +108,17 @@ impl<'a> Draft<'a> {
         )
     }
 
-    fn params(
-        &self,
-        at: &Range<usize>,
-        name: Option<&str>,
-    ) -> Result<BTreeMap<ParamName, Resolved<ParamValue>>, ExtractError> {
-        let bad = |_| ExtractError::Malformed { at: offset(at.start) };
+    /// The `command` and `name` parameters. A text the contract cannot hold
+    /// (a control character, over 256 characters) is left out rather than
+    /// failing the file: the span still locates it (R2).
+    fn params(&self, name: Option<&str>) -> BTreeMap<ParamName, Resolved<ParamValue>> {
         let mut params = BTreeMap::new();
         for (key, value) in [("command", self.command), ("name", name)] {
-            if let Some(v) = value {
-                params.insert(param(key), known(ParamValue::Text(ParamText::new(v).map_err(bad)?)));
+            if let Some(Ok(text)) = value.map(ParamText::new) {
+                params.insert(param(key), known(ParamValue::Text(text)));
             }
         }
-        Ok(params)
+        params
     }
 
     fn push(

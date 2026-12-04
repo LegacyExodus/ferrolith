@@ -1,0 +1,157 @@
+//! Hostile and broken configuration files (R12, ARCHITECTURE §8): every
+//! budget stops with a budget error, broken input is malformed at its byte,
+//! and no input panics or gives two answers.
+
+use fx_config::NginxConf;
+use fx_core::{ExtractError, Extractor, Fact, FactSink, FileInput, LimitKind, Limits, PathClass, RelPath};
+use proptest::prelude::*;
+
+const LIMITS: Limits = Limits {
+    max_bytes: 1 << 20,
+    max_depth: 64,
+    max_nodes: 10_000,
+};
+
+fn nginx(raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
+    let path = RelPath::new("nginx.conf").expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    let mut sink = FactSink::new(&file);
+    NginxConf.extract(&mut sink, limits)?;
+    Ok(sink.finish()?)
+}
+
+#[test]
+fn byte_depth_and_node_budgets_stop_exactly() {
+    let raw = b"ssl_ecdh_curve X25519;";
+    let tight = Limits {
+        max_bytes: 21,
+        ..LIMITS
+    };
+    assert_eq!(nginx(raw, &tight), Err(ExtractError::LimitExceeded(LimitKind::Bytes)));
+    assert!(
+        nginx(
+            raw,
+            &Limits {
+                max_bytes: 22,
+                ..LIMITS
+            }
+        )
+        .is_ok()
+    );
+
+    let nested = |n: usize| format!("{}ssl_ecdh_curve X25519;{}", "a {".repeat(n), "}".repeat(n));
+    let ten = Limits {
+        max_depth: 10,
+        ..LIMITS
+    };
+    assert_eq!(nginx(nested(10).as_bytes(), &ten).map(|f| f.len()), Ok(1));
+    assert_eq!(
+        nginx(nested(11).as_bytes(), &ten),
+        Err(ExtractError::LimitExceeded(LimitKind::Depth))
+    );
+    // Far deeper than any stack would allow if the reader recursed.
+    let deep = "a {".repeat(200_000);
+    assert_eq!(
+        nginx(deep.as_bytes(), &LIMITS),
+        Err(ExtractError::LimitExceeded(LimitKind::Depth))
+    );
+
+    let statements = "ssl_ecdh_curve X25519;\n".repeat(3);
+    let three = Limits { max_nodes: 3, ..LIMITS };
+    assert_eq!(nginx(statements.as_bytes(), &three).map(|f| f.len()), Ok(3));
+    assert_eq!(
+        nginx(statements.as_bytes(), &Limits { max_nodes: 2, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+}
+
+#[test]
+fn broken_text_is_malformed_at_its_byte() {
+    let mut raw = b"ssl_ecdh_curve X25519;\n# \xff\n".to_vec();
+    assert_eq!(
+        nginx(&raw, &LIMITS),
+        Err(ExtractError::Malformed { at: 25 }),
+        "invalid UTF-8"
+    );
+    raw = b"server { ssl_ecdh_curve X25519;".to_vec();
+    assert_eq!(
+        nginx(&raw, &LIMITS),
+        Err(ExtractError::Malformed { at: 7 }),
+        "an unclosed block"
+    );
+    raw = b"ssl_ciphers \"HIGH".to_vec();
+    assert_eq!(
+        nginx(&raw, &LIMITS),
+        Err(ExtractError::Malformed { at: 12 }),
+        "an unclosed quote"
+    );
+}
+
+#[test]
+fn odd_but_valid_text_is_read() {
+    // A NUL byte in a value and a very long word: listed, without the name
+    // the contract cannot hold.
+    let long = "x".repeat(200_000);
+    for raw in [
+        "ssl_ecdh_curve X25519\u{0}x;".to_owned(),
+        format!("ssl_ecdh_curve {long};"),
+    ] {
+        let facts = nginx(raw.as_bytes(), &LIMITS).expect("reads");
+        assert_eq!(facts.len(), 1, "{}", &raw[..raw.len().min(40)]);
+    }
+    // nginx keeps an escape it does not know, so OpenSSL sees two elements:
+    // `X25519\` (unknown, listed) and `prime256v1`.
+    let facts = nginx(b"ssl_ecdh_curve \"X25519\\:prime256v1\";", &LIMITS).expect("reads");
+    assert_eq!(facts.len(), 2);
+    // An escaped quote is unescaped; the facts then span the whole token.
+    let facts = nginx(b"ssl_ecdh_curve \"x25519:\\\"x448\";", &LIMITS).expect("reads");
+    assert_eq!(facts.len(), 2);
+}
+
+fn seeds() -> Vec<Vec<u8>> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../probes/config/pos");
+    let mut out = Vec::new();
+    for dir in std::fs::read_dir(root).expect("probes") {
+        for f in std::fs::read_dir(dir.expect("entry").path()).expect("probe") {
+            let p = f.expect("entry").path();
+            if p.file_name().is_some_and(|n| n != "expect.toml") {
+                out.push(std::fs::read(p).expect("read"));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn twice(raw: &[u8]) {
+    let first = nginx(raw, &LIMITS);
+    assert_eq!(nginx(raw, &LIMITS), first, "the same answer twice");
+}
+
+proptest! {
+    #[test]
+    fn arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        twice(&raw);
+    }
+
+    #[test]
+    fn structural_noise_never_panics(raw in "[{};#\"'\\\\$ \\na-z_:/*?-]{0,200}") {
+        twice(raw.as_bytes());
+    }
+
+    #[test]
+    fn mutated_probes_never_panic(
+        seed in 0usize..64,
+        at in any::<usize>(),
+        byte in any::<u8>(),
+        cut in any::<bool>(),
+    ) {
+        let seeds = seeds();
+        let mut raw = seeds[seed % seeds.len()].clone();
+        if !raw.is_empty() {
+            let i = at % raw.len();
+            if cut { raw.truncate(i) } else { raw[i] = byte }
+        }
+        twice(&raw);
+    }
+}
