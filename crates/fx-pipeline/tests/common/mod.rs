@@ -46,7 +46,10 @@ pub fn sequential(p: &Plan, extractors: &[&dyn Extractor], limits: &Limits) -> (
             };
             if let Some(reason) = reason {
                 // Ledger paths are names as on disk; facts use NFC (fx-intake README).
-                skips.push(SkipRecord::new(file.on_disk(), reason, Some(extractor.id())).expect("a valid record"));
+                skips.push(
+                    SkipRecord::new(fx_intake::ledger_path(file.on_disk()), reason, Some(extractor.id()))
+                        .expect("a valid record"),
+                );
             }
         }
     }

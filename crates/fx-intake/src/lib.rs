@@ -19,6 +19,7 @@ pub use class::{HEAD_BYTES, classify};
 pub use walk::plan;
 
 use fx_core::{Digest256, FileInput, PathClass, RelPath, SkipReason, SkipRecord};
+use std::borrow::Cow;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -184,11 +185,33 @@ impl fmt::Debug for FileJob {
     }
 }
 
-/// A ledger record for an intake reason. Paths longer than the record allows
-/// are cut to [`RelPath::MAX_CHARS`] characters.
+/// Ends a ledger path that was cut, before the SHA-256 of the whole name.
+const CUT_MARK: &str = "\u{2026}sha256:";
+
+/// The ledger path for a file named `on_disk`. Every ledger record built
+/// from a name on disk takes its path from here, so none can break the
+/// record's length limit.
+///
+/// A name of at most [`RelPath::MAX_CHARS`] characters is kept as it is. A
+/// longer one (a decomposed name is longer on disk than its NFC path) is cut
+/// at a character boundary and ends with `…sha256:` and the SHA-256 of the
+/// whole name, so the record says it was cut and two long names that differ
+/// late stay apart.
+pub fn ledger_path(on_disk: &str) -> Cow<'_, str> {
+    if on_disk.chars().count() <= RelPath::MAX_CHARS {
+        return Cow::Borrowed(on_disk);
+    }
+    let digest = Digest256::of(on_disk.as_bytes()).to_hex();
+    let keep = RelPath::MAX_CHARS.saturating_sub(CUT_MARK.chars().count() + digest.len());
+    let mut cut: String = on_disk.chars().take(keep).collect();
+    cut.push_str(CUT_MARK);
+    cut.push_str(&digest);
+    Cow::Owned(cut)
+}
+
+/// A ledger record for an intake reason.
 fn record(path: &str, reason: SkipReason) -> SkipRecord {
-    let path: String = path.chars().take(RelPath::MAX_CHARS).collect();
-    SkipRecord::new(path, reason, None)
+    SkipRecord::new(ledger_path(path), reason, None)
         .expect("intake records have a non-empty path and a reason that names no extractor")
 }
 
