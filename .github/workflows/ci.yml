@@ -28,6 +28,16 @@ jobs:
       - run: rustup toolchain install # reads rust-toolchain.toml (D10)
       - run: cargo fmt --all -- --check
 
+  queue:
+    # A merge must update every queue row that depended on it (audit AB-05):
+    # no row blocked on a done item or a decided question, none ready while it
+    # needs open work, and every blocked row names all its open needs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node .github/scripts/queue-check.mjs
+
   clippy:
     # Both families: cfg(unix) and cfg(windows) code is linted where it compiles.
     strategy:
