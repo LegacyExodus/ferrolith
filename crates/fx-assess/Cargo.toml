@@ -1,0 +1,16 @@
+[package]
+name = "fx-assess"
+description = "Ferrolith assessment: pack rules judge facts into findings, with dated compliance and integer scores (ADR-0009)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+fx-core.workspace = true
+fx-packs.workspace = true
+
+[lints]
+workspace = true
