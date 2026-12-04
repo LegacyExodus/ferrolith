@@ -19,12 +19,21 @@ pub fn sequential(p: &Plan, extractors: &[&dyn Extractor], limits: &Limits) -> (
         };
         let input = job.input();
         for extractor in extractors {
-            if !extractor.accepts(&input) {
-                continue;
-            }
-            let mut sink = FactSink::new(&input);
-            let stopped = extractor.extract(&mut sink, limits);
-            let reason = match sink.finish() {
+            // A panic drops that extractor's drafts for the file and lists it.
+            let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if !extractor.accepts(&input) {
+                    return None;
+                }
+                let mut sink = FactSink::new(&input);
+                let stopped = extractor.extract(&mut sink, limits);
+                Some((sink.finish(), stopped))
+            }));
+            let (finished, stopped) = match ran {
+                Ok(None) => continue,
+                Ok(Some((found, stopped))) => (found.map_err(|_| ()), stopped),
+                Err(_) => (Err(()), Ok(())),
+            };
+            let reason = match finished {
                 Ok(found) => {
                     facts.extend(found);
                     stopped.err().map(|e| match e {
