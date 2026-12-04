@@ -867,3 +867,151 @@ fn bad_skip_records_are_refused() {
         );
     }
 }
+
+/// Every version this build reads: each minor of its own major, up to its own.
+fn versions_read() -> Vec<String> {
+    let (major, minor) = SCHEMA_VERSION.split_once('.').expect("MAJOR.MINOR");
+    let minor: u64 = minor.parse().expect("minor");
+    (0..=minor).map(|m| format!("{major}.{m}")).collect()
+}
+
+/// A record's schema definition, the record as JSON, and whether fx-core refuses a JSON value as that kind.
+type Kind = (&'static str, Value, fn(&Value) -> bool);
+
+/// One record of each kind.
+fn one_of_each() -> Vec<Kind> {
+    let skip = SkipRecord::new("deploy/key.pem", SkipReason::Symlink, None).expect("valid");
+    vec![
+        ("#/$defs/Fact", serde_json::to_value(fixed_fact()).expect("json"), |v| {
+            rust_refuses::<Fact>(v, Fact::check)
+        }),
+        (
+            "#/$defs/Finding",
+            serde_json::to_value(fixed_finding()).expect("json"),
+            |v| rust_refuses::<Finding>(v, Finding::check),
+        ),
+        ("#/$defs/SkipRecord", serde_json::to_value(skip).expect("json"), |v| {
+            rust_refuses::<SkipRecord>(v, SkipRecord::check)
+        }),
+        (
+            "#/$defs/PackRecord",
+            serde_json::to_value(pack_record(&mut Rng::new(7))).expect("json"),
+            |v| rust_refuses::<PackRecord>(v, PackRecord::check),
+        ),
+    ]
+}
+
+/// Q-E13: the bundle lists exactly the versions fx-core reads.
+#[test]
+fn the_schema_reads_the_versions_fx_core_reads() {
+    let bundle: Value = serde_json::from_str(schema::BUNDLE).expect("json");
+    let listed: Vec<String> = bundle["$defs"]["SchemaVersion"]["enum"]
+        .as_array()
+        .expect("an enum of versions")
+        .iter()
+        .map(|v| v.as_str().expect("a string").to_owned())
+        .collect();
+    assert_eq!(listed, versions_read());
+    assert!(listed.iter().all(|v| SchemaVersion::reads(v)));
+}
+
+/// Q-E13: a record from an earlier minor reads as it is, keeps its id, and is
+/// written back with the current version.
+fn reads_as_current<T>(def: &str, record: &T, check: fn(&T) -> Result<(), ContractError>)
+where
+    T: serde::Serialize + DeserializeOwned + PartialEq + std::fmt::Debug,
+{
+    for version in versions_read() {
+        let mut old = serde_json::to_value(record).expect("json");
+        old["schema_version"] = json!(version);
+        assert_eq!(validate(def, &old), Ok(()), "{def} {version}");
+        let back: T = serde_json::from_value(old).unwrap_or_else(|e| panic!("{def} {version}: {e}"));
+        assert_eq!(check(&back), Ok(()), "{def} {version}");
+        assert_eq!(&back, record, "{def} {version}");
+        let written = serde_json::to_value(&back).expect("json");
+        assert_eq!(written["schema_version"], json!(SCHEMA_VERSION), "{def} {version}");
+    }
+}
+
+#[test]
+fn an_earlier_minor_reads_keeps_its_id_and_is_written_as_current() {
+    assert!(versions_read().len() > 1, "this build has an earlier minor to read");
+    // A crypto-use fact, as a 1.0 build wrote it. The certificate and
+    // protocol-setting kinds are 1.1 only, so no 1.0 writer produced them.
+    let fact = fixed_fact();
+    reads_as_current("#/$defs/Fact", &fact, Fact::check);
+    let mut old = serde_json::to_value(&fact).expect("json");
+    old["schema_version"] = json!("1.0");
+    let back: Fact = serde_json::from_value(old).expect("reads");
+    assert_eq!(back.id, fact.id);
+    assert_eq!(
+        Fact::compute_id(&back.file, &back.span.digest, back.occurrence, &back.payload),
+        fact.id
+    );
+    reads_as_current("#/$defs/Finding", &fixed_finding(), Finding::check);
+    let skip = SkipRecord::new("deploy/key.pem", SkipReason::Symlink, None).expect("valid");
+    reads_as_current("#/$defs/SkipRecord", &skip, SkipRecord::check);
+    reads_as_current("#/$defs/PackRecord", &pack_record(&mut Rng::new(7)), PackRecord::check);
+}
+
+/// Q-E13: a newer minor, another major, and anything that is not a canonical
+/// `MAJOR.MINOR` are refused by the schema and by fx-core, for every record kind.
+#[test]
+fn other_versions_are_refused_by_both_the_schema_and_fx_core() {
+    let (major, minor) = SCHEMA_VERSION.split_once('.').expect("MAJOR.MINOR");
+    let next_minor = format!("{major}.{}", minor.parse::<u64>().expect("minor") + 1);
+    let next_major = format!("{}.0", major.parse::<u64>().expect("major") + 1);
+    let mut refused: Vec<Value> = [
+        next_minor.as_str(),
+        next_major.as_str(),
+        "1.10",
+        "0.1",
+        "0.9",
+        "1",
+        "1.",
+        ".1",
+        "1.1.0",
+        "1.0.0",
+        "01.1",
+        "1.01",
+        "1.00",
+        "00.0",
+        " 1.1",
+        "1.1 ",
+        "1. 1",
+        "",
+        "v1.1",
+        "+1.1",
+        "1.+1",
+        "1.-1",
+        "-1.1",
+        "1,1",
+        "1.1a",
+        "1.0\n",
+        "\u{661}.\u{661}",
+        "\u{ff11}.\u{ff11}",
+        "1.18446744073709551616",
+        "18446744073709551617.0",
+    ]
+    .iter()
+    .map(|v| json!(v))
+    .collect();
+    refused.extend([json!(1.1), json!(1), json!(null), json!(["1.1"])]);
+    for (def, good, fx_core_refuses) in one_of_each() {
+        assert_eq!(validate(def, &good), Ok(()), "{def}");
+        assert!(!fx_core_refuses(&good), "{def}");
+        for version in &refused {
+            let mut bad = good.clone();
+            bad["schema_version"] = version.clone();
+            assert!(validate(def, &bad).is_err(), "schema accepted {def} {version}");
+            assert!(fx_core_refuses(&bad), "fx-core accepted {def} {version}");
+        }
+        let mut missing = good.clone();
+        missing.as_object_mut().map(|o| o.remove("schema_version"));
+        assert!(
+            validate(def, &missing).is_err(),
+            "schema accepted {def} without a version"
+        );
+        assert!(fx_core_refuses(&missing), "fx-core accepted {def} without a version");
+    }
+}
