@@ -134,6 +134,8 @@ mod tests {
         assert_eq!(base64("TWFu", 10), Some(b"Man".to_vec()));
         assert_eq!(base64("TW\nE=", 10), Some(b"Ma".to_vec()));
         assert_eq!(base64("TQ==", 10), Some(b"M".to_vec()));
+        assert_eq!(base64("TQ", 10), Some(b"M".to_vec()), "padding left out");
+        assert_eq!(base64("TWE", 10), Some(b"Ma".to_vec()), "padding left out");
         assert_eq!(base64("TW\\nE=", 10), Some(b"Ma".to_vec()), "a \\n escape in a string");
         assert_eq!(
             base64("TW\n\" +\n  \"Fu", 10),

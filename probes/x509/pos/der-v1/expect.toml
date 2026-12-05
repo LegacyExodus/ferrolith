@@ -1,0 +1,7 @@
+# A version 1 certificate (no version field, no extensions) as DER in a .cer file: accepted, and the P-256 key's role is inferred.
+facts = [
+  { kind = "certificate", line = 0, format = "der", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", self_issued = true },
+  { kind = "use", line = 0, field = "subject-public-key", algorithm = "ecdsa-p256", role = "digital-signature", inferred = true },
+  { kind = "use", line = 0, field = "signature", algorithm = "ecdsa", role = "digital-signature" },
+  { kind = "use", line = 0, field = "signature", algorithm = "sha-256", role = "hash" },
+]

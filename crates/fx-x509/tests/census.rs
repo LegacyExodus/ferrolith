@@ -2,6 +2,8 @@
 //!
 //! Set `FX_X509_ROOT` to a tree and `FX_X509_OUT` to a file outside it, then
 //! run `cargo test -p fx-x509 --release --test census -- --ignored --nocapture`.
+//! `FX_X509_DIRS`, a comma-separated list of the root's top-level folders,
+//! reads only those (one corpus tier at a time); paths stay relative to the root.
 //! It writes one line per certificate fact,
 //! `path<TAB>sha256<TAB>not_after<TAB>ca<TAB>key<TAB>key-bits`, and one per
 //! file the extractor stopped on, `path<TAB>STOPPED<TAB>reason`. An
@@ -95,7 +97,10 @@ fn census() {
     let root = std::path::PathBuf::from(std::env::var_os("FX_X509_ROOT").expect("set FX_X509_ROOT"));
     let out_file = std::env::var_os("FX_X509_OUT").expect("set FX_X509_OUT");
     let mut out = Vec::new();
-    walk(&root, &root, &mut out);
+    match std::env::var("FX_X509_DIRS") {
+        Ok(dirs) => dirs.split(',').for_each(|d| walk(&root.join(d), &root, &mut out)),
+        Err(_) => walk(&root, &root, &mut out),
+    }
     out.sort();
     std::fs::write(&out_file, out.join("\n") + "\n").expect("write the census");
     let stopped = out.iter().filter(|l| l.contains("\tSTOPPED\t")).count();

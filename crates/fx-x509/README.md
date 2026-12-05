@@ -6,8 +6,8 @@ X.509 certificates, read from the file's bytes alone with a strict, bounded DER 
 
 | Files | How |
 |---|---|
-| Any text file with a certificate PEM label (`CERTIFICATE`, `X509 CERTIFICATE`, `TRUSTED CERTIFICATE`) | Every block, RFC 7468. Whitespace between base64 lines is skipped, and so are `\n` and `\r` escapes, so a certificate inside a source-code string is read too |
-| A binary file named `*.der`, `*.cer`, `*.crt` or `*.cert` that starts as DER does | The first certificate |
+| Any text file with a certificate PEM label (`CERTIFICATE`, `X509 CERTIFICATE`, `TRUSTED CERTIFICATE`) | Every block, RFC 7468. Whitespace between base64 lines is skipped, and so are `\n` and `\r` escapes and the seams between string literals (`"…" +` then `"…"` in JS, Go and Java; `"…" "…"` in Python and C), so a certificate inside source code is read too |
+| A binary file named `*.der`, `*.cer`, `*.crt` or `*.cert` that starts like a certificate (RFC 5280 §4.1: a SEQUENCE holding a SEQUENCE that opens with a version or a serial number) | The first certificate. A key named `.der` is not a certificate (B-01b reads keys) |
 
 ## Facts per certificate
 
@@ -60,4 +60,5 @@ CENSUS
 
 - `self_issued` compares the issuer and subject names byte for byte. RFC 5280 §7.1 also matches names that differ only in encoding, so such a root reads as not self-issued.
 - Certificates inside PKCS#7 (`.p7b`), PKCS#12 (`.p12`, `.pfx`) and Java keystores: not read yet.
-- A string literal split across concatenations (`"…" +\n "…"`) does not decode as one block. It is listed `malformed`, never silent.
+- Strings joined in other ways (a comment inside the seam, `concat()`, `join`, template interpolation) do not decode as one block. They are listed `malformed`, never silent.
+- A DH key under PKCS#3's `dhKeyAgreement` OID (1.2.840.113549.1.3.1) instead of X9.42's `dhpublicnumber` (RFC 3279 §2.3.3) is `unknown-oid`, unresolved but kept.

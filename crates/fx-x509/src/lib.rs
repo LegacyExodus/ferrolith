@@ -474,3 +474,36 @@ fn first_integer_bits(der: &[u8], params: &der::Tlv) -> Option<u64> {
     let p = r.expect(der::INTEGER).ok()?;
     Some(der::unsigned_bits(der.get(p.content)?))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::starts_like_a_certificate as starts;
+
+    /// SEQUENCE, SEQUENCE, then `[0]` version (v2, v3) or INTEGER serial (v1).
+    #[test]
+    fn der_files_are_accepted_by_their_first_elements() {
+        assert!(starts(&[0x30, 0x82, 0x01, 0x00, 0x30, 0x81, 0xf0, 0xa0]), "v3");
+        assert!(starts(&[0x30, 0x82, 0x01, 0x00, 0x30, 0x7f, 0x02]), "v1, a short tbs");
+        assert!(
+            !starts(&[0x30, 0x82, 0x01, 0x00, 0x02, 0x01, 0x00]),
+            "PKCS#8: an INTEGER first"
+        );
+        assert!(
+            !starts(&[0x30, 0x82, 0x01, 0x00, 0x30, 0x0d, 0x06]),
+            "SubjectPublicKeyInfo: an OID next"
+        );
+        assert!(
+            !starts(&[0x30, 0x82, 0x01, 0x00, 0x04, 0x02, 0x02, 0x01]),
+            "the second element is not a SEQUENCE"
+        );
+        assert!(
+            !starts(&[0x30, 0x00, 0x30, 0x03, 0x02, 0x01, 0x00]),
+            "an empty SEQUENCE"
+        );
+        assert!(!starts(&[0x30, 0x80, 0x30, 0x7f, 0x02]), "the indefinite length");
+        assert!(
+            !starts(&[0x30, 0x85, 0x01, 0x00, 0x00, 0x00, 0x00, 0x30, 0x7f, 0x02]),
+            "a length of five bytes"
+        );
+    }
+}
