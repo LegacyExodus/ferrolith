@@ -53,6 +53,7 @@ Run a high-effort code review of the diff (the `code-review` skill or equivalent
 **Scope and docs:**
 - [ ] One scope; no drive-by changes.
 - [ ] Docs updated; numbers from CI only; `STATUS.md` updated.
+- [ ] If the PR changes what the engine can do, or where it has run (a new crate, rule, output, or a first run on real repositories), README's "What works today" says so. CI checks only that every crate has a row; the reviewer checks the words.
 
 ---
 
