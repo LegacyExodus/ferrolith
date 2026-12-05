@@ -2,16 +2,42 @@
 
 **Find every piece of cryptography in your software, prove where it is, and plan its move to post-quantum algorithms.**
 
-Ferrolith is a single offline binary, written in Rust. It reads source code, configs, certificates and lockfiles, never runs them, and produces:
+Ferrolith is being built as a single offline binary, written in Rust. It will read source code, configs, certificates and lockfiles, never run them, and produce:
 
 - an inventory of cryptographic use, with evidence and a confidence state for each item;
 - findings against versioned requirement packs (NSA PP-26-4956, CNSA 2.0 and 1.0, NIST IR 8547 dates);
 - a CycloneDX CBOM, SARIF, CSV, JSON and an HTML report for engineers, auditors and CISOs;
 - a read-only MCP server so AI agents can query the results.
 
-Same input, same bytes: every report is reproducible and carries a digest.
+Same input, same bytes: every report will be reproducible and carry a digest.
 
-> **Status:** pre-alpha. Nothing here is released. Measured numbers will appear only from CI (`docs/numbers.json`).
+> **Status:** pre-alpha. Nothing here is released, and there is no command to run yet. Measured numbers will appear only from CI (`docs/numbers.json`).
+
+## What works today
+
+Last updated 2026-12-05. Every PR that changes what the engine can do, or where it has run, updates this section ([PR-REVIEW](docs/PR-REVIEW.md) checklist). The `queue` CI job checks that every crate in the workspace has exactly one row here, marked as on `main`.
+
+**First run on real repositories: 2026-12-05 (A-32), and it is thin.** Eight of the NSA pack's ten rules work. All eight ran over the 26-repository corpus (252,358 files). The corpus holds little that they judge: 6 TLS configuration files, giving 14 `crypto-use` and 8 `protocol-setting` facts, and no certificates until B-01a. They gave 10 findings, all in one repository's two nginx TLS policies, and all 10 are correct on a hand check. That shows the chain works end to end on real files. It does not yet show how much the engine finds: recall is not measured, and precision rests on these 10 findings ([fx-report README](crates/fx-report/README.md)).
+
+| Part | Crate | On `main` | Run on real repositories |
+|---|---|---|---|
+| The shared contract: ids, facts, findings, schemas | `fx-core` | Yes, schema 1.1 | Does not apply |
+| Intake: walk, path classes, budgets, skip ledger | `fx-intake` | Yes | Yes: the 26-repository corpus, a local run ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)) |
+| Pipeline: workers, sorted runs, merge; the same bytes for any thread count | `fx-pipeline` | Yes | Yes: with the lockfile extractors (A-06), then with every merged extractor (A-32, 2026-12-05) |
+| Lockfiles: npm, Cargo, Go, Poetry, uv, pylock, Pipfile, requirements | `fx-deps` | Yes | Yes, in the same run |
+| TLS settings of nginx, Apache and HAProxy | `fx-config` | Yes | Yes: its own census, then through the pipeline in A-32 (22 facts from 6 files). The corpus holds no Apache `mod_ssl` file ([fx-config README](crates/fx-config/README.md)). A-32 found a miss: HAProxy's `tune.ssl.default-dh-param` is recorded as unresolved |
+| Prefilter: API names, OIDs, PEM headers | `fx-vocab` | Yes | No: no stage calls it yet |
+| Requirement packs and the NSA PP-26-4956 pack | `fx-packs` | Yes | Does not apply |
+| Assessment: 8 of the NSA pack's 10 rules, dated compliance, scores | `fx-assess` | Yes | Yes, thinly: A-32, 2026-12-05. 10 findings, all correct on a hand check; 4 of the 8 rules had nothing in scope (3 need certificates); recall not measured |
+| Reports: `findings.ndjson` and the Action 1 `inventory.csv`; `findings.json` is A-08b | `fx-report` | Yes | Yes: A-32 wrote both reports for each of the 26 repositories |
+| Certificates | `fx-x509` | No: B-01a, being built | No |
+| The `fx` command; CBOM, SARIF and HTML; MCP; JS/TS code | — | Not built (A-09 to A-14, B-07) | No |
+
+**The road from here:**
+1. **B-01a** (certificates, being built): A-32 is rerun when it merges, so the three certificate rules judge real files.
+2. **A-35:** `tls-pq-off` follows Q-E32's answer on OpenSSL group tuples. Until then, only its non-compliant verdict (no quantum-safe group at all) is trusted.
+3. **B-06:** every finding triaged by hand, and the misses A-32 found (HAProxy's DH parameter size) fixed in the readers.
+4. **A-11:** the `fx` command, so any repository can be scanned. Then B-08 (the held-out cases, the first recall numbers) and A-29 (the corpus in CI).
 
 ## For contributors and agents
 

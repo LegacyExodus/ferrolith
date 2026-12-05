@@ -567,7 +567,9 @@ fn an_expired_ca_is_a_stale_anchor_and_the_day_is_the_boundary() {
     assert_eq!(requirement(&f), ["nsa-pp-26-4956/a4-old-anchors"]);
     assert_eq!(f.score_permille, 500, "medium");
     one(&ca("2026-12-03T23:59:59Z"), "trust-anchor-stale");
+    // Q-E33: valid at any time on the `as_of` day, so not stale.
     none(&ca("2026-12-04T00:00:00Z"), "trust-anchor-stale");
+    none(&ca("2026-12-04T23:59:59Z"), "trust-anchor-stale");
     none(&ca("2031-01-01T00:00:00Z"), "trust-anchor-stale");
     let (leaf, _) = cert("leaf", false, false, "2020-06-30T00:00:00Z");
     none(
