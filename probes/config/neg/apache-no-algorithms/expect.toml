@@ -1,0 +1,2 @@
+# mod_ssl directives that state no algorithm, a comment, and words that are not directives.
+facts = []

@@ -1,0 +1,15 @@
+# Versions and cipher strings are protocol settings (Q-E30): `-X` after `all`
+# turns versions off, a plain list enables them, a cipher string's tokens stay
+# in order (also on a line continued with `\`). A variable, SRP, an unknown
+# directive or command: listed (Q-E31).
+facts = [
+  { setting = "disabled-versions", values = ["ssl3", "tls1.0", "tls1.1"], symbol = "SSLProtocol", line = 1 },
+  { setting = "cipher-selector", values = ["HIGH", "!aNULL", "!MD5"], symbol = "SSLCipherSuite", line = 2 },
+  { setting = "versions", values = ["tls1.2"], symbol = "sslproxyprotocol", line = 3 },
+  { reason = "config-indirection", symbol = "SSLCipherSuite", line = 4 },
+  { reason = "unsupported-syntax", symbol = "SSLSRPVerifierFile", line = 5 },
+  { reason = "unsupported-syntax", symbol = "SSLFutureThing", line = 6 },
+  { reason = "unsupported-syntax", symbol = "SSLOpenSSLConfCmd", line = 7 },
+  { setting = "cipher-selector", values = ["ECDHE-RSA-AES128-GCM-SHA256"], symbol = "SSLCipherSuite", line = 8 },
+  { reason = "config-indirection", symbol = "SSLSRPVerifierFile", line = 10 },
+]

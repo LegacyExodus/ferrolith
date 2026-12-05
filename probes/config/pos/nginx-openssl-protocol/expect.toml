@@ -1,0 +1,11 @@
+# OpenSSL's Protocol command (SSL_CONF_cmd(3)): after -ALL the names are the
+# enabled set; -X alone turns X off; enabling alone has no effect and is listed.
+# MinProtocol None lifts the bound: listed. A cipher string keeps its token.
+facts = [
+  { setting = "versions", values = ["tls1.2", "tls1.3"], symbol = "ssl_conf_command", line = 2 },
+  { setting = "disabled-versions", values = ["tls1.0", "tls1.1"], symbol = "ssl_conf_command", line = 3 },
+  { reason = "unsupported-syntax", symbol = "ssl_conf_command", line = 4 },
+  { setting = "max-version", values = ["tls1.3"], symbol = "ssl_conf_command", line = 5 },
+  { reason = "unsupported-syntax", symbol = "ssl_conf_command", line = 6 },
+  { setting = "cipher-selector", values = ["DEFAULT@SECLEVEL=2"], symbol = "ssl_conf_command", line = 7 },
+]

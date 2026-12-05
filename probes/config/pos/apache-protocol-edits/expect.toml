@@ -1,0 +1,10 @@
+# -X entries alone turn versions off relative to the default; a + edit or an
+# unknown name is listed; SSLCipherSuite for "SSL" is a cipher string, for
+# another protocol keyword it is listed.
+facts = [
+  { setting = "disabled-versions", values = ["ssl3", "tls1.0"], symbol = "SSLProtocol", line = 1 },
+  { reason = "unsupported-syntax", symbol = "SSLProtocol", line = 2 },
+  { reason = "unsupported-syntax", symbol = "SSLProtocol", line = 3 },
+  { setting = "cipher-selector", values = ["ECDHE+AESGCM"], symbol = "SSLCipherSuite", line = 4 },
+  { reason = "unsupported-syntax", symbol = "SSLCipherSuite", line = 5 },
+]

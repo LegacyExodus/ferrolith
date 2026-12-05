@@ -51,7 +51,12 @@
 6. **Schema policy.**
    - One bundle (`crates/fx-core/schemas/ferrolith.schema.json`, JSON Schema 2020-12) defines `Fact`, `Finding`, `PackRecord` and `SkipRecord`. `fx schema` will print it.
    - One `schema_version` (`"1.1"` since the `certificate` and `protocol-setting` kinds; `"1.0"` before) is written into every record.
-   - Readers are strict: unknown fields and other versions are refused.
+   - Readers are strict: unknown fields are refused.
+   - **Versions a reader takes (Q-E13, A-31):** every minor version of its own major, up to its own. It writes its own.
+     - Old records read: a minor version only adds, so a `1.0` record is a valid `1.1` record. A fact keeps its id when a newer build rewrites it, because the id hashes the domain `ferrolith/fact-id/v1`, which names the major only.
+     - Refused: a newer minor (it may hold kinds or fields this build does not know), another major, and anything that is not a canonical `MAJOR.MINOR` (a sign, spaces, leading zeros, a third part).
+     - The JSON Schema bundle lists the same versions, and a test keeps the two in step.
+     - The version is checked per record, not per kind. A record labelled `1.0` that holds a `1.1`-only kind is read, since this build knows every field in it. No writer produces one.
    - **Additive changes** (new optional fields omitted when absent, new enum values, new fact kinds) bump the minor version. Anything else bumps the major version and needs this ADR revised.
    - The schema is hand-written. Tests keep it and the types in step:
      - property tests validate generated records and round-trip them;

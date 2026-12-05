@@ -1,0 +1,8 @@
+# force-X makes X the only version; no-X turns X off; a quoted cipher string
+# keeps its tokens.
+facts = [
+  { setting = "versions", values = ["tls1.2"], symbol = "ssl-default-server-options", line = 2 },
+  { setting = "disabled-versions", values = ["ssl3"], symbol = "ssl-default-server-options", line = 2 },
+  { setting = "versions", values = ["tls1.3"], symbol = "force-tlsv13", line = 5 },
+  { setting = "cipher-selector", values = ["HIGH", "!aNULL"], symbol = "ciphers", line = 5 },
+]
