@@ -558,6 +558,10 @@ mod tests {
     }
 
     proptest! {
+        // No regressions file: a failure prints its input, and mutation runs
+        // must not leave files in the tree.
+        #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
         /// Any text survives a round trip through an independent RFC 4180
         /// parser, with only the guard added, and no parsed cell starts a
         /// formula.
