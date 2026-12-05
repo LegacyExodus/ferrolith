@@ -30,7 +30,7 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
   - Q-E14 (evening): the severity and score table as proposed, re-weighed after the first corpus assessment.
 - **Next, in order:**
   1. A-32, the first assessment on real repositories (the corpus), ready now;
-  2. A-08b `findings.json` (a shared contract: an ADR and Track B's review); Q-E33 into ADR-0009 §3 once the owner agrees (the code already compares UTC calendar days, as Track B proposed); A-09 CBOM and SARIF and A-11 the CLI, so a scan ends in a report; A-30 lockfile caps before B-04b lands;
+  2. A-08b `findings.json` (a shared contract: an ADR and Track B's review); A-09 CBOM and SARIF and A-11 the CLI, so a scan ends in a report; A-30 lockfile caps before B-04b lands;
   3. A-16 `fx-vocab` spelling map (ready);
   4. A-27 the `docs-numbers` CI job (ready): measured numbers in READMEs are still typed from local runs (R6); then A-29, the corpus in CI;
   5. A-24 lazy views and A-26 decoded views, both shared-contract changes to `FileInput`, one after the other (ready); then A-23 zstd (ready);

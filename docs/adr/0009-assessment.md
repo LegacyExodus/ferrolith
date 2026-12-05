@@ -27,7 +27,7 @@
    | `weak-groups-offered` | `crypto-use` in `tls` or `ipsec`, role key establishment | the record applies | never |
    | `cert-alg-not-approved` | `crypto-use` with `cert-sha256`, joined to its `certificate` | the record applies | never |
    | `root-base-below-3k-p384` | the subject key (`cert-field = subject-public-key`) of a certificate with `ca = true` and `self_issued = true` | the record applies | never |
-   | `trust-anchor-stale` | a `certificate` with `ca = true` | `not_after` is before `as_of` | never |
+   | `trust-anchor-stale` | a `certificate` with `ca = true` | the UTC day of `not_after` is before `as_of` (Q-E33): a certificate valid at any time on the `as_of` day is not stale, since the validity period includes `notAfter` (RFC 5280 §4.1.2.5) | never |
    | `tls-version-below-1.3` | `protocol-setting`, protocol `tls`, settings `versions`, `min-version` and `max-version` | a version below TLS 1.3 or DTLS 1.3 is enabled, is the minimum, or is the maximum | `versions` holds only 1.3 versions, or `min-version` is a 1.3 version |
    | `tls-pq-off` | all TLS key-establishment groups of one file | the file names groups and none is quantum-safe (`shor_vulnerable = false`) | the first group (lowest known `position`) is quantum-safe |
    | `hybrid-not-rfc10024` | TLS key-establishment `crypto-use` of family `hybrid-kem` | the group is not one of RFC 10024's three (for example `x25519kyber768draft00`, pre-standard Kyber) | it is one of the three |
