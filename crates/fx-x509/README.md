@@ -6,7 +6,7 @@ X.509 certificates, read from the file's bytes alone with a strict, bounded DER 
 
 | Files | How |
 |---|---|
-| Any text file with a certificate PEM label (`CERTIFICATE`, `X509 CERTIFICATE`, `TRUSTED CERTIFICATE`) | Every block, RFC 7468. Whitespace between base64 lines is skipped, and so are `\n` and `\r` escapes and the seams between string literals (`"…" +` then `"…"` in JS, Go and Java; `"…" "…"` in Python and C), so a certificate inside source code is read too |
+| Any text file with a certificate PEM label (`CERTIFICATE`, `X509 CERTIFICATE`, `TRUSTED CERTIFICATE`), in any encoding: PEM is ASCII, so the file need not be UTF-8 | Every block, RFC 7468. Whitespace between base64 lines is skipped, and so are `\n` and `\r` escapes and the seams between string literals (`"…" +` then `"…"` in JS, Go and Java; `"…" "…"` in Python and C), so a certificate inside source code is read too |
 | A binary file named `*.der`, `*.cer`, `*.crt` or `*.cert` that starts like a certificate (RFC 5280 §4.1: a SEQUENCE holding a SEQUENCE that opens with a version or a serial number) | The first certificate. A key named `.der` is not a certificate (B-01b reads keys) |
 
 ## Facts per certificate

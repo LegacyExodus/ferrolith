@@ -104,12 +104,10 @@ impl Extractor for X509Cert {
             first_bad.get_or_insert(at);
         };
         if sink.file().is_text() {
-            let text = std::str::from_utf8(bytes).map_err(|e| ExtractError::Malformed {
-                at: to_u64(e.valid_up_to()),
-            })?;
-            let (blocks, open) = pem::blocks(text);
+            // PEM is ASCII: the file's other bytes, in any encoding, never stop the reader.
+            let (blocks, open) = pem::blocks(bytes);
             for b in blocks {
-                let body = text.get(b.body.clone()).unwrap_or_default();
+                let body = bytes.get(b.body.clone()).unwrap_or_default();
                 let Some(der) = pem::base64(body, max) else {
                     note(b.whole.start);
                     continue;

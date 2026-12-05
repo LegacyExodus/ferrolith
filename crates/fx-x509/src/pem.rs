@@ -10,6 +10,10 @@
 //! way JS, Go, Java, Python and C split a long string. Anything else that is
 //! not base64 makes the block undecodable; the strict DER read after it
 //! catches a seam that joined the wrong things.
+//!
+//! PEM is ASCII (RFC 7468 §3), so blocks are found in bytes: the rest of the
+//! file may be in any encoding (Latin-1 comments, stray bytes) and never
+//! stops the reader.
 
 use std::ops::Range;
 
@@ -24,25 +28,32 @@ pub(crate) struct Block {
     pub(crate) body: Range<usize>,
 }
 
+/// Where `needle` first occurs in `hay`.
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
 /// Every certificate block of `text`, in order. A BEGIN with no matching
 /// END is `Err` at the BEGIN, after the blocks before it.
-pub(crate) fn blocks(text: &str) -> (Vec<Block>, Option<usize>) {
+pub(crate) fn blocks(text: &[u8]) -> (Vec<Block>, Option<usize>) {
+    const BEGIN: &[u8] = b"-----BEGIN ";
+    const DASHES: &[u8] = b"-----";
     let mut out = Vec::new();
     let mut from = 0;
-    while let Some(found) = text.get(from..).and_then(|t| t.find("-----BEGIN ")) {
+    while let Some(found) = text.get(from..).and_then(|t| find(t, BEGIN)) {
         let begin = from + found;
-        let label_start = begin + "-----BEGIN ".len();
-        let Some(label_len) = text.get(label_start..).and_then(|t| t.find("-----")) else {
+        let label_start = begin + BEGIN.len();
+        let Some(label_len) = text.get(label_start..).and_then(|t| find(t, DASHES)) else {
             return (out, Some(begin));
         };
         let label = text.get(label_start..label_start + label_len).unwrap_or_default();
-        let body_start = label_start + label_len + "-----".len();
-        if !LABELS.contains(&label) {
+        let body_start = label_start + label_len + DASHES.len();
+        if !LABELS.iter().any(|l| l.as_bytes() == label) {
             from = body_start;
             continue;
         }
-        let end_marker = format!("-----END {label}-----");
-        let Some(end_at) = text.get(body_start..).and_then(|t| t.find(&end_marker)) else {
+        let end_marker = [b"-----END ".as_slice(), label, DASHES].concat();
+        let Some(end_at) = text.get(body_start..).and_then(|t| find(t, &end_marker)) else {
             return (out, Some(begin));
         };
         let body_end = body_start + end_at;
@@ -59,12 +70,12 @@ pub(crate) fn blocks(text: &str) -> (Vec<Block>, Option<usize>) {
 /// Decodes base64 (RFC 4648 §4) with whitespace and `\n` or `\r` escapes
 /// skipped, `=` padding only at the end, and no bits left over. `None` for
 /// anything else, or past `max` decoded bytes.
-pub(crate) fn base64(text: &str, max: usize) -> Option<Vec<u8>> {
+pub(crate) fn base64(text: &[u8], max: usize) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len().min(max) / 4 * 3);
     let mut acc: u32 = 0;
     let mut bits = 0u32;
     let mut padding = 0usize;
-    let b = text.as_bytes();
+    let b = text;
     let mut i = 0;
     while let Some(&c) = b.get(i) {
         i += 1;
@@ -129,6 +140,10 @@ pub(crate) fn base64(text: &str, max: usize) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
+    fn base64(text: &str, max: usize) -> Option<Vec<u8>> {
+        super::base64(text.as_bytes(), max)
+    }
+
     #[test]
     fn base64_is_strict_but_skips_line_breaks() {
         assert_eq!(base64("TWFu", 10), Some(b"Man".to_vec()));
@@ -153,11 +168,17 @@ mod tests {
     #[test]
     fn blocks_are_found_by_label() {
         let text = "x\n-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nBB\n-----END PRIVATE KEY-----\n-----BEGIN TRUSTED CERTIFICATE-----\nCC\n-----END TRUSTED CERTIFICATE-----";
-        let (found, open) = blocks(text);
+        let (found, open) = blocks(text.as_bytes());
         assert_eq!(open, None);
         let bodies: Vec<&str> = found.iter().map(|b| text[b.body.clone()].trim()).collect();
         assert_eq!(bodies, ["AAAA", "CC"]);
-        let (found, open) = blocks("-----BEGIN CERTIFICATE-----\nAAAA\n");
+        let (found, open) = blocks(b"-----BEGIN CERTIFICATE-----\nAAAA\n");
         assert_eq!((found.len(), open), (0, Some(0)), "a BEGIN with no END");
+        let (found, open) = blocks(b"\xe9\xff-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\xe9");
+        assert_eq!(
+            (found.len(), open),
+            (1, None),
+            "bytes that are not UTF-8 around a block"
+        );
     }
 }
