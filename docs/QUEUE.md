@@ -39,7 +39,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | W0-3 | A | CI skeleton: fmt, clippy, tests on 3 OSes, deny, audit, osv-scanner, golden ids | W0-1 | `.github/`, `deny.toml`, `docs/CI-CD.md` | Green on Linux, Windows and macOS | done #3 |
 | W0-4 | O | `main` ruleset with the required checks (CI-CD §2). Set it after W0-10: that PR renames `clippy` to `clippy (ubuntu-latest)` and `clippy (windows-latest)`, so a ruleset set earlier would block it | W0-3, W0-10 | GitHub settings | Checks enforced on `main` | done #10 |
 | W0-5 | B | Corpus manifest: public repositories pinned by commit, licences recorded (26: 8 `small`, 11 more in `full`, 7 `scale`), with `fetch.sh` and the encoding census | — | `corpus/` | Manifest merged | done #22 |
-| W0-6 | B | First 10 held-out cases for Track A's code, in the private held-out repository | — | `ferrolith-heldout` | Cases exist; Track A never reads them (R8) | ready |
+| W0-6 | B | First 10 held-out cases for Track A's code, in the private held-out repository | — | `ferrolith-heldout` | Cases exist; Track A never reads them (R8) | done #36 |
 | W0-7 | O | Standards notes: IR 8547 and RFC 10024 (the CNSA 2.0 notes moved to W0-7b) | — | `docs/standards/` | Every note cites its section | done #21 |
 | W0-7b | O, then A | CNSA 2.0 notes: CNSS Policy 15 (4 March 2025) tables and NSA's CNSA 2.0 FAQ v2.2. Neither can be fetched on the build PC (cnss.gov's certificate chain is not trusted there; the FAQ is download-only), so the owner saves both into `ferrolith-workbench/sources/`; then they are noted like W0-7 | W0-7 | `docs/standards/` | Every note cites its section | ready |
 | W0-8 | Any | Competitor trials: CBOMkit, IBM Quantum Safe Explorer (if its licence allows), Cloudflare's prompts (public code or a local model only) | — | `docs/competitors.md` | Strengths and misses recorded | ready |
@@ -105,7 +105,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | B-05 | Readiness DB v0: 30 libraries, each claim with a source URL and a checked date | — | `data/readiness/` | Schema-checked | ready |
 | B-06 | Corpus run; every finding triaged by hand | W0-5, A-06, B-01, B-02, B-04 | `corpus/` | Triage log committed | blocked: B-01, B-02 |
 | B-07 | `fx-lang-js` on `oxc` (beta) | W0-1; Q-E1, Q-T5 | `crates/fx-lang-js`, `probes/js/` | Probe pairs per API | blocked: Q-E1, Q-T5 |
-| B-08 | Held-out run for Track A's code | W0-6, A-11 | `ferrolith-heldout` | Results recorded separately | blocked: W0-6, A-11 |
+| B-08 | Held-out run for Track A's code | W0-6, A-11 | `ferrolith-heldout` | Results recorded separately | blocked: A-11 |
 | B-09 | JS/TS precision on the triaged corpus, with denominators | B-06, B-07 | `docs/numbers.json` via CI | In the scorecard | blocked: B-06, B-07 |
 
 ### Track B: findings of the 2026-12-04 audit
