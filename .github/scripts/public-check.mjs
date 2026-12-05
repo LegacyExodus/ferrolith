@@ -12,8 +12,9 @@ const MAIL = /[A-Za-z0-9._%+-]+@(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|
 // Test fixtures use made-up account names; any other name is someone's machine.
 const FIXTURES = new Set(["test", "user", "me", "example", "name", "username", "runneradmin", "default", "public"]);
 const USER_DIR = /\b[A-Za-z]:[\\/]+Users[\\/]+([^\\/\s"'`<>|*?]+)/g;
-// A Windows 8.3 short folder name inside a path, such as `/ABCDEF~1/`; never
-// git's `HEAD~1`, which has no separator on both sides.
+// A Windows 8.3 short folder name inside a path: up to six capitals or
+// digits, a tilde and a digit, with a path separator on both sides. Git's
+// revision syntax (a branch name, a tilde, a number) has no separators.
 const SHORT_NAME = /[\\/][A-Z0-9]{1,6}~\d(?=[\\/])/;
 
 const files = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
