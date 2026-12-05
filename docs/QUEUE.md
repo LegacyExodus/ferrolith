@@ -107,7 +107,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | B-04b | `fx-deps`: pnpm (`pnpm-lock.yaml`) and yarn (`yarn.lock` v1 and Berry). YAML through `saphyr-parser` under a map-only reader (Q-E10). The two-crate download (about 99 KB, listed in Q-E10) is approved | B-04; Q-E10 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04, plus hostile YAML: anchors, aliases, tags, a second document and deep nesting are each `malformed` or `limit-exceeded`, never followed | ready |
 | B-04c | `fx-deps`: Go (`go.mod` requirements and replacements; `go.sum` is checksums, not a lock) and Python (`poetry.lock`, `uv.lock`, `Pipfile.lock`, `pylock.toml` (PEP 751), requirements pins with `==`). Stacked on B-04 (#16) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | done #17 |
 | B-04d | `fx-deps`: Gradle (`gradle.lockfile`) and Maven (`pom.xml` needs an XML reader: a question first) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | ready |
-| B-05 | Readiness DB v0: 30 libraries, each claim with a source URL and a checked date | — | `data/readiness/` | Schema-checked | ready |
+| B-05 | Readiness DB v0: 30 libraries, each claim with a source URL and a checked date | — | `data/readiness/`, `crates/fx-deps` (the loader that checks it) | Schema-checked | claimed |
 | B-06 | Corpus run; every finding triaged by hand | W0-5, A-06, B-01, B-02, B-04 | `corpus/` | Triage log committed | blocked: B-01, B-02 |
 | B-07 | `fx-lang-js` on `oxc` (beta) | W0-1; Q-E1, Q-T5 | `crates/fx-lang-js`, `probes/js/` | Probe pairs per API | blocked: Q-E1, Q-T5 |
 | B-08 | Held-out run for Track A's code | W0-6, A-11 | `ferrolith-heldout` | Results recorded separately | blocked: A-11 |
