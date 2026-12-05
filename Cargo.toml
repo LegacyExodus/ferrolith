@@ -15,6 +15,8 @@ fx-core = { path = "crates/fx-core" }
 fx-packs = { path = "crates/fx-packs" }
 fx-intake = { path = "crates/fx-intake" }
 fx-assess = { path = "crates/fx-assess" }
+fx-pipeline = { path = "crates/fx-pipeline" }
+fx-config = { path = "crates/fx-config" }
 # Dev only: the pipeline's tests run the real lockfile extractors.
 fx-deps = { path = "crates/fx-deps" }
 aho-corasick = "1.1.5"

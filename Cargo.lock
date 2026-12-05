@@ -206,8 +206,12 @@ name = "fx-report"
 version = "0.0.0"
 dependencies = [
  "fx-assess",
+ "fx-config",
  "fx-core",
+ "fx-deps",
+ "fx-intake",
  "fx-packs",
+ "fx-pipeline",
  "proptest",
  "regex",
  "serde_json",
