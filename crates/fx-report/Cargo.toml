@@ -17,6 +17,12 @@ serde_json.workspace = true
 # inventory's flags come from the engine, not from fixtures.
 fx-assess.workspace = true
 fx-packs.workspace = true
+# The corpus assessment (tests/corpus.rs, A-32) runs the real pipeline with
+# every merged extractor.
+fx-config.workspace = true
+fx-deps.workspace = true
+fx-intake.workspace = true
+fx-pipeline.workspace = true
 proptest.workspace = true
 # The schema validator shared with fx-core's tests needs it.
 regex.workspace = true
