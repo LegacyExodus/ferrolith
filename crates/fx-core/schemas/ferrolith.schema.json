@@ -4,7 +4,7 @@
   "title": "Ferrolith records, schema version 1.1",
   "description": "One bundle for every record fx-core writes or reads. Validate a record against #/$defs/Fact, #/$defs/Finding, #/$defs/PackRecord or #/$defs/SkipRecord. Written by hand; fx-core's schema tests keep it and the Rust types in step (ADR-0007). fx-core also checks what a schema cannot: NFC paths, calendar dates, sorted lists and ids that match content.",
   "$defs": {
-    "SchemaVersion": { "const": "1.1" },
+    "SchemaVersion": { "enum": ["1.0", "1.1"] },
     "FactId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "FindingId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "Digest256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
