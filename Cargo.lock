@@ -136,6 +136,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-config"
+version = "0.0.0"
+dependencies = [
+ "fx-core",
+ "proptest",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "fx-core"
 version = "0.0.0"
 dependencies = [

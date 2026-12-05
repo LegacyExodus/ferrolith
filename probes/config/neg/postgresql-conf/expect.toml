@@ -1,0 +1,3 @@
+# PostgreSQL also writes ssl_ciphers, as key = value: not an nginx file.
+accepts = false
+facts = []

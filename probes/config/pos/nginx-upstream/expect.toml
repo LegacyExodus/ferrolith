@@ -1,0 +1,5 @@
+# The upstream side: the same commands under proxy_; certificates by path state no algorithm.
+facts = [
+  { algorithm = "x25519mlkem768", name = "X25519MLKEM768", symbol = "proxy_ssl_conf_command", position = 1, line = 3 },
+  { setting = "versions", values = ["tls1.3"], symbol = "proxy_ssl_protocols", line = 4 },
+]

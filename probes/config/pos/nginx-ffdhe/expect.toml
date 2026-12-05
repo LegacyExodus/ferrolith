@@ -1,0 +1,7 @@
+# RFC 7919 groups fix their size in their name: ffdhe2048 is 2048 bits,
+# ffdhe3072 is 3072. A curve's size is in its id, so x25519 carries none.
+facts = [
+  { algorithm = "dh", name = "ffdhe2048", key_bits = 2048, position = 1, line = 1 },
+  { algorithm = "dh", name = "ffdhe3072", key_bits = 3072, position = 2, line = 1 },
+  { algorithm = "x25519", name = "x25519", position = 3, line = 1 },
+]

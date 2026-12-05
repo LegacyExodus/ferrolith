@@ -1,0 +1,10 @@
+# OpenSSL commands through nginx: a hybrid group advertised second, not preferred;
+# each TLS 1.3 suite gives its AEAD and its key-schedule hash, at its place.
+facts = [
+  { algorithm = "ecdh-p384", name = "secp384r1", position = 1, line = 2 },
+  { algorithm = "secp384r1mlkem1024", name = "SecP384r1MLKEM1024", position = 2, line = 2 },
+  { algorithm = "aes-256", name = "TLS_AES_256_GCM_SHA384", position = 1, line = 3 },
+  { algorithm = "sha-384", name = "TLS_AES_256_GCM_SHA384", position = 1, line = 3 },
+  { algorithm = "chacha20-poly1305", name = "TLS_CHACHA20_POLY1305_SHA256", position = 2, line = 3 },
+  { algorithm = "sha-256", name = "TLS_CHACHA20_POLY1305_SHA256", position = 2, line = 3 },
+]

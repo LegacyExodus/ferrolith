@@ -1,0 +1,12 @@
+# Open group lists (ADR-0009 §3): DEFAULT, or a name with no registry id, is a
+# key-establishment member whose algorithm is unresolved. Before DEFAULT a
+# member keeps its place; from DEFAULT on no place is known. An unknown name
+# keeps its place, so an assessment sees that it comes before X25519.
+facts = [
+  { algorithm = "x25519", name = "X25519", position = 1, line = 1 },
+  { reason = "config-indirection", name = "DEFAULT", role = "key-establishment", line = 1 },
+  { reason = "config-indirection", name = "DEFAULT", role = "key-establishment", line = 2 },
+  { algorithm = "x25519mlkem768", name = "X25519MLKEM768", line = 2 },
+  { reason = "unsupported-syntax", name = "NewHybrid999", position = 1, role = "key-establishment", line = 3 },
+  { algorithm = "x25519", name = "X25519", position = 2, line = 3 },
+]
