@@ -29,7 +29,7 @@ Last updated 2026-12-05. Every PR that changes what the engine can do, or where 
 | Prefilter: API names, OIDs, PEM headers | `fx-vocab` | Yes | No: no stage calls it yet |
 | Requirement packs and the NSA PP-26-4956 pack | `fx-packs` | Yes | Does not apply |
 | Assessment: 8 of the NSA pack's 10 rules, dated compliance, scores | `fx-assess` | Yes | **No: hand-made test facts only** |
-| Reports: `findings.ndjson` and the Action 1 `inventory.csv` | `fx-report` | No: A-08, in review | No |
+| Reports: `findings.ndjson` and the Action 1 `inventory.csv`; `findings.json` is A-08b | `fx-report` | Yes | No: hand-made test facts only, until A-32 |
 | Certificates | `fx-x509` | No: B-01a, being built | No |
 | The `fx` command; CBOM, SARIF and HTML; MCP; JS/TS code | — | Not built (A-09 to A-14, B-07) | No |
 
