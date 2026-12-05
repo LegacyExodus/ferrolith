@@ -11,9 +11,11 @@
 //!
 //! Both writers stream. Memory holds one record at a time, plus one entry per
 //! fact that a finding cites. Neither sorts: each checks that its input is in
-//! strictly increasing id order, as the merge stage and [`fx_assess`] write
+//! strictly increasing id order, as the merge stage and `fx-assess` write
 //! it, so the bytes are the same for any thread count (D7). An input out of
-//! order is an error, never a silently different file.
+//! order is an error, never a silently different file. After any error the
+//! output is incomplete: write to a temporary file and rename it only on
+//! success.
 //!
 //! # `inventory.csv`
 //!
@@ -184,7 +186,7 @@ impl InventoryCounts {
 /// # Errors
 ///
 /// [`ReportError::Unsorted`] unless the ids strictly increase, as
-/// [`fx_assess`] returns them; [`ReportError::Io`] if writing fails.
+/// `fx-assess` returns them; [`ReportError::Io`] if writing fails.
 pub fn write_findings_ndjson<W: Write>(mut w: W, findings: &[Finding]) -> Result<u64, ReportError> {
     let mut previous = None;
     let mut lines = 0;
@@ -285,7 +287,7 @@ where
 
 /// The findings that cite one fact.
 struct Cited<'a> {
-    /// The first finding, in id order, for the error message.
+    /// The first finding that cites it, for the error message.
     finding: FindingId,
     /// Each finding's rule and verdict.
     verdicts: BTreeSet<(&'a RuleId, Compliance)>,

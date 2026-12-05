@@ -383,9 +383,11 @@ fn a_certificate_without_basic_constraints_omits_them() {
             ca: false,
             path_len: None,
         });
-        c.self_issued = false;
+        // With the root, every pair of the four flags differs in one
+        // certificate, so swapping any two shows.
+        c.self_issued = true;
         c.mtc_proof = true;
-        c.mtc_authority = true;
+        c.mtc_authority = false;
         c.format = CertFormat::Der;
     }
     let mut bare = root();
@@ -399,7 +401,7 @@ fn a_certificate_without_basic_constraints_omits_them() {
     let hex = Digest256::of(ROOT_SEED.as_bytes()).to_hex();
     let dates = "not_before=2020-01-01T00:00:00Z not_after=2035-06-30T23:59:59Z";
     let expected: BTreeSet<String> = [
-        format!("sha256={hex} format=der {dates} ca=no self_issued=no mtc_proof=yes mtc_authority=yes"),
+        format!("sha256={hex} format=der {dates} ca=no self_issued=yes mtc_proof=yes mtc_authority=no"),
         format!("sha256={hex} format=pem {dates} self_issued=yes mtc_proof=no mtc_authority=no"),
     ]
     .into();
