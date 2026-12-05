@@ -202,6 +202,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-report"
+version = "0.0.0"
+dependencies = [
+ "fx-assess",
+ "fx-core",
+ "fx-packs",
+ "proptest",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "fx-vocab"
 version = "0.0.0"
 dependencies = [

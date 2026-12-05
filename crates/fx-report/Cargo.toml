@@ -1,0 +1,25 @@
+[package]
+name = "fx-report"
+description = "Ferrolith reports: findings as NDJSON and the cryptography inventory as CSV (ARCHITECTURE §2, stage 7)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+fx-core.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# The tests judge hand-made facts with the real rules, so the findings and the
+# inventory's flags come from the engine, not from fixtures.
+fx-assess.workspace = true
+fx-packs.workspace = true
+proptest.workspace = true
+# The schema validator shared with fx-core's tests needs it.
+regex.workspace = true
+
+[lints]
+workspace = true
