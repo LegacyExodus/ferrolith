@@ -2,16 +2,42 @@
 
 **Find every piece of cryptography in your software, prove where it is, and plan its move to post-quantum algorithms.**
 
-Ferrolith is a single offline binary, written in Rust. It reads source code, configs, certificates and lockfiles, never runs them, and produces:
+Ferrolith is being built as a single offline binary, written in Rust. It will read source code, configs, certificates and lockfiles, never run them, and produce:
 
 - an inventory of cryptographic use, with evidence and a confidence state for each item;
 - findings against versioned requirement packs (NSA PP-26-4956, CNSA 2.0 and 1.0, NIST IR 8547 dates);
 - a CycloneDX CBOM, SARIF, CSV, JSON and an HTML report for engineers, auditors and CISOs;
 - a read-only MCP server so AI agents can query the results.
 
-Same input, same bytes: every report is reproducible and carries a digest.
+Same input, same bytes: every report will be reproducible and carry a digest.
 
-> **Status:** pre-alpha. Nothing here is released. Measured numbers will appear only from CI (`docs/numbers.json`).
+> **Status:** pre-alpha. Nothing here is released, and there is no command to run yet. Measured numbers will appear only from CI (`docs/numbers.json`).
+
+## What works today
+
+Last updated 2026-12-05. Every PR that changes what the engine can do, or where it has run, updates this section ([PR-REVIEW](docs/PR-REVIEW.md) checklist). The `queue` CI job checks that every crate in the workspace has exactly one row here, marked as on `main`.
+
+**No rule has run on a real repository yet.** Eight of the NSA pack's ten rules work, but only on hand-made test facts. The first run on real repositories is QUEUE A-32, next after A-08.
+
+| Part | Crate | On `main` | Run on real repositories |
+|---|---|---|---|
+| The shared contract: ids, facts, findings, schemas | `fx-core` | Yes, schema 1.1 | Does not apply |
+| Intake: walk, path classes, budgets, skip ledger | `fx-intake` | Yes | Yes: the 26-repository corpus, a local run ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)) |
+| Pipeline: workers, sorted runs, merge; the same bytes for any thread count | `fx-pipeline` | Yes | Yes, in the same run, with the lockfile extractors only |
+| Lockfiles: npm, Cargo, Go, Poetry, uv, pylock, Pipfile, requirements | `fx-deps` | Yes | Yes, in the same run |
+| TLS settings of nginx, Apache and HAProxy | `fx-config` | Yes | Its own census only, not through the pipeline; the corpus holds no Apache `mod_ssl` file ([fx-config README](crates/fx-config/README.md)) |
+| Prefilter: API names, OIDs, PEM headers | `fx-vocab` | Yes | No: no stage calls it yet |
+| Requirement packs and the NSA PP-26-4956 pack | `fx-packs` | Yes | Does not apply |
+| Assessment: 8 of the NSA pack's 10 rules, dated compliance, scores | `fx-assess` | Yes | **No: hand-made test facts only** |
+| Reports: `findings.ndjson` and the Action 1 `inventory.csv` | `fx-report` | No: A-08, in review | No |
+| Certificates | `fx-x509` | No: B-01a, being built | No |
+| The `fx` command; CBOM, SARIF and HTML; MCP; JS/TS code | — | Not built (A-09 to A-14, B-07) | No |
+
+**The road to real repositories:**
+1. **A-32**, after A-08: intake, the pipeline with every merged extractor, the NSA rules and the reports, over the 26-repository corpus. Per rule: the facts judged and the findings by verdict, each with its denominator. The corpus holds few TLS configurations ([fx-config README](crates/fx-config/README.md)), so the first TLS numbers rest on few files.
+2. When B-01a merges, the three certificate rules join that run.
+3. **B-06:** every finding triaged by hand, which gives the first precision numbers.
+4. **A-11:** the `fx` command, so any repository can be scanned. Then B-08 (the held-out cases) and A-29 (the corpus in CI).
 
 ## For contributors and agents
 
