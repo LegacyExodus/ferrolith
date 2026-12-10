@@ -1,230 +1,241 @@
 //! `fx`: Ferrolith's command line. See the `fx_cli` crate docs.
 //!
-//! Exit codes: 0 done; 1 a usage or run error; 2 the policy failed
-//! (`--fail-on non-compliant` and at least one non-compliant finding in a
-//! production path).
+//! Exit codes: 0 done; 1 an error, usage errors included; 2 the policy
+//! failed (`--fail-on non-compliant` and a non-compliant finding in a
+//! production path). clap's own usage exit code, 2, is remapped to 1 so that
+//! 2 always means the policy.
 
-use fx_cli::{CliError, ScanOptions, explain, scan, schema};
+use anstream::{eprint, print, println};
+use clap::{Parser, Subcommand, ValueEnum};
+use fx_cli::{CliError, ScanOptions, explain, packs, scan, schema, ui};
 use fx_core::Date;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "\
-fx: post-quantum cryptography assessment (Ferrolith)
+const ABOUT: &str = "Post-quantum cryptography assessment: finds the cryptography in a code tree, \
+judges it against requirement packs (NSA CNSA 2.0, NIST IR 8547), and writes evidence that \
+reproduces byte for byte.";
 
-Usage:
-  fx scan <dir> --out <dir> --as-of <YYYY-MM-DD> [--threads <n>] [--fail-on non-compliant|none]
-  fx explain <rule-id | clause-id>
-  fx schema
-  fx --version
+const AFTER: &str = "Exit codes: 0 done · 1 error · 2 policy failed (--fail-on non-compliant)\n\
+Colour follows the terminal; NO_COLOR or --color never turns it off.";
 
-scan     writes facts.ndjson, skipped.ndjson, findings.ndjson, inventory.csv and
-         manifest.json (with the report digest) into --out, outside <dir>.
-explain  prints the pack records a rule tests, or one clause, as JSON.
-schema   prints the JSON Schema bundle of every record.
+#[derive(Debug, Parser)]
+#[command(name = "fx", bin_name = "fx", version, about = ABOUT, after_help = AFTER, styles = ui::help_styles())]
+struct Cli {
+    /// When to colour the output.
+    #[arg(long, value_enum, default_value_t = Colour::Auto, global = true)]
+    color: Colour,
+    #[command(subcommand)]
+    command: Command,
+}
 
-Exit codes: 0 done, 1 error, 2 policy failed (--fail-on non-compliant and a
-non-compliant finding in production code).";
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Colour {
+    /// When stdout is a terminal and NO_COLOR is unset.
+    Auto,
+    /// Always, even into a pipe.
+    Always,
+    /// Never.
+    Never,
+}
 
-/// What the arguments ask for.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Subcommand)]
 enum Command {
+    /// Scan a directory: facts, findings, inventory and a manifest with the report digest.
     Scan {
+        /// The directory to scan. Read only; nothing in it is ever run.
         dir: PathBuf,
+        /// Where the outputs go: outside the scanned tree, and never over an earlier scan.
+        #[arg(long, value_name = "DIR")]
         out: PathBuf,
-        as_of: String,
+        /// The day the packs' dates are judged on, YYYY-MM-DD. Never the clock, so a scan
+        /// gives the same digest on any day.
+        #[arg(long, value_name = "DATE", value_parser = parse_date)]
+        as_of: Date,
+        /// Worker threads [default: every core]. Speed only: outputs are the same for any count.
+        #[arg(long, value_name = "N", value_parser = parse_threads)]
         threads: Option<NonZeroUsize>,
-        fail_on_non_compliant: bool,
+        /// Exit 2 when a non-compliant finding is in production code.
+        #[arg(long, value_enum, default_value_t = FailOn::None, value_name = "WHEN")]
+        fail_on: FailOn,
+        /// Print only the report digest.
+        #[arg(long, short)]
+        quiet: bool,
     },
-    Explain(String),
+    /// Print the pack records a rule tests, or one clause by its id, as JSON.
+    Explain {
+        /// A rule id (such as tls-pq-off) or a clause id (pack/clause).
+        id: String,
+    },
+    /// List the built-in requirement packs with their versions and digests.
+    Packs,
+    /// Print the JSON Schema bundle every output record follows.
     Schema,
-    Version,
-    Help,
 }
 
-fn parse(args: &[String]) -> Result<Command, String> {
-    let Some((first, rest)) = args.split_first() else {
-        return Ok(Command::Help);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum FailOn {
+    /// Any non-compliant finding in production code.
+    NonCompliant,
+    /// Never fail on findings.
+    None,
+}
+
+/// 1 to 1,024: a typo such as 100000 must not start that many threads.
+fn parse_threads(s: &str) -> Result<NonZeroUsize, String> {
+    s.parse::<usize>()
+        .ok()
+        .filter(|n| (1..=1024).contains(n))
+        .and_then(NonZeroUsize::new)
+        .ok_or_else(|| format!("{s:?}: a whole number from 1 to 1024"))
+}
+
+fn parse_date(s: &str) -> Result<Date, String> {
+    Date::new(s).map_err(|_| format!("{s:?} is not a date in the form YYYY-MM-DD"))
+}
+
+fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) => {
+            // Help and version go to stdout with 0; usage errors exit 1, not clap's 2.
+            let _ = e.print();
+            return if e.use_stderr() {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            };
+        }
     };
-    match first.as_str() {
-        "scan" => parse_scan(rest),
-        "explain" => match rest {
-            [id] => Ok(Command::Explain(id.clone())),
-            _ => Err("fx explain takes one id".into()),
-        },
-        "schema" if rest.is_empty() => Ok(Command::Schema),
-        "--version" | "-V" if rest.is_empty() => Ok(Command::Version),
-        "--help" | "-h" | "help" => Ok(Command::Help),
-        other => Err(format!("unknown command or extra arguments: {other}")),
+    match cli.color {
+        Colour::Auto => anstream::ColorChoice::Auto,
+        Colour::Always => anstream::ColorChoice::Always,
+        Colour::Never => anstream::ColorChoice::Never,
     }
-}
-
-fn parse_scan(args: &[String]) -> Result<Command, String> {
-    let (mut dir, mut out, mut as_of, mut threads, mut fail) = (None, None, None, None, false);
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        let mut value = |name: &str| it.next().cloned().ok_or(format!("{name} needs a value"));
-        match a.as_str() {
-            "--out" => out = Some(PathBuf::from(value("--out")?)),
-            "--as-of" => as_of = Some(value("--as-of")?),
-            "--threads" => {
-                let v = value("--threads")?;
-                threads = Some(
-                    v.parse::<NonZeroUsize>()
-                        .map_err(|_| format!("--threads {v}: a whole number above 0"))?,
-                );
-            }
-            "--fail-on" => {
-                fail = match value("--fail-on")?.as_str() {
-                    "non-compliant" => true,
-                    "none" => false,
-                    v => return Err(format!("--fail-on {v}: non-compliant or none")),
-                };
-            }
-            flag if flag.starts_with("--") => return Err(format!("unknown option {flag}")),
-            path if dir.is_none() => dir = Some(PathBuf::from(path)),
-            extra => return Err(format!("one directory only; extra argument {extra}")),
+    .write_global();
+    match run(cli.command) {
+        Ok(code) => code,
+        Err((e, hint)) => {
+            eprint!("{}", ui::error(&e.to_string(), hint));
+            ExitCode::from(1)
         }
     }
-    Ok(Command::Scan {
-        dir: dir.ok_or("fx scan needs a directory")?,
-        out: out.ok_or("fx scan needs --out <dir>")?,
-        as_of: as_of.ok_or("fx scan needs --as-of <YYYY-MM-DD>: the day the packs' dates are judged on")?,
-        threads,
-        fail_on_non_compliant: fail,
-    })
 }
+
+type Failed = (CliError, Option<&'static str>);
 
 #[expect(
-    clippy::print_stdout,
-    clippy::print_stderr,
-    reason = "the CLI owns stdout and stderr"
+    clippy::disallowed_methods,
+    reason = "display only: the panel shows how long a scan took; never in an output (D4)"
 )]
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let command = match parse(&args) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("fx: {e}\n\n{USAGE}");
-            return ExitCode::from(1);
-        }
-    };
-    let result: Result<ExitCode, CliError> = match command {
-        Command::Help => {
-            println!("{USAGE}");
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::Version => {
-            println!("fx {}", env!("CARGO_PKG_VERSION"));
-            Ok(ExitCode::SUCCESS)
-        }
+fn start() -> std::time::Instant {
+    std::time::Instant::now()
+}
+
+fn elapsed_ms(started: std::time::Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+fn run(command: Command) -> Result<ExitCode, Failed> {
+    match command {
         Command::Schema => {
             print!("{}", schema());
             Ok(ExitCode::SUCCESS)
         }
-        Command::Explain(id) => explain(&id).map(|text| match text {
-            Some(t) => {
-                print!("{t}");
-                ExitCode::SUCCESS
+        Command::Packs => {
+            print!("{}", ui::packs_table(&packs().map_err(|e| (e, None))?));
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Explain { id } => match explain(&id).map_err(|e| (e, None))? {
+            Some(text) => {
+                print!("{text}");
+                Ok(ExitCode::SUCCESS)
             }
-            None => {
-                eprintln!("fx: no pack record is or tests {id}");
-                ExitCode::from(1)
-            }
-        }),
+            None => Err((
+                CliError::Run(format!("no pack record is, or is tested by, {id:?}")),
+                Some("`fx packs` lists the packs; rule ids look like tls-pq-off, clause ids like <pack>/<clause>"),
+            )),
+        },
         Command::Scan {
             dir,
             out,
             as_of,
             threads,
-            fail_on_non_compliant,
+            fail_on,
+            quiet,
         } => {
-            let Ok(as_of) = Date::new(&as_of) else {
-                eprintln!("fx: --as-of {as_of}: a date, YYYY-MM-DD");
-                return ExitCode::from(1);
-            };
             let cores = std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
             let opts = ScanOptions {
                 threads: threads.unwrap_or(cores),
                 as_of,
             };
-            scan(&dir, &out, &opts).map(|s| {
-                let c = &s.assessment.counts;
-                println!("facts        {}", c.facts);
-                println!("findings     {}", s.assessment.findings.len());
-                println!(
-                    "unresolved   {} uses whose algorithm no rule can judge",
-                    c.unresolved_algorithms
-                );
-                println!("non-compliant in production code: {}", s.non_compliant_in_production());
-                println!("report digest {}", s.report_digest);
-                println!("outputs in   {}", out.display());
-                if fail_on_non_compliant && s.non_compliant_in_production() > 0 {
-                    ExitCode::from(2)
-                } else {
-                    ExitCode::SUCCESS
-                }
-            })
+            let started = start();
+            let s = scan(&dir, &out, &opts).map_err(|e| {
+                let hint = match &e {
+                    CliError::OutputFolder(_) => Some("pick a folder outside the scanned tree"),
+                    CliError::Exists(_) => Some("outputs are never overwritten: pass a new --out folder"),
+                    CliError::Run(_) => None,
+                };
+                (e, hint)
+            })?;
+            let failed = fail_on == FailOn::NonCompliant && s.non_compliant_in_production() > 0;
+            if quiet {
+                println!("{}", s.report_digest);
+            } else {
+                let gate = (fail_on == FailOn::NonCompliant).then_some(failed);
+                print!("{}", ui::scan_panel(&s, &dir, &out, gate, Some(elapsed_ms(started))));
+            }
+            Ok(if failed { ExitCode::from(2) } else { ExitCode::SUCCESS })
         }
-    };
-    result.unwrap_or_else(|e| {
-        eprintln!("fx: {e}");
-        ExitCode::from(1)
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, parse};
-    use std::num::NonZeroUsize;
-    use std::path::PathBuf;
+    use super::{Cli, Colour, Command, FailOn};
+    use clap::{CommandFactory, Parser};
 
-    fn args(s: &str) -> Vec<String> {
-        s.split_whitespace().map(String::from).collect()
+    fn parse(s: &str) -> Result<Cli, clap::Error> {
+        Cli::try_parse_from(std::iter::once("fx").chain(s.split_whitespace()))
+    }
+
+    #[test]
+    fn the_command_line_is_well_formed() {
+        Cli::command().debug_assert();
     }
 
     #[test]
     fn scan_arguments() {
+        let cli = parse("scan repo --out o --as-of 2026-12-11 --threads 4 --fail-on non-compliant --color never")
+            .expect("valid");
+        assert_eq!(cli.color, Colour::Never);
+        let Command::Scan {
+            threads,
+            fail_on,
+            quiet,
+            ..
+        } = cli.command
+        else {
+            panic!("a scan");
+        };
         assert_eq!(
-            parse(&args(
-                "scan repo --out o --as-of 2026-12-11 --threads 4 --fail-on non-compliant"
-            )),
-            Ok(Command::Scan {
-                dir: PathBuf::from("repo"),
-                out: PathBuf::from("o"),
-                as_of: "2026-12-11".into(),
-                threads: NonZeroUsize::new(4),
-                fail_on_non_compliant: true,
-            })
+            (threads.map(std::num::NonZeroUsize::get), fail_on, quiet),
+            (Some(4), FailOn::NonCompliant, false)
         );
-        assert!(
-            parse(&args("scan repo --out o")).is_err(),
-            "--as-of is required, never the clock"
-        );
-        assert!(
-            parse(&args("scan repo --as-of 2026-12-11")).is_err(),
-            "--out is required"
-        );
-        assert!(
-            parse(&args("scan a b --out o --as-of 2026-12-11")).is_err(),
-            "one directory"
-        );
-        assert!(parse(&args("scan a --out o --as-of 2026-12-11 --threads 0")).is_err());
-        assert!(parse(&args("scan a --out o --as-of 2026-12-11 --fail-on maybe")).is_err());
-        assert!(parse(&args("scan a --out o --as-of 2026-12-11 --colour")).is_err());
-    }
-
-    #[test]
-    fn other_commands() {
-        assert_eq!(parse(&args("schema")), Ok(Command::Schema));
-        assert_eq!(
-            parse(&args("explain tls-pq-off")),
-            Ok(Command::Explain("tls-pq-off".into()))
-        );
-        assert_eq!(parse(&[]), Ok(Command::Help));
-        assert!(parse(&args("explain")).is_err());
-        assert!(parse(&args("schema extra")).is_err());
-        assert!(parse(&args("lint")).is_err());
+        for bad in [
+            "scan repo --out o",
+            "scan repo --as-of 2026-12-11",
+            "scan a b --out o --as-of 2026-12-11",
+            "scan a --out o --as-of 2026-12-11 --threads 0",
+            "scan a --out o --as-of 2026-12-11 --threads 1025",
+            "scan a --out o --as-of 2026-13-40",
+            "scan a --out o --as-of 2026-12-11 --fail-on maybe",
+            "explain",
+            "schema extra",
+            "lint",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 }

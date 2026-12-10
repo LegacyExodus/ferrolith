@@ -44,6 +44,7 @@ pub(crate) struct Spilled {
     pub(crate) runs: VecDeque<PathBuf>,
     pub(crate) skips: Vec<fx_core::SkipRecord>,
     pub(crate) read: u64,
+    pub(crate) inputs: Vec<(fx_core::RelPath, fx_core::Digest256)>,
 }
 
 /// The writer's loop: keeps batches until they hold `run_bytes`, then merges
@@ -53,12 +54,14 @@ pub(crate) fn spill(rx: Receiver<Batch>, runs: &mut Runs, run_bytes: usize) -> R
         runs: VecDeque::new(),
         skips: Vec::new(),
         read: 0,
+        inputs: Vec::new(),
     };
     let mut pending: Vec<Batch> = Vec::new();
     let mut bytes: usize = 0;
     for mut batch in rx {
         out.read = out.read.saturating_add(batch.read);
         out.skips.append(&mut batch.skips);
+        out.inputs.append(&mut batch.inputs);
         if batch.index.is_empty() {
             continue;
         }

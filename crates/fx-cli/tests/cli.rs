@@ -2,11 +2,10 @@
 //! probes (QUEUE A-11: the report digest is reproducible).
 
 use fx_cli::{CliError, MANIFEST_FILE, ScanOptions, explain, scan, schema};
-use fx_core::{Date, Digest256, sha256};
+use fx_core::{Date, Digest256};
 use serde_json::Value;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn probes() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../probes/config/pos")
@@ -64,18 +63,21 @@ fn the_report_digest_is_the_same_at_one_and_four_threads() {
     }
     let (ma, mb) = (manifest(&a), manifest(&b));
     assert_eq!(ma["digested"], mb["digested"]);
+    // The canonical form has sorted keys: serde_json without `preserve_order`.
+    let keys: Vec<&String> = ma["digested"].as_object().expect("an object").keys().collect();
+    assert!(keys.is_sorted() && keys.len() > 5, "{keys:?}");
     assert_ne!(
         ma["environment"], mb["environment"],
         "the thread count is recorded, outside the digest"
     );
     // The digest is the SHA-256 of the compact `digested` object, as stated.
     let canonical = serde_json::to_string(&ma["digested"]).expect("compact");
-    assert_eq!(ma["report_digest"], Digest256::from_bytes(sha256(canonical.as_bytes())).to_hex());
+    assert_eq!(ma["report_digest"], Digest256::of(canonical.as_bytes()).to_hex());
     assert_eq!(ma["report_digest"], one.report_digest);
     // Each output's hash in the manifest is the file's.
     for o in ma["digested"]["outputs"].as_array().expect("outputs") {
         let file = a.join(o["file"].as_str().expect("a name"));
-        assert_eq!(o["sha256"], Digest256::from_bytes(sha256(&std::fs::read(file).expect("read"))).to_hex());
+        assert_eq!(o["sha256"], Digest256::of(&std::fs::read(file).expect("read")).to_hex());
     }
     let _ = std::fs::remove_dir_all(t);
 }
@@ -149,7 +151,12 @@ fn explain_prints_the_pack_records_and_schema_the_bundle() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "runs the fx binary itself, never a scanned target or a tool (R11)"
+)]
 fn exit_codes() {
+    use std::process::Command;
     let t = temp("exit");
     let fx = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_fx"))
@@ -159,8 +166,6 @@ fn exit_codes() {
     };
     let probes = probes();
     let p = probes.to_str().expect("a UTF-8 path");
-    let out = t.join("o");
-    let o = out.to_str().expect("a UTF-8 path");
     let gate = scan(&probes, &t.join("lib"), &opts(1))
         .expect("scan")
         .non_compliant_in_production();
@@ -168,11 +173,12 @@ fn exit_codes() {
         gate > 0,
         "the probes hold non-compliant production findings, so the gate can fail"
     );
+    let out = |name: &str| t.join(name).to_str().expect("a UTF-8 path").to_owned();
     let failed = fx(&[
         "scan",
         p,
         "--out",
-        o,
+        &out("a"),
         "--as-of",
         "2026-12-11",
         "--fail-on",
@@ -186,16 +192,38 @@ fn exit_codes() {
     );
     let stdout = String::from_utf8_lossy(&failed.stdout);
     assert!(
-        stdout.contains(&format!("non-compliant in production code: {gate}")),
+        stdout.contains("policy failed") && stdout.contains(&format!("{gate} non-compliant in production code")),
         "{stdout}"
     );
     assert_eq!(
-        fx(&["scan", p, "--out", o, "--as-of", "2026-12-11"]).status.code(),
+        fx(&["scan", p, "--out", &out("b"), "--as-of", "2026-12-11"])
+            .status
+            .code(),
         Some(0)
     );
-    assert_eq!(fx(&["scan", p, "--out", o]).status.code(), Some(1), "no --as-of");
+    let again = fx(&["scan", p, "--out", &out("b"), "--as-of", "2026-12-11"]);
     assert_eq!(
-        fx(&["scan", p, "--out", o, "--as-of", "2026-13-40"]).status.code(),
+        again.status.code(),
+        Some(1),
+        "an earlier scan's outputs are never overwritten"
+    );
+    // Not even one file: a stray manifest.json alone stops the scan before any work.
+    std::fs::create_dir_all(t.join("e")).expect("create");
+    std::fs::write(t.join("e").join("manifest.json"), b"keep").expect("write");
+    let stray = fx(&["scan", p, "--out", &out("e"), "--as-of", "2026-12-11"]);
+    assert_eq!(stray.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&stray.stderr).contains("already exists"));
+    assert_eq!(std::fs::read(t.join("e").join("manifest.json")).expect("read"), b"keep");
+    assert!(!t.join("e").join("facts.ndjson").exists(), "refused before any work");
+    assert_eq!(
+        fx(&["scan", p, "--out", &out("c")]).status.code(),
+        Some(1),
+        "no --as-of"
+    );
+    assert_eq!(
+        fx(&["scan", p, "--out", &out("d"), "--as-of", "2026-13-40"])
+            .status
+            .code(),
         Some(1)
     );
     assert_eq!(fx(&["explain", "no-such-rule"]).status.code(), Some(1));

@@ -2,7 +2,7 @@
 //! batches of serialized facts to the writer.
 
 use crate::PipelineError;
-use fx_core::{ExtractError, Extractor, FactId, FactSink, Limits, SkipReason, SkipRecord};
+use fx_core::{Digest256, ExtractError, Extractor, FactId, FactSink, Limits, RelPath, SkipReason, SkipRecord};
 use fx_intake::{FileJob, Plan, PlannedFile};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::SyncSender;
@@ -18,6 +18,8 @@ pub(crate) struct Batch {
     pub(crate) skips: Vec<SkipRecord>,
     /// Files read.
     pub(crate) read: u64,
+    /// Each file read and the SHA-256 of its raw bytes.
+    pub(crate) inputs: Vec<(RelPath, Digest256)>,
 }
 
 impl Batch {
@@ -58,6 +60,7 @@ impl Work<'_> {
             match self.plan.read(planned) {
                 Ok(job) => {
                     batch.read = batch.read.saturating_add(1);
+                    batch.inputs.push((planned.path().clone(), job.digest()));
                     self.file(planned, &job, &mut batch).map_err(Some)?;
                 }
                 Err(record) => batch.skips.push(record),

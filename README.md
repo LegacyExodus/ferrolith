@@ -11,7 +11,7 @@ Ferrolith is being built as a single offline binary, written in Rust. It will re
 
 Same input, same bytes: every report will be reproducible and carry a digest.
 
-> **Status:** pre-alpha. Nothing here is released, and there is no command to run yet. Measured numbers will appear only from CI (`docs/numbers.json`).
+> **Status:** pre-alpha. Nothing here is released. `fx scan` runs from a source build ([below](#try-it)). Measured numbers will appear only from CI (`docs/numbers.json`).
 
 ## What works today
 
@@ -31,13 +31,25 @@ Last updated 2026-12-05. Every PR that changes what the engine can do, or where 
 | Assessment: 8 of the NSA pack's 10 rules, dated compliance, scores | `fx-assess` | Yes | Yes, thinly: A-32, 2026-12-05. 10 findings, all correct on a hand check; 4 of the 8 rules had nothing in scope (3 need certificates); recall not measured |
 | Reports: `findings.ndjson` and the Action 1 `inventory.csv`; `findings.json` is A-08b | `fx-report` | Yes | Yes: A-32 wrote both reports for each of the 26 repositories |
 | Certificates | `fx-x509` | No: B-01a, being built | No |
-| The `fx` command; CBOM, SARIF and HTML; MCP; JS/TS code | — | Not built (A-09 to A-14, B-07) | No |
+| The `fx` command: `scan` with a manifest, report and inputs digests and a policy exit code; `explain`, `packs`, `schema` | `fx-cli` | Yes | Yes: a local run on Node.js's 57,254 files, 1.9 s warm at 16 threads ([fx-cli README](crates/fx-cli/README.md)) |
+| CBOM, SARIF and HTML; MCP; JS/TS code | — | Not built (A-09, A-10, A-14, B-07) | No |
 
 **The road from here:**
 1. **B-01a** (certificates, being built): A-32 is rerun when it merges, so the three certificate rules judge real files.
 2. **A-35:** `tls-pq-off` follows Q-E32's answer on OpenSSL group tuples. Until then, only its non-compliant verdict (no quantum-safe group at all) is trusted.
 3. **B-06:** every finding triaged by hand, and the misses A-32 found (HAProxy's DH parameter size) fixed in the readers.
-4. **A-11:** the `fx` command, so any repository can be scanned. Then B-08 (the held-out cases, the first recall numbers) and A-29 (the corpus in CI).
+4. **A-09:** CycloneDX CBOM and SARIF from `fx scan`. Then B-08 (the held-out cases, the first recall numbers) and A-29 (the corpus in CI).
+
+## Try it
+
+From a clone, with the Rust toolchain that `rust-toolchain.toml` names:
+
+```sh
+cargo build --release -p fx-cli
+./target/release/fx scan path/to/repo --out path/to/report --as-of 2026-12-11 --fail-on non-compliant
+```
+
+`--as-of` is the day the packs' dates are judged on; it is never taken from the clock, so the same tree gives the same report digest on any day. The output folder must lie outside the scanned tree and is never overwritten. Exit codes: 0 done, 1 error, 2 a non-compliant finding in production code (with `--fail-on non-compliant`). `fx explain tls-pq-off` prints the pack clauses behind a rule; `fx packs` lists the packs and their digests.
 
 ## For contributors and agents
 

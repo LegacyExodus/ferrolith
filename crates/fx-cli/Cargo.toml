@@ -13,6 +13,9 @@ name = "fx"
 path = "src/main.rs"
 
 [dependencies]
+anstream.workspace = true
+anstyle.workspace = true
+clap.workspace = true
 fx-assess.workspace = true
 fx-config.workspace = true
 fx-core.workspace = true
@@ -22,6 +25,7 @@ fx-packs.workspace = true
 fx-pipeline.workspace = true
 fx-report.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

@@ -9,9 +9,9 @@
 mod common;
 
 use fx_core::{
-    ByteRange, Confidence, Dependency, DraftStep, Ecosystem, ExtractError, Extractor, ExtractorId, Fact, FactDraft,
-    FactSink, FileInput, LimitKind, Limits, PackageName, PackageVersion, Payload, Resolved, SkipReason, SkipRecord,
-    StepId, UnresolvedReason,
+    ByteRange, Confidence, Dependency, Digest256, DraftStep, Ecosystem, ExtractError, Extractor, ExtractorId, Fact,
+    FactDraft, FactSink, FileInput, LimitKind, Limits, PackageName, PackageVersion, Payload, Resolved, SkipReason,
+    SkipRecord, StepId, UnresolvedReason,
 };
 use fx_intake::{Config, Plan, plan};
 use fx_pipeline::{FACTS_FILE, Options, PipelineError, RUNS_DIR, SKIPPED_FILE, Summary, run};
@@ -263,6 +263,7 @@ fn same_bytes_for_any_thread_count_and_buffer_size() {
         );
     }
 
+    let mut inputs = None;
     for (threads, batch, run_bytes, fan_in) in [
         (1, 1 << 20, 64 << 20, 64),
         (2, 1 << 20, 64 << 20, 64),
@@ -282,6 +283,11 @@ fn same_bytes_for_any_thread_count_and_buffer_size() {
         assert_eq!(summary.skipped, u64::try_from(skips.len()).unwrap(), "{o:?}");
         assert_eq!(summary.planned, u64::try_from(p.files().len()).unwrap());
         assert!(summary.read > 0 && summary.read <= summary.planned);
+        assert_eq!(
+            *inputs.get_or_insert(summary.inputs),
+            summary.inputs,
+            "inputs digest: {o:?}"
+        );
         if run_bytes < 4096 {
             // Tiny runs: many runs, so the merge needs more than one pass.
             assert!(
@@ -476,7 +482,21 @@ fn an_empty_tree_gives_empty_outputs() {
     let s = Scratch::new("empty");
     let p = s.plan();
     let (summary, facts, skipped) = scan(&s, &p, &extractors(), &options(3, 1, 1, 2));
-    assert_eq!(summary, Summary::default());
+    assert_eq!(
+        (
+            summary.planned,
+            summary.read,
+            summary.facts,
+            summary.skipped,
+            summary.runs
+        ),
+        (0, 0, 0, 0, 0)
+    );
+    // The empty list's digest: SHA-256 of no bytes.
+    assert_eq!(
+        summary.inputs.to_hex(),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
     assert!(facts.is_empty() && skipped.is_empty());
 }
 
@@ -496,6 +516,21 @@ fn a_stop_on_a_long_nfd_path_is_listed_and_the_run_goes_on() {
     let ledger = records(&skipped);
     assert_eq!(ledger.len(), 1);
     assert_eq!(ledger[0].reason, SkipReason::Malformed);
-    let digest = fx_core::Digest256::of(format!("{rel}/x.lines").as_bytes()).to_hex();
+    let digest = Digest256::of(format!("{rel}/x.lines").as_bytes()).to_hex();
     assert!(ledger[0].path.ends_with(&digest), "{}", ledger[0].path);
+}
+
+#[test]
+fn the_inputs_digest_is_the_sha256sum_list_of_the_files_read() {
+    let s = Scratch::new("inputs");
+    // Written out of order, one in a folder, one with CRLF (digests use raw bytes, D5).
+    s.write("b.txt", b"second\r\n");
+    s.write("a/z.txt", b"first\n");
+    s.write("a.txt", b"");
+    let p = s.plan();
+    let (summary, _, _) = scan(&s, &p, &extractors(), &options(4, 1, 1, 2));
+    let line = |bytes: &[u8], path: &str| format!("{}  {path}\n", Digest256::of(bytes).to_hex());
+    let list = line(b"", "a.txt") + &line(b"first\n", "a/z.txt") + &line(b"second\r\n", "b.txt");
+    assert_eq!(summary.read, 3);
+    assert_eq!(summary.inputs, Digest256::of(list.as_bytes()));
 }

@@ -36,7 +36,7 @@
 mod merge;
 mod work;
 
-use fx_core::{Extractor, FactId, Limits, SkipRecord};
+use fx_core::{Digest256, Extractor, FactId, Limits, SkipRecord};
 use fx_intake::Plan;
 use rayon::prelude::*;
 use std::io::Write;
@@ -87,7 +87,7 @@ impl Options {
 }
 
 /// What a run did. Each count has its denominator (R4): `read` of `planned`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Summary {
     /// Files the plan listed for reading.
     pub planned: u64,
@@ -99,6 +99,12 @@ pub struct Summary {
     pub skipped: u64,
     /// Sorted runs written to disk, merge passes included.
     pub runs: u64,
+    /// The files read, as one digest: the SHA-256 of their list sorted by
+    /// path, one line each in `sha256sum` form, `<hex>  <path>\n`, where
+    /// `<hex>` is the SHA-256 of the file's raw bytes (D5) and `<path>` its
+    /// relative `/` path (D6, D14). Any change to a file read, or to which
+    /// files were read, changes it; thread count and order do not.
+    pub inputs: Digest256,
 }
 
 /// Why a run failed. The output folder then holds no `facts.ndjson` or
@@ -213,7 +219,16 @@ pub fn run(
     write_skips(&spilled.skips, output.take_skipped(), &output.skipped)?;
     output.done = true;
 
+    spilled.inputs.sort();
+    let mut list = String::new();
+    for (path, digest) in &spilled.inputs {
+        list.push_str(&digest.to_hex());
+        list.push_str("  ");
+        list.push_str(path.as_str());
+        list.push('\n');
+    }
     Ok(Summary {
+        inputs: Digest256::of(list.as_bytes()),
         planned: count(plan.files().len()),
         read: spilled.read,
         facts,
