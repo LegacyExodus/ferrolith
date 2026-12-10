@@ -66,7 +66,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-08b | `findings.json`: one document with `as_of`, the packs, the counts with their denominators, and the findings. A new record in the schema bundle, so a shared contract: an ADR and Track B's review (R25) | A-08 | `crates/fx-report`, `crates/fx-core/schemas/`, `docs/adr/` | Schema-validated; both tracks approve | ready |
 | A-09 | CycloneDX 1.7 CBOM and SARIF 2.1.0 | A-08 | `crates/fx-report` | Valid against the official schemas | ready |
 | A-10 | HTML report | A-08 | `crates/fx-report` | Sample report reviewed by both | ready |
-| A-11 | Manifest and report digest; `fx explain`, `fx schema` | A-08 | `crates/fx-cli` | Digest reproducible across the matrix | ready |
+| A-11 | Manifest and report digest; `fx explain`, `fx schema` | A-08 | `crates/fx-cli` | Digest reproducible across the matrix | done #49 |
 | A-12 | `finding-diff` job | A-11 | `crates/fx-bench`, `.github/` | Required | blocked: A-11 |
 | A-13 | Scale gate | A-06, A-11 | `crates/fx-bench`, `.github/` | Required | blocked: A-11 |
 | A-14 | `fx-mcp`, read-only | A-11 | `crates/fx-mcp` | Driven end to end by Claude Code | blocked: A-11 |
