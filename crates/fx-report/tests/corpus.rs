@@ -209,6 +209,7 @@ struct Counters {
     unjoined_certificate_uses: u64,
     tls_files_without_groups: u64,
     disabled_versions_not_judged: u64,
+    unresolved_algorithms: u64,
     waiting: BTreeMap<String, &'static str>,
 }
 
@@ -222,6 +223,7 @@ impl Counters {
         self.unjoined_certificate_uses += c.unjoined_certificate_uses;
         self.tls_files_without_groups += c.tls_files_without_groups;
         self.disabled_versions_not_judged += c.disabled_versions_not_judged;
+        self.unresolved_algorithms += c.unresolved_algorithms;
         for (rule, item) in &c.waiting {
             self.waiting.insert(rule.to_string(), item);
         }
@@ -441,6 +443,7 @@ fn report(
         ("Unjoined certificate uses", counters.unjoined_certificate_uses),
         ("TLS files without groups", counters.tls_files_without_groups),
         ("`disabled-versions` not judged", counters.disabled_versions_not_judged),
+        ("Uses whose algorithm is unresolved", counters.unresolved_algorithms),
     ] {
         writeln!(s, "| {name} | {v} |").expect("string");
     }
@@ -448,10 +451,16 @@ fn report(
         .iter()
         .flat_map(|r| r.unknown.iter().map(|u| (r.name.as_str(), u)))
         .collect();
+    // fx-assess counts them (A-34); this report lists them. The two must agree.
+    assert_eq!(
+        counters.unresolved_algorithms,
+        u64::try_from(unknown.len()).expect("fits"),
+        "fx-assess's unresolved count and the listed uses disagree"
+    );
     writeln!(
         s,
-        "\nNot an `fx-assess` counter: {} `crypto-use` facts have an unresolved algorithm. No rule judges them, since an unresolved value matches no record (ADR-0009 §2); each is listed below, never counted as compliant.",
-        unknown.len()
+        "\n{} `crypto-use` facts have an unresolved algorithm (`fx-assess` counts them, A-34). No rule judges them, since an unresolved value matches no record (ADR-0009 §2); each is listed below, never counted as compliant.",
+        counters.unresolved_algorithms
     )
     .expect("string");
     writeln!(

@@ -15,7 +15,7 @@
    - Findings are held in memory and sorted by id. Spilling them to sorted shards waits for the report writer (A-08), when a real repository needs it.
 2. **When a record applies to a fact.**
    - Each non-empty list (`algorithms`, `roles`, `contexts`) must contain the fact's resolved value. If `key_bits` is set, the fact's integer `key-bits` parameter must lie inside it.
-   - An unresolved algorithm, role or context never matches a non-empty list. Such a fact stays in the unknowns ledger (ADR-0001) and is never made into a guess.
+   - An unresolved algorithm, role or context never matches a non-empty list. Such a fact stays in the unknowns ledger (ADR-0001) and is never made into a guess. A `crypto-use` whose algorithm is unresolved is counted once (`unresolved_algorithms`, A-34), so a report states how many uses no rule could judge.
    - **A generic id** (`ecdsa`, `ecdh`, `aes`, `ml-kem`, `ml-dsa`, `slh-dsa`: the curve or parameter set is not resolved) matches only where a record lists it, and is never compliant (ADR-0008). Its finding gets confidence `unresolved{not-proven}`, because the curve may be an approved one: `ecdsa-with-SHA384` in a certificate names no curve, and the issuer's key may be P-384. Each such fact is counted.
    - **Which context:** a `protocol-setting` is judged by its `protocol` field, which the contract checks, not by its optional `context`. A certificate's `crypto-use` facts and its `certificate` fact are `x509-pki` by the join, whatever context an extractor gave them.
    - **Unknown key size:** a record bounds the size, but the fact's `key-bits` is missing or unresolved. The finding gets the record's verdict with confidence `unresolved{not-proven}`. An unknown never reads as compliant.
