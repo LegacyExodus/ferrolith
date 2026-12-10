@@ -57,7 +57,19 @@ A broken block is `malformed` at its BEGIN line, after every other certificate i
 
 ## Measurements
 
-CENSUS
+**Recall census, 2026-12-11** (Track B's method: every PEM block and DER file in the corpus that Node's `X509Certificate` can read is checked against this crate's facts; OpenSSL 3.5.9 decides every disagreement). Built from commit `5c86ece`; 19 corpus repositories in two tiers. The tool and its outputs are in the private workbench, not in this repository.
+
+| Tier | Files with certificates | Blocks | Node read | Agree with a fact | Node read, no fact | Disagreements |
+|---|---|---|---|---|---|---|
+| Small: 8 repositories | 134 | 206 | 204 | 204 | 0 | 0 |
+| Full: 11 repositories (OpenSSL, pyca, Boulder, Keycloak, strongSwan …) | 1,284 | 1,737 | 1,602 | 1,599 | 3, in files listed `malformed` (excused) | 0 |
+
+- **Agreement** means the same certificate (SHA-256 fingerprint) in the same file, the same `not_after`, `ca` whenever Node says CA, and the same key family, size or curve. For 18 keys Node cannot name (X9.42 DH, SM2), the key is not compared.
+- **Curves outside the registry stay unresolved, by design.** P-192 (`prime192v1`), `sect283k1` and SM2 name curves the registry does not hold, so the key is unresolved, never guessed (ADR-0009 §2). OpenSSL 3.5.9 confirms each curve. The census counts that as agreement only when Node cannot name a registry curve either, so a registry curve lost to "unresolved" still shows as a disagreement.
+- **Rust reads 3 certificates that Node and OpenSSL 3.5.9 both refuse:** pyca test vectors with malformed names (`invalid_utf8_common_name.pem`, `long-form-name-attribute.pem`, `name_attribute_unsupported_tag.pem`). Their keys (RSA 2048, RSA 2048, ECDSA P-256) and dates are intact, so they stay in the inventory.
+- **45 blocks Node cannot read are not certificates:** encrypted or unusual PKCS#8 keys, DH and DSA parameters, OCSP requests and responses, CMS messages, SCT pre-certificates and PKCS#7 bundles. Keys are B-01b; the certificates inside PKCS#7 bundles (`amazon-roots.der`, `authenticode.der`) are proposed as B-01c.
+- **Mutation:** 50 of 52 mutants of this crate are caught; the other 2 are equivalent, each with the reason in the tool (an indefinite length is refused by the short-form check at the same byte; no role reads `keyUsage` bit 8, `decipherOnly`).
+- **On real repositories:** through the pipeline, this crate added 2,416 `certificate` and 7,113 `crypto-use` facts to the 26-repository corpus (17,030 facts before, 26,559 after). No earlier fact was lost, and the outputs were byte-identical at 16 and 5 threads.
 
 ## Not verified
 
