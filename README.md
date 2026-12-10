@@ -30,11 +30,11 @@ Last updated 2026-12-05. Every PR that changes what the engine can do, or where 
 | Requirement packs and the NSA PP-26-4956 pack | `fx-packs` | Yes | Does not apply |
 | Assessment: 8 of the NSA pack's 10 rules, dated compliance, scores | `fx-assess` | Yes | Yes, thinly: A-32, 2026-12-05. 10 findings, all correct on a hand check; 4 of the 8 rules had nothing in scope (3 need certificates); recall not measured |
 | Reports: `findings.ndjson` and the Action 1 `inventory.csv`; `findings.json` is A-08b | `fx-report` | Yes | Yes: A-32 wrote both reports for each of the 26 repositories |
-| Certificates | `fx-x509` | No: B-01a, being built | No |
+| Certificates in PEM and DER: one `certificate` fact each and one `crypto-use` per algorithm (B-01a) | `fx-x509` | Yes | Yes: a recall census against Node and OpenSSL (1,599 of 1,602 certificates agree, 0 disagreements), and 2,416 certificates in the 26-repository corpus ([fx-x509 README](crates/fx-x509/README.md#measurements)) |
 | The `fx` command; CBOM, SARIF and HTML; MCP; JS/TS code | — | Not built (A-09 to A-14, B-07) | No |
 
 **The road from here:**
-1. **B-01a** (certificates, being built): A-32 is rerun when it merges, so the three certificate rules judge real files.
+1. **The A-32 rerun with certificates:** B-01a has merged, so the three certificate rules judge real files.
 2. **A-35:** `tls-pq-off` follows Q-E32's answer on OpenSSL group tuples. Until then, only its non-compliant verdict (no quantum-safe group at all) is trusted.
 3. **B-06:** every finding triaged by hand, and the misses A-32 found (HAProxy's DH parameter size) fixed in the readers.
 4. **A-11:** the `fx` command, so any repository can be scanned. Then B-08 (the held-out cases, the first recall numbers) and A-29 (the corpus in CI).
