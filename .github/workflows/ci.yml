@@ -40,6 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: node .github/scripts/queue-check.mjs
       - run: node .github/scripts/docs-check.mjs
+      - run: node .github/scripts/public-check.mjs
 
   clippy:
     # Both families: cfg(unix) and cfg(windows) code is linted where it compiles.
