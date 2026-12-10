@@ -118,6 +118,11 @@ pub struct Counts {
     pub tls_files_without_groups: u64,
     /// `disabled-versions` settings, which no rule judges (ADR-0009 §3).
     pub disabled_versions_not_judged: u64,
+    /// `crypto-use` facts whose algorithm is unresolved (an unknown OID, a
+    /// value from a variable, unsupported syntax). No rule can judge them,
+    /// since an unresolved value matches no record (ADR-0009 §2): they stay
+    /// in the unknowns ledger, and are never counted as compliant (A-34).
+    pub unresolved_algorithms: u64,
     /// Rules the packs name that wait on another item, with that item.
     pub waiting: BTreeMap<RuleId, &'static str>,
 }
@@ -194,6 +199,11 @@ where
     for fact in facts() {
         let fact = fact.map_err(|e| AssessError::Read(e.into()))?;
         counts.facts = counts.facts.saturating_add(1);
+        if let Payload::CryptoUse(u) = &fact.payload
+            && u.algorithm.value.is_none()
+        {
+            counts.unresolved_algorithms = counts.unresolved_algorithms.saturating_add(1);
+        }
         for &(record, rule) in &plan {
             judge.fact(record, rule, &fact);
         }
