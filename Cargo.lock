@@ -136,6 +136,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-cli"
+version = "0.0.0"
+dependencies = [
+ "fx-assess",
+ "fx-config",
+ "fx-core",
+ "fx-deps",
+ "fx-intake",
+ "fx-packs",
+ "fx-pipeline",
+ "fx-report",
+ "serde_json",
+]
+
+[[package]]
 name = "fx-config"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,27 @@
+[package]
+name = "fx-cli"
+description = "Ferrolith's command line: fx scan, fx explain, fx schema (QUEUE A-11)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "fx"
+path = "src/main.rs"
+
+[dependencies]
+fx-assess.workspace = true
+fx-config.workspace = true
+fx-core.workspace = true
+fx-deps.workspace = true
+fx-intake.workspace = true
+fx-packs.workspace = true
+fx-pipeline.workspace = true
+fx-report.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
