@@ -1,6 +1,6 @@
-//! Ferrolith's command line (QUEUE A-11, PLAN §10.1): `fx scan`, `fx explain`
-//! and `fx schema`. This library holds what the `fx` binary does, so tests
-//! call it without spawning a process.
+//! Ferrolith's command line (QUEUE A-11, PLAN §10.1): `fx scan`, `verify`,
+//! `explain`, `rules`, `packs` and `schema`. This library holds what the
+//! `fx` binary does, so tests call it without spawning a process.
 //!
 //! **`scan`** runs the engine end to end on one directory, the same path the
 //! corpus assessment takes (A-32): intake, the pipeline with every shipped
@@ -18,19 +18,26 @@
 //! `environment` object (thread count, operating system) sits outside it,
 //! since resources change speed only (D9). The same inputs, engine and packs
 //! give the same digest on any OS and thread count.
+//!
+//! **`verify`** re-reads a scan's output folder: each output's size and
+//! SHA-256 against the manifest, and the report digest against the
+//! manifest's `digested` object. Given the digest recorded at scan time
+//! (`--expect`), it also proves the folder is that scan's.
 
 use fx_assess::{Assessment, assess};
 use fx_core::{Compliance, Date, Digest256, Extractor, Fact, Limits, PathClass};
 use fx_intake::{Config, plan};
 use fx_packs::Pack;
-use fx_pipeline::{FACTS_FILE, Options, PipelineError, SKIPPED_FILE, Summary, run};
+use fx_pipeline::{FACTS_FILE, Options, PipelineError, SKIPPED_FILE, Summary, run_with_progress};
 use fx_report::{write_findings_ndjson, write_inventory_csv};
-use serde_json::json;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, ErrorKind, Write as _};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod ui;
 
@@ -83,7 +90,7 @@ pub struct PackInfo {
 }
 
 impl PackInfo {
-    fn json(&self) -> serde_json::Value {
+    fn json(&self) -> Value {
         json!({ "id": self.id, "version": self.version, "digest": self.digest, "reviewed": self.reviewed })
     }
 
@@ -105,6 +112,55 @@ pub fn packs() -> Result<Vec<PackInfo>, CliError> {
         .iter()
         .map(PackInfo::of)
         .collect())
+}
+
+/// A rule, and the pack clauses it tests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleInfo {
+    /// The rule id.
+    pub rule: String,
+    /// Clause ids, sorted.
+    pub clauses: Vec<String>,
+    /// Whether this build runs it (`fx_assess::IMPLEMENTED`).
+    pub implemented: bool,
+    /// The queue item it waits on, when it does not run (`fx_assess::WAITING`).
+    pub waiting_on: Option<String>,
+}
+
+/// Every rule the built-in packs test, sorted, with its clauses.
+pub fn rules() -> Result<Vec<RuleInfo>, CliError> {
+    let packs = fx_packs::builtin().map_err(|e| run_err("packs")(&e))?;
+    let mut by_rule: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for r in packs.iter().flat_map(Pack::records) {
+        for t in &r.tests {
+            by_rule
+                .entry(t.as_str().to_owned())
+                .or_default()
+                .insert(r.id.as_str().to_owned());
+        }
+    }
+    Ok(by_rule
+        .into_iter()
+        .map(|(rule, clauses)| RuleInfo {
+            implemented: fx_assess::IMPLEMENTED.contains(&rule.as_str()),
+            waiting_on: fx_assess::WAITING
+                .iter()
+                .find(|(r, _)| *r == rule)
+                .map(|(_, item)| (*item).to_owned()),
+            clauses: clauses.into_iter().collect(),
+            rule,
+        })
+        .collect())
+}
+
+/// Live counts another thread can read while a scan runs: display only,
+/// never part of an output.
+#[derive(Debug, Default)]
+pub struct Progress {
+    /// Files the plan lists; set once planning is done.
+    pub planned: AtomicU64,
+    /// Files finished, read or skipped.
+    pub done: AtomicU64,
 }
 
 /// What a scan produced.
@@ -272,6 +328,11 @@ fn hex_sha(path: &Path) -> Result<(u64, String), CliError> {
 
 /// Scans `root` into `out` (see the crate docs).
 pub fn scan(root: &Path, out: &Path, opts: &ScanOptions) -> Result<Scan, CliError> {
+    scan_with_progress(root, out, opts, &Progress::default())
+}
+
+/// As [`scan`], updating `progress` as it goes.
+pub fn scan_with_progress(root: &Path, out: &Path, opts: &ScanOptions, progress: &Progress) -> Result<Scan, CliError> {
     let dir = OutDir {
         real: check_output(root, out)?,
         shown: out,
@@ -287,7 +348,11 @@ pub fn scan(root: &Path, out: &Path, opts: &ScanOptions) -> Result<Scan, CliErro
     let packs = fx_packs::builtin().map_err(|e| run_err("packs")(&e))?;
     let extractors = extractors();
     let p = plan(root, &Config::default()).map_err(|e| run_err("intake")(&e))?;
-    let summary = run(&p, &extractors, &Options::new(opts.threads, LIMITS), out).map_err(|e| {
+    progress
+        .planned
+        .store(u64::try_from(p.files().len()).unwrap_or(u64::MAX), Ordering::Relaxed);
+    let options = Options::new(opts.threads, LIMITS);
+    let summary = run_with_progress(&p, &extractors, &options, out, &progress.done).map_err(|e| {
         if let PipelineError::Output { path, error } = &e
             && error.kind() == ErrorKind::AlreadyExists
         {
@@ -359,6 +424,125 @@ pub fn scan(root: &Path, out: &Path, opts: &ScanOptions) -> Result<Scan, CliErro
         packs: packs.iter().map(PackInfo::of).collect(),
         as_of: opts.as_of.clone(),
         report_digest,
+    })
+}
+
+/// What `verify` found.
+#[derive(Debug, Default)]
+pub struct Verification {
+    /// Outputs checked.
+    pub outputs: u64,
+    /// The report digest the folder's contents give.
+    pub report_digest: String,
+    /// Each mismatch, in words; empty when the folder is intact.
+    pub problems: Vec<String>,
+}
+
+/// The manifest is small; a larger file is not one `scan` wrote.
+const MANIFEST_MAX: u64 = 16 << 20;
+/// The only files a manifest may list: a tampered manifest cannot make
+/// `verify` read anything outside the folder.
+const OUTPUTS: [&str; 4] = [FACTS_FILE, SKIPPED_FILE, FINDINGS_FILE, INVENTORY_FILE];
+
+/// Re-reads the output folder `out` of a scan (see the crate docs).
+/// `expect`, if given, is the report digest recorded when the scan ran.
+pub fn verify(out: &Path, expect: Option<&str>) -> Result<Verification, CliError> {
+    let manifest_path = out.join(MANIFEST_FILE);
+    let file =
+        File::open(&manifest_path).map_err(|e| run_err(MANIFEST_FILE)(&format!("{}: {e}", manifest_path.display())))?;
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut std::io::Read::take(file, MANIFEST_MAX + 1), &mut text)
+        .map_err(|e| run_err(MANIFEST_FILE)(&e))?;
+    if u64::try_from(text.len()).unwrap_or(u64::MAX) > MANIFEST_MAX {
+        return Err(run_err(MANIFEST_FILE)(&"larger than 16 MiB: not a manifest fx wrote"));
+    }
+    let manifest: Value = serde_json::from_str(&text).map_err(|e| run_err(MANIFEST_FILE)(&e))?;
+    if manifest["manifest_version"] != json!(1) {
+        return Err(run_err(MANIFEST_FILE)(&"manifest_version is not 1"));
+    }
+    let digested = &manifest["digested"];
+    let canonical = serde_json::to_string(digested).map_err(|e| run_err(MANIFEST_FILE)(&e))?;
+    let mut v = Verification {
+        report_digest: Digest256::of(canonical.as_bytes()).to_hex(),
+        ..Verification::default()
+    };
+    if manifest["report_digest"].as_str() != Some(v.report_digest.as_str()) {
+        v.problems.push(format!(
+            "report digest: the manifest says {}, its contents give {}",
+            manifest["report_digest"], v.report_digest
+        ));
+    }
+    if let Some(want) = expect
+        && !want.eq_ignore_ascii_case(&v.report_digest)
+    {
+        v.problems.push(format!(
+            "report digest: expected {want}, the folder gives {}",
+            v.report_digest
+        ));
+    }
+    let listed = digested["outputs"].as_array().map_or(&[][..], Vec::as_slice);
+    for name in OUTPUTS {
+        let Some(entry) = listed.iter().find(|o| o["file"] == json!(name)) else {
+            v.problems.push(format!("{name}: not listed in the manifest"));
+            continue;
+        };
+        v.outputs = v.outputs.saturating_add(1);
+        match hex_sha(&out.join(name)) {
+            Ok((bytes, sha)) => {
+                if entry["sha256"].as_str() != Some(sha.as_str()) || entry["bytes"] != json!(bytes) {
+                    v.problems
+                        .push(format!("{name}: changed since the scan (SHA-256 {sha}, {bytes} bytes)"));
+                }
+            }
+            Err(e) => v.problems.push(format!("{name}: {e}")),
+        }
+    }
+    if listed.len() != OUTPUTS.len() {
+        v.problems.push(format!(
+            "the manifest lists {} outputs, not {}",
+            listed.len(),
+            OUTPUTS.len()
+        ));
+    }
+    Ok(v)
+}
+
+/// The result of a scan as one JSON document, for agents and CI
+/// (`--format json`). No wall time, so the same scan gives the same text.
+pub fn summary_json(s: &Scan, root: &Path, out: &Path, fail_on_non_compliant: bool) -> Value {
+    let mut by_rule: BTreeMap<&str, [u64; 4]> = BTreeMap::new();
+    let mut all = [0_u64; 4];
+    for f in &s.assessment.findings {
+        let i = match f.compliance {
+            Compliance::NonCompliant => 0,
+            Compliance::Interim => 1,
+            Compliance::Compliant => 2,
+            Compliance::NotApplicable => 3,
+        };
+        all[i] = all[i].saturating_add(1);
+        let r = by_rule.entry(f.rule.as_str()).or_default();
+        r[i] = r[i].saturating_add(1);
+    }
+    let counts =
+        |c: &[u64; 4]| json!({ "non_compliant": c[0], "interim": c[1], "compliant": c[2], "not_applicable": c[3] });
+    let prod = s.non_compliant_in_production();
+    json!({
+        "summary_version": 1,
+        "target": root.display().to_string(),
+        "output": out.display().to_string(),
+        "as_of": s.as_of.as_str(),
+        "report_digest": s.report_digest,
+        "packs": s.packs.iter().map(PackInfo::json).collect::<Vec<_>>(),
+        "files": { "planned": s.summary.planned, "read": s.summary.read, "skipped": s.summary.skipped },
+        "facts": s.assessment.counts.facts,
+        "unresolved_algorithms": s.assessment.counts.unresolved_algorithms,
+        "findings": counts(&all),
+        "rules": by_rule.iter().map(|(rule, c)| { let mut o = counts(c); o["rule"] = json!(rule); o }).collect::<Vec<_>>(),
+        "policy": {
+            "fail_on": if fail_on_non_compliant { "non-compliant" } else { "none" },
+            "non_compliant_in_production": prod,
+            "failed": fail_on_non_compliant && prod > 0,
+        },
     })
 }
 

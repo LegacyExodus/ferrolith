@@ -42,6 +42,7 @@ use rayon::prelude::*;
 use std::io::Write;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::sync::mpsc;
 use std::{fmt, fs, io};
 
@@ -165,6 +166,19 @@ pub fn run(
     options: &Options,
     out: &Path,
 ) -> Result<Summary, PipelineError> {
+    run_with_progress(plan, extractors, options, out, &AtomicU64::new(0))
+}
+
+/// As [`run`], adding 1 to `files_done` as each planned file is finished,
+/// read or skipped, so a caller can show progress from another thread. The
+/// count is never part of an output.
+pub fn run_with_progress(
+    plan: &Plan,
+    extractors: &[&dyn Extractor],
+    options: &Options,
+    out: &Path,
+    files_done: &AtomicU64,
+) -> Result<Summary, PipelineError> {
     let mut output = Output::create(out)?;
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(options.threads.get())
@@ -175,6 +189,7 @@ pub fn run(
         extractors,
         limits: options.limits,
         batch_bytes: options.batch_bytes,
+        done: files_done,
     };
     let mut runs = merge::Runs::new(output.runs.clone());
     let (tx, rx) = mpsc::sync_channel(options.threads.get().saturating_mul(2));

@@ -1,7 +1,7 @@
 //! `fx scan`, `fx explain`, `fx schema` and the exit codes, on the config
 //! probes (QUEUE A-11: the report digest is reproducible).
 
-use fx_cli::{CliError, MANIFEST_FILE, ScanOptions, explain, scan, schema};
+use fx_cli::{CliError, MANIFEST_FILE, ScanOptions, explain, scan, schema, verify};
 use fx_core::{Date, Digest256};
 use serde_json::Value;
 use std::num::NonZeroUsize;
@@ -190,10 +190,76 @@ fn exit_codes() {
         "{}",
         String::from_utf8_lossy(&failed.stderr)
     );
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        stderr.contains(&format!(
+            "policy failed: {gate} non-compliant findings in production code"
+        )),
+        "{stderr}"
+    );
     let stdout = String::from_utf8_lossy(&failed.stdout);
     assert!(
-        stdout.contains("policy failed") && stdout.contains(&format!("{gate} non-compliant in production code")),
+        stdout.contains("Non-compliant in production code") && !stdout.contains('\u{1b}'),
         "{stdout}"
+    );
+    // For agents: one JSON document on stdout, and the same policy result.
+    let doc = fx(&[
+        "--format",
+        "json",
+        "scan",
+        p,
+        "--out",
+        &out("j"),
+        "--as-of",
+        "2026-12-11",
+        "--fail-on",
+        "non-compliant",
+    ]);
+    assert_eq!(doc.status.code(), Some(2));
+    let v: Value = serde_json::from_slice(&doc.stdout).expect("stdout is one JSON document");
+    assert_eq!(v["policy"]["failed"], true);
+    assert_eq!(v["policy"]["non_compliant_in_production"], gate);
+    assert_eq!(v["report_digest"], manifest(&t.join("j"))["report_digest"]);
+    let by_rule: u64 = v["rules"]
+        .as_array()
+        .expect("rules")
+        .iter()
+        .map(|r| r["non_compliant"].as_u64().expect("a count"))
+        .sum();
+    assert_eq!(by_rule, v["findings"]["non_compliant"].as_u64().expect("a count"));
+    // Verify: intact, then with --expect, then after a one-byte change.
+    let j = t.join("j");
+    let jp = j.to_str().expect("a UTF-8 path");
+    let digest = v["report_digest"].as_str().expect("a digest");
+    assert_eq!(fx(&["verify", jp]).status.code(), Some(0));
+    assert_eq!(fx(&["verify", jp, "--expect", digest]).status.code(), Some(0));
+    assert_eq!(
+        fx(&["verify", jp, "--expect", &digest.to_ascii_uppercase()])
+            .status
+            .code(),
+        Some(0)
+    );
+    assert_eq!(fx(&["verify", jp, "--expect", &"0".repeat(64)]).status.code(), Some(1));
+    let findings = j.join("findings.ndjson");
+    let mut bytes = std::fs::read(&findings).expect("read");
+    bytes[10] ^= 1;
+    std::fs::write(&findings, bytes).expect("write");
+    let tampered = fx(&["verify", jp]);
+    assert_eq!(tampered.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&tampered.stderr).contains("findings.ndjson: changed since the scan"));
+    let rules: Value = serde_json::from_slice(&fx(&["--format", "json", "rules"]).stdout).expect("JSON");
+    let rules = rules.as_array().expect("a list");
+    let runs = rules.iter().filter(|r| r["implemented"] == true).count();
+    assert_eq!(
+        runs,
+        fx_assess::IMPLEMENTED.len(),
+        "every implemented rule is tested by a pack clause"
+    );
+    assert!(
+        rules
+            .iter()
+            .all(|r| r["implemented"] == true || r["waiting_on"].is_string()),
+        "a rule that does not run says why"
     );
     assert_eq!(
         fx(&["scan", p, "--out", &out("b"), "--as-of", "2026-12-11"])
@@ -230,5 +296,71 @@ fn exit_codes() {
     assert_eq!(fx(&["explain", "tls-pq-off"]).status.code(), Some(0));
     assert_eq!(fx(&["schema"]).status.code(), Some(0));
     assert_eq!(fx(&["--version"]).status.code(), Some(0));
+    let _ = std::fs::remove_dir_all(t);
+}
+
+#[test]
+fn verify_finds_every_kind_of_change() {
+    let t = temp("verify");
+    let out = t.join("o");
+    let s = scan(&probes(), &out, &opts(2)).expect("scan");
+    let v = verify(&out, Some(&s.report_digest)).expect("verify");
+    assert!(v.problems.is_empty(), "{:?}", v.problems);
+    assert_eq!((v.outputs, v.report_digest.as_str()), (4, s.report_digest.as_str()));
+
+    // A changed manifest field changes the digest its contents give.
+    let path = out.join(MANIFEST_FILE);
+    let original = std::fs::read_to_string(&path).expect("read");
+    std::fs::write(
+        &path,
+        original.replace("\"as_of\": \"2026-12-11\"", "\"as_of\": \"2026-12-12\""),
+    )
+    .expect("write");
+    let v = verify(&out, None).expect("verify");
+    assert!(
+        v.problems
+            .iter()
+            .any(|p| p.starts_with("report digest: the manifest says")),
+        "{:?}",
+        v.problems
+    );
+
+    // A manifest rewritten consistently passes alone, but not against the recorded digest.
+    let mut m: Value = serde_json::from_str(&original).expect("JSON");
+    m["digested"]["as_of"] = Value::from("2026-12-12");
+    m["report_digest"] =
+        Value::from(Digest256::of(serde_json::to_string(&m["digested"]).expect("compact").as_bytes()).to_hex());
+    std::fs::write(&path, serde_json::to_string_pretty(&m).expect("pretty")).expect("write");
+    assert!(verify(&out, None).expect("verify").problems.is_empty());
+    let v = verify(&out, Some(&s.report_digest)).expect("verify");
+    assert!(
+        v.problems.iter().any(|p| p.starts_with("report digest: expected")),
+        "{:?}",
+        v.problems
+    );
+
+    // An output listed under another name, or missing, is reported, and only
+    // the four known outputs are ever opened.
+    std::fs::write(
+        &path,
+        original.replace("\"file\": \"inventory.csv\"", "\"file\": \"../../secret\""),
+    )
+    .expect("write");
+    let v = verify(&out, None).expect("verify");
+    assert!(
+        v.problems
+            .iter()
+            .any(|p| p == "inventory.csv: not listed in the manifest"),
+        "{:?}",
+        v.problems
+    );
+    std::fs::write(&path, &original).expect("write");
+    std::fs::remove_file(out.join("skipped.ndjson")).expect("remove");
+    let v = verify(&out, None).expect("verify");
+    assert!(
+        v.problems.iter().any(|p| p.starts_with("skipped.ndjson:")),
+        "{:?}",
+        v.problems
+    );
     let _ = std::fs::remove_dir_all(t);
 }

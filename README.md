@@ -31,7 +31,7 @@ Last updated 2026-12-05. Every PR that changes what the engine can do, or where 
 | Assessment: 8 of the NSA pack's 10 rules, dated compliance, scores | `fx-assess` | Yes | Yes, thinly: A-32, 2026-12-05. 10 findings, all correct on a hand check; 4 of the 8 rules had nothing in scope (3 need certificates); recall not measured |
 | Reports: `findings.ndjson` and the Action 1 `inventory.csv`; `findings.json` is A-08b | `fx-report` | Yes | Yes: A-32 wrote both reports for each of the 26 repositories |
 | Certificates | `fx-x509` | No: B-01a, being built | No |
-| The `fx` command: `scan` with a manifest, report and inputs digests and a policy exit code; `explain`, `packs`, `schema` | `fx-cli` | Yes | Yes: a local run on Node.js's 57,254 files, 1.9 s warm at 16 threads ([fx-cli README](crates/fx-cli/README.md)) |
+| The `fx` command: `scan` with a manifest, report and inputs digests and a policy exit code; `verify`, `explain`, `rules`, `packs`, `schema`; JSON output for agents | `fx-cli` | Yes | Yes: a local run on Node.js's 57,254 files, 1.9 s warm at 16 threads ([fx-cli README](crates/fx-cli/README.md)) |
 | CBOM, SARIF and HTML; MCP; JS/TS code | — | Not built (A-09, A-10, A-14, B-07) | No |
 
 **The road from here:**
@@ -49,7 +49,7 @@ cargo build --release -p fx-cli
 ./target/release/fx scan path/to/repo --out path/to/report --as-of 2026-12-11 --fail-on non-compliant
 ```
 
-`--as-of` is the day the packs' dates are judged on; it is never taken from the clock, so the same tree gives the same report digest on any day. The output folder must lie outside the scanned tree and is never overwritten. Exit codes: 0 done, 1 error, 2 a non-compliant finding in production code (with `--fail-on non-compliant`). `fx explain tls-pq-off` prints the pack clauses behind a rule; `fx packs` lists the packs and their digests.
+`--as-of` is the day the packs' dates are judged on; it is never taken from the clock, so the same tree gives the same report digest on any day. The output folder must lie outside the scanned tree and is never overwritten. Exit codes: 0 done, 1 error, 2 a non-compliant finding in production code (with `--fail-on non-compliant`). `fx verify <out> --expect <digest>` proves a report folder is the one a scan wrote. `fx rules` shows which rules this build runs; `fx explain tls-pq-off` prints the pack clauses behind a rule. Every command takes `--format json` for agents and CI ([fx-cli README](crates/fx-cli/README.md)).
 
 ## For contributors and agents
 

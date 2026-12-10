@@ -5,6 +5,7 @@ use crate::PipelineError;
 use fx_core::{Digest256, ExtractError, Extractor, FactId, FactSink, Limits, RelPath, SkipReason, SkipRecord};
 use fx_intake::{FileJob, Plan, PlannedFile};
 use std::panic::{self, AssertUnwindSafe};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 
 /// One worker's facts, serialized, plus its ledger records and read count.
@@ -47,6 +48,8 @@ pub(crate) struct Work<'a> {
     pub(crate) extractors: &'a [&'a dyn Extractor],
     pub(crate) limits: Limits,
     pub(crate) batch_bytes: usize,
+    /// Files finished, read or skipped: progress for a caller, never output.
+    pub(crate) done: &'a AtomicU64,
 }
 
 /// `Err(None)`: the writer has stopped, and its own error says why.
@@ -65,6 +68,7 @@ impl Work<'_> {
                 }
                 Err(record) => batch.skips.push(record),
             }
+            self.done.fetch_add(1, Ordering::Relaxed);
             if batch.lines.len() >= self.batch_bytes {
                 send(tx, std::mem::take(&mut batch))?;
             }

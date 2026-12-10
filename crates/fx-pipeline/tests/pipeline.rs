@@ -14,7 +14,7 @@ use fx_core::{
     SkipRecord, StepId, UnresolvedReason,
 };
 use fx_intake::{Config, Plan, plan};
-use fx_pipeline::{FACTS_FILE, Options, PipelineError, RUNS_DIR, SKIPPED_FILE, Summary, run};
+use fx_pipeline::{FACTS_FILE, Options, PipelineError, RUNS_DIR, SKIPPED_FILE, Summary, run, run_with_progress};
 use proptest::prelude::*;
 use std::fs;
 use std::num::NonZeroUsize;
@@ -533,4 +533,17 @@ fn the_inputs_digest_is_the_sha256sum_list_of_the_files_read() {
     let list = line(b"", "a.txt") + &line(b"first\n", "a/z.txt") + &line(b"second\r\n", "b.txt");
     assert_eq!(summary.read, 3);
     assert_eq!(summary.inputs, Digest256::of(list.as_bytes()));
+}
+
+#[test]
+fn progress_counts_every_planned_file_once() {
+    let s = Scratch::new("progress");
+    for i in 0..40 {
+        s.write(&format!("d{}/f{i}.txt", i % 3), format!("file {i}\n").as_bytes());
+    }
+    let p = s.plan();
+    let done = std::sync::atomic::AtomicU64::new(0);
+    let summary = run_with_progress(&p, &extractors(), &options(4, 1, 1, 2), &s.out(), &done).expect("run");
+    assert_eq!(done.into_inner(), summary.planned);
+    assert_eq!(summary.planned, 40);
 }
