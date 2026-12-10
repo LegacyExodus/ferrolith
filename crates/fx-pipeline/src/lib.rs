@@ -36,7 +36,7 @@
 mod merge;
 mod work;
 
-use fx_core::{Digest256, Extractor, FactId, Limits, SkipRecord};
+use fx_core::{Digest256, Extractor, FactId, Limits, Outcome, SkipReason, SkipRecord};
 use fx_intake::Plan;
 use rayon::prelude::*;
 use std::io::Write;
@@ -87,6 +87,40 @@ impl Options {
     }
 }
 
+/// The skip ledger's records by outcome. They add up to
+/// [`Summary::skipped`], the ledger's lines.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ledger {
+    /// Files not scanned at all.
+    pub skipped: u64,
+    /// Files scanned until an extractor stopped; the facts found before the
+    /// stop are kept.
+    pub partial: u64,
+    /// Notices about files scanned in full (names that differ only by case).
+    pub notices: u64,
+    /// Of `partial`, an extractor that broke the contract: a bug in the
+    /// engine, never a property of the input.
+    pub contract_violations: u64,
+}
+
+impl Ledger {
+    fn of(records: &[SkipRecord]) -> Self {
+        let mut l = Self::default();
+        for r in records {
+            let slot = match r.outcome {
+                Outcome::Skipped => &mut l.skipped,
+                Outcome::Partial => &mut l.partial,
+                Outcome::Scanned => &mut l.notices,
+            };
+            *slot = slot.saturating_add(1);
+            if r.reason == SkipReason::ContractViolation {
+                l.contract_violations = l.contract_violations.saturating_add(1);
+            }
+        }
+        l
+    }
+}
+
 /// What a run did. Each count has its denominator (R4): `read` of `planned`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Summary {
@@ -98,6 +132,8 @@ pub struct Summary {
     pub facts: u64,
     /// Lines of `skipped.ndjson`.
     pub skipped: u64,
+    /// The same lines by outcome.
+    pub ledger: Ledger,
     /// Sorted runs written to disk, merge passes included.
     pub runs: u64,
     /// The files read, as one digest: the SHA-256 of their list sorted by
@@ -248,6 +284,7 @@ pub fn run_with_progress(
         read: spilled.read,
         facts,
         skipped: count(spilled.skips.len()),
+        ledger: Ledger::of(&spilled.skips),
         runs: runs.written(),
     })
 }

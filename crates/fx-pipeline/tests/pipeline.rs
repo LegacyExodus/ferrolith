@@ -10,11 +10,13 @@ mod common;
 
 use fx_core::{
     ByteRange, Confidence, Dependency, Digest256, DraftStep, Ecosystem, ExtractError, Extractor, ExtractorId, Fact,
-    FactDraft, FactSink, FileInput, LimitKind, Limits, PackageName, PackageVersion, Payload, Resolved, SkipReason,
-    SkipRecord, StepId, UnresolvedReason,
+    FactDraft, FactSink, FileInput, LimitKind, Limits, Outcome, PackageName, PackageVersion, Payload, Resolved,
+    SkipReason, SkipRecord, StepId, UnresolvedReason,
 };
 use fx_intake::{Config, Plan, plan};
-use fx_pipeline::{FACTS_FILE, Options, PipelineError, RUNS_DIR, SKIPPED_FILE, Summary, run, run_with_progress};
+use fx_pipeline::{
+    FACTS_FILE, Ledger, Options, PipelineError, RUNS_DIR, SKIPPED_FILE, Summary, run, run_with_progress,
+};
 use proptest::prelude::*;
 use std::fs;
 use std::num::NonZeroUsize;
@@ -281,6 +283,15 @@ fn same_bytes_for_any_thread_count_and_buffer_size() {
         assert!(got_skipped == want_skipped, "ledger differs: {o:?}");
         assert_eq!(summary.facts, u64::try_from(facts).unwrap(), "{o:?}");
         assert_eq!(summary.skipped, u64::try_from(skips.len()).unwrap(), "{o:?}");
+        let n = |keep: &dyn Fn(&SkipRecord) -> bool| u64::try_from(skips.iter().filter(|r| keep(r)).count()).unwrap();
+        let ledger = Ledger {
+            skipped: n(&|r| r.outcome == Outcome::Skipped),
+            partial: n(&|r| r.outcome == Outcome::Partial),
+            notices: n(&|r| r.outcome == Outcome::Scanned),
+            contract_violations: n(&|r| r.reason == SkipReason::ContractViolation),
+        };
+        assert_eq!(summary.ledger, ledger, "{o:?}");
+        assert!(ledger.skipped > 0 && ledger.partial > ledger.contract_violations && ledger.contract_violations > 0);
         assert_eq!(summary.planned, u64::try_from(p.files().len()).unwrap());
         assert!(summary.read > 0 && summary.read <= summary.planned);
         assert_eq!(
@@ -492,6 +503,7 @@ fn an_empty_tree_gives_empty_outputs() {
         ),
         (0, 0, 0, 0, 0)
     );
+    assert_eq!(summary.ledger, Ledger::default());
     // The empty list's digest: SHA-256 of no bytes.
     assert_eq!(
         summary.inputs.to_hex(),

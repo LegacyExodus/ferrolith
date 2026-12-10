@@ -246,6 +246,7 @@ dependencies = [
  "fx-packs",
  "fx-pipeline",
  "fx-report",
+ "fx-x509",
  "serde_json",
  "sha2",
 ]
@@ -340,6 +341,16 @@ dependencies = [
  "fx-core",
  "fx-intake",
  "regex",
+]
+
+[[package]]
+name = "fx-x509"
+version = "0.0.0"
+dependencies = [
+ "fx-core",
+ "proptest",
+ "serde",
+ "toml",
 ]
 
 [[package]]

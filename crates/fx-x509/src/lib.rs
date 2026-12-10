@@ -1,0 +1,696 @@
+//! X.509 certificates (ARCHITECTURE §3, QUEUE B-01a), read from the file's
+//! bytes alone: PEM blocks in any text file, and DER files.
+//!
+//! **Facts per certificate** (Q-E8, ADR-0007 §7, ADR-0009 §3), all at the
+//! certificate's range (its PEM block, or its DER element) and joined on
+//! `cert-sha256`, the lowercase hex SHA-256 of the DER:
+//! - one `certificate`: the fingerprint, `pem` or `der`, validity,
+//!   basicConstraints, self-issued, and the two MTC flags. Never the subject
+//!   or issuer names (personal data; no rule needs them). When the validity
+//!   is written in a way RFC 5280 §4.1.2.5 does not allow, there is no
+//!   `certificate` fact; the uses below are still written and the file is
+//!   listed `malformed` once every certificate in it has been read;
+//! - one `crypto-use` for the subject key (`cert-field = subject-public-key`):
+//!   `key-bits` for RSA (the modulus) and DSA or DH (p); an EC key's curve
+//!   from its namedCurve OID or from explicit parameters equal to that curve's
+//!   own, generic `ecdsa` for explicit parameters of any other curve, and
+//!   unresolved for a curve OID the registry does not name;
+//! - one `crypto-use` for the signature (`cert-field = signature`): `rsa`
+//!   with no `key-bits` (the size is the issuer's), generic `ecdsa`, `dsa`,
+//!   or the algorithm the OID fixes; plus its hash as a second `crypto-use`
+//!   (role `hash`), when the algorithm has a separate one.
+//!
+//! **Roles.** A subject key's role comes from keyUsage (RFC 5280 §4.2.1.3)
+//! when the certificate has one: signing bits give `digital-signature`,
+//! keyAgreement or keyEncipherment alone gives `key-establishment` (an EC
+//! key then becomes `ecdh-<curve>`), dataEncipherment alone gives
+//! `asymmetric-encryption`. Without keyUsage, a signature algorithm's key
+//! can sign: `digital-signature`, confidence `inferred`. Key-agreement
+//! algorithms (X25519, ML-KEM, DH) are `key-establishment` whatever it says.
+//!
+//! **Unresolved, never dropped:** an OID with no registry id is a use whose
+//! algorithm is `unknown-oid`, with the OID as a parameter; a hash with no
+//! registry id (`md2`) or an MTC proof is `unsupported-syntax`, with its name.
+//!
+//! **Budgets** (R12): `max_bytes` before reading; `max_nodes` DER elements
+//! per file. The reader never recurses: a certificate's shape is fixed, so
+//! nesting is bounded by the code.
+
+mod cert;
+mod curves;
+mod der;
+mod oids;
+mod pem;
+
+use cert::Cert;
+use fx_core::{
+    AlgorithmId, BasicConstraints, ByteRange, CertFormat, Certificate, Confidence, CryptoUse, Digest256, DraftStep,
+    ExtractError, Extractor, ExtractorId, FactDraft, FactSink, FileInput, LimitKind, Limits, ParamName, ParamText,
+    ParamValue, Payload, Resolved, Role, StepId, Timestamp, UnresolvedReason, UsageContext, Via,
+};
+use oids::{Hash, Key, Signature};
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+/// Reads X.509 certificates.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct X509Cert;
+
+/// Every extractor in this crate, in a fixed order.
+pub static EXTRACTORS: &[&dyn Extractor] = &[&X509Cert];
+
+/// File extensions that hold one DER certificate when the file is binary.
+const DER_NAMES: [&str; 4] = [".der", ".cer", ".crt", ".cert"];
+
+fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|w| w == needle)
+}
+
+impl Extractor for X509Cert {
+    fn id(&self) -> ExtractorId {
+        ExtractorId::new("x509-cert").expect("a valid extractor id")
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    /// A text file with a certificate PEM label anywhere (certificates live
+    /// in `.pem` files, but also in source code and configuration), or a
+    /// binary file named like a certificate that starts as DER does.
+    fn accepts(&self, file: &FileInput<'_>) -> bool {
+        if file.is_text() {
+            return pem::LABELS
+                .iter()
+                .any(|l| contains(file.bytes(), format!("-----BEGIN {l}-----").as_bytes()));
+        }
+        let name = file
+            .path()
+            .as_str()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        DER_NAMES.iter().any(|ext| name.ends_with(ext)) && starts_like_a_certificate(file.bytes())
+    }
+
+    fn extract(&self, sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), ExtractError> {
+        let bytes = sink.file().bytes();
+        if u64::try_from(bytes.len()).map_or(true, |n| n > limits.max_bytes) {
+            return Err(ExtractError::LimitExceeded(LimitKind::Bytes));
+        }
+        let mut budget = limits.max_nodes;
+        let max = usize::try_from(limits.max_bytes).unwrap_or(usize::MAX);
+        // The first problem, reported once every certificate has been read.
+        let mut first_bad: Option<usize> = None;
+        let mut note = |at: usize| {
+            first_bad.get_or_insert(at);
+        };
+        if sink.file().is_text() {
+            // PEM is ASCII: the file's other bytes, in any encoding, never stop the reader.
+            let (blocks, open) = pem::blocks(bytes);
+            for b in blocks {
+                let body = bytes.get(b.body.clone()).unwrap_or_default();
+                let Some(der) = pem::base64(body, max) else {
+                    note(b.whole.start);
+                    continue;
+                };
+                match cert::read(&der, 0..der.len(), &mut budget) {
+                    Ok(c) => {
+                        if !emit(sink, &der, &c, &b.whole, CertFormat::Pem)? {
+                            note(b.whole.start);
+                        }
+                    }
+                    Err(der::Error::Spent(_)) => return Err(ExtractError::LimitExceeded(LimitKind::Nodes)),
+                    Err(der::Error::Bad(_)) => note(b.whole.start),
+                }
+            }
+            if let Some(at) = open {
+                note(at);
+            }
+        } else {
+            match cert::read(bytes, 0..bytes.len(), &mut budget) {
+                Ok(c) => {
+                    let whole = c.der.clone();
+                    if !emit(sink, bytes, &c, &whole, CertFormat::Der)? {
+                        note(0);
+                    }
+                }
+                Err(der::Error::Spent(_)) => return Err(ExtractError::LimitExceeded(LimitKind::Nodes)),
+                Err(der::Error::Bad(der::Bad(at))) => note(at),
+            }
+        }
+        match first_bad {
+            Some(at) => Err(ExtractError::Malformed { at: to_u64(at) }),
+            None => Ok(()),
+        }
+    }
+}
+
+/// `Certificate ::= SEQUENCE { tbsCertificate SEQUENCE { [0] version or
+/// INTEGER serialNumber, …` (RFC 5280 §4.1). A key file named `.der`
+/// (PKCS#8 starts with an INTEGER, SubjectPublicKeyInfo with a SEQUENCE
+/// holding an OID) is not a certificate: B-01b reads keys.
+///
+/// Only the leading tags and length headers are read, not the lengths' end,
+/// so a truncated certificate is still accepted, and then listed malformed.
+fn starts_like_a_certificate(bytes: &[u8]) -> bool {
+    // The size of a SEQUENCE's header at `at`: tag, then a short or long length.
+    let header = |at: usize| -> Option<usize> {
+        if bytes.get(at) != Some(&der::SEQUENCE) {
+            return None;
+        }
+        match *bytes.get(at + 1)? {
+            n @ 0..=0x7f => (n > 0).then_some(2),
+            n @ 0x81..=0x84 => Some(2 + usize::from(n & 0x7f)),
+            _ => None,
+        }
+    };
+    let Some(outer) = header(0) else { return false };
+    let Some(tbs) = header(outer) else { return false };
+    matches!(bytes.get(outer + tbs), Some(0xa0 | 0x02))
+}
+
+fn to_u64(n: usize) -> u64 {
+    // usize is at most 64 bits on every target Rust supports.
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// Writes one certificate's facts at `at`. Returns false when its validity
+/// cannot be read, so no `certificate` fact was written.
+fn emit(
+    sink: &mut FactSink<'_>,
+    der: &[u8],
+    c: &Cert,
+    at: &Range<usize>,
+    format: CertFormat,
+) -> Result<bool, ExtractError> {
+    let whole = der.get(c.der.clone()).unwrap_or_default();
+    let fingerprint = Digest256::of(whole);
+    let range = ByteRange::new(to_u64(at.start), to_u64(at.end))?;
+    let w = Writer {
+        range,
+        hex: fingerprint.to_hex(),
+    };
+
+    let times = c
+        .not_before
+        .as_deref()
+        .zip(c.not_after.as_deref())
+        .and_then(|(a, b)| Some((Timestamp::new(a).ok()?, Timestamp::new(b).ok()?)));
+    let readable = times.is_some();
+    if let Some((not_before, not_after)) = times {
+        let sig = c.signature.oid.as_str();
+        let payload = Payload::Certificate(Certificate {
+            sha256: fingerprint,
+            format,
+            not_before,
+            not_after,
+            basic_constraints: c
+                .basic_constraints
+                .map(|(ca, path_len)| BasicConstraints { ca, path_len }),
+            self_issued: der.get(c.issuer.clone()) == der.get(c.subject.clone()),
+            mtc_proof: sig == oids::MTC_PROOF,
+            mtc_authority: c.mtc_authority,
+        });
+        w.push(sink, payload, Confidence::Proven, "certificate")?;
+    }
+
+    subject_key(sink, &w, der, c)?;
+    signature(sink, &w, der, c)?;
+    Ok(readable)
+}
+
+/// What every fact of one certificate shares.
+struct Writer {
+    range: ByteRange,
+    hex: String,
+}
+
+impl Writer {
+    fn push(
+        &self,
+        sink: &mut FactSink<'_>,
+        payload: Payload,
+        confidence: Confidence,
+        step: &str,
+    ) -> Result<(), ExtractError> {
+        let step = StepId::new(format!("x509.{step}")).expect("a valid step id");
+        Ok(sink.push(FactDraft {
+            range: self.range,
+            payload,
+            context: Resolved::known(UsageContext::X509Pki, Via::Structure, Confidence::Proven)
+                .expect("a proven value is a valid resolution"),
+            confidence,
+            derivation: vec![DraftStep {
+                step,
+                range: Some(self.range),
+            }],
+        })?)
+    }
+
+    /// A use: the algorithm (or why it is unknown), its role and its params.
+    fn used(
+        &self,
+        sink: &mut FactSink<'_>,
+        field: &str,
+        algorithm: Result<&str, (UnresolvedReason, &str, &str)>,
+        role: Resolved<Role>,
+        key_bits: Option<u64>,
+    ) -> Result<(), ExtractError> {
+        let mut params = BTreeMap::new();
+        params.insert(param("cert-sha256"), text(&self.hex));
+        params.insert(param("cert-field"), text(field));
+        if let Some(bits) = key_bits {
+            params.insert(param("key-bits"), known(ParamValue::Int(bits)));
+        }
+        let (algorithm, confidence) = match algorithm {
+            Ok(id) => (
+                known(AlgorithmId::new(id).map_err(|_| ExtractError::Malformed { at: self.range.start })?),
+                Confidence::Proven,
+            ),
+            Err((reason, key, value)) => {
+                params.insert(param(key), text(value));
+                (Resolved::unknown(reason), Confidence::Unresolved { reason })
+            }
+        };
+        let payload = Payload::CryptoUse(CryptoUse {
+            algorithm,
+            role,
+            params,
+            provider: Resolved::unknown(UnresolvedReason::NoContextSignal),
+            symbol: None,
+        });
+        self.push(sink, payload, confidence, field)
+    }
+}
+
+fn param(name: &str) -> ParamName {
+    ParamName::new(name).expect("a valid parameter name")
+}
+
+fn text(value: &str) -> Resolved<ParamValue> {
+    match ParamText::new(value) {
+        Ok(t) => known(ParamValue::Text(t)),
+        Err(_) => Resolved::unknown(UnresolvedReason::UnsupportedSyntax),
+    }
+}
+
+fn known<T>(value: T) -> Resolved<T> {
+    Resolved::known(value, Via::Structure, Confidence::Proven).expect("a proven value is a valid resolution")
+}
+
+/// keyUsage bits (RFC 5280 §4.2.1.3), bit 0 as the highest of nine.
+const DIGITAL_SIGNATURE: u16 = 1 << 8;
+const NON_REPUDIATION: u16 = 1 << 7;
+const KEY_ENCIPHERMENT: u16 = 1 << 6;
+const DATA_ENCIPHERMENT: u16 = 1 << 5;
+const KEY_AGREEMENT: u16 = 1 << 4;
+const KEY_CERT_SIGN: u16 = 1 << 3;
+const CRL_SIGN: u16 = 1 << 2;
+
+/// The role keyUsage gives a key that can sign; `None` without keyUsage.
+fn usage_role(key_usage: Option<u16>) -> Option<Option<Role>> {
+    let ku = key_usage?;
+    Some(
+        if ku & (DIGITAL_SIGNATURE | NON_REPUDIATION | KEY_CERT_SIGN | CRL_SIGN) != 0 {
+            Some(Role::DigitalSignature)
+        } else if ku & (KEY_AGREEMENT | KEY_ENCIPHERMENT) != 0 {
+            Some(Role::KeyEstablishment)
+        } else if ku & DATA_ENCIPHERMENT != 0 {
+            Some(Role::AsymmetricEncryption)
+        } else {
+            None
+        },
+    )
+}
+
+fn subject_key(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Result<(), ExtractError> {
+    const FIELD: &str = "subject-public-key";
+    let Some(kind) = oids::key(&c.key_alg.oid) else {
+        let role = Resolved::unknown(UnresolvedReason::UnknownOid);
+        return w.used(
+            sink,
+            FIELD,
+            Err((UnresolvedReason::UnknownOid, "oid", &c.key_alg.oid)),
+            role,
+            None,
+        );
+    };
+    // The role: what keyUsage says, or what the algorithm can do.
+    let stated = usage_role(c.key_usage);
+    let role_of = |default: Role| match stated {
+        Some(Some(r)) => known(r),
+        Some(None) => Resolved::unknown(UnresolvedReason::Ambiguous),
+        None => Resolved::known(default, Via::Structure, Confidence::Inferred)
+            .expect("an inferred value is a valid resolution"),
+    };
+    match kind {
+        Key::Rsa => {
+            let bits = rsa_modulus_bits(der, &c.key);
+            w.used(sink, FIELD, Ok("rsa"), role_of(Role::DigitalSignature), bits)
+        }
+        Key::Dsa => {
+            let bits = c.key_alg.params.as_ref().and_then(|p| first_integer_bits(der, p));
+            w.used(sink, FIELD, Ok("dsa"), role_of(Role::DigitalSignature), bits)
+        }
+        Key::Dh => {
+            let bits = c.key_alg.params.as_ref().and_then(|p| first_integer_bits(der, p));
+            w.used(sink, FIELD, Ok("dh"), known(Role::KeyEstablishment), bits)
+        }
+        Key::Ec => {
+            let agreement = matches!(stated, Some(Some(Role::KeyEstablishment)));
+            let (family, role) = if agreement {
+                ("ecdh", known(Role::KeyEstablishment))
+            } else {
+                ("ecdsa", role_of(Role::DigitalSignature))
+            };
+            match ec_curve(der, c.key_alg.params.as_ref()) {
+                EcCurve::Registry(curve) => w.used(sink, FIELD, Ok(&format!("{family}-{curve}")), role, None),
+                EcCurve::Other => w.used(sink, FIELD, Ok(family), role, None),
+                EcCurve::UnknownOid(oid) => w.used(
+                    sink,
+                    FIELD,
+                    Err((UnresolvedReason::UnknownOid, "oid", &oid)),
+                    role,
+                    None,
+                ),
+                EcCurve::Unreadable => w.used(
+                    sink,
+                    FIELD,
+                    Err((UnresolvedReason::UnsupportedSyntax, "name", "ec-parameters")),
+                    role,
+                    None,
+                ),
+            }
+        }
+        Key::Fixed(id) => {
+            let only = AlgorithmId::new(id).ok().and_then(|a| match a.info().roles {
+                [single] => Some(*single),
+                _ => None,
+            });
+            let role = match only {
+                Some(Role::KeyEstablishment) => known(Role::KeyEstablishment),
+                Some(r) => role_of(r),
+                None => role_of(Role::DigitalSignature),
+            };
+            w.used(sink, FIELD, Ok(id), role, None)
+        }
+    }
+}
+
+fn signature(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Result<(), ExtractError> {
+    const FIELD: &str = "signature";
+    let signing = || known(Role::DigitalSignature);
+    match oids::signature(&c.signature.oid) {
+        None => w.used(
+            sink,
+            FIELD,
+            Err((UnresolvedReason::UnknownOid, "oid", &c.signature.oid)),
+            signing(),
+            None,
+        ),
+        Some(Signature::MtcProof) => w.used(
+            sink,
+            FIELD,
+            Err((UnresolvedReason::UnsupportedSyntax, "name", "id-alg-mtcProof")),
+            signing(),
+            None,
+        ),
+        Some(Signature::Known(alg, hash)) => {
+            w.used(sink, FIELD, Ok(alg), signing(), None)?;
+            let hashing = || known(Role::Hash);
+            match hash {
+                Hash::Internal => Ok(()),
+                Hash::Known(h) => w.used(sink, FIELD, Ok(h), hashing(), None),
+                Hash::Unregistered(name) => w.used(
+                    sink,
+                    FIELD,
+                    Err((UnresolvedReason::UnsupportedSyntax, "name", name)),
+                    hashing(),
+                    None,
+                ),
+                Hash::FromPssParams => match pss_hash(der, c.signature.params.as_ref()) {
+                    Ok(h) => w.used(sink, FIELD, Ok(h), hashing(), None),
+                    Err(oid) => w.used(
+                        sink,
+                        FIELD,
+                        Err((UnresolvedReason::UnknownOid, "oid", &oid)),
+                        hashing(),
+                        None,
+                    ),
+                },
+            }
+        }
+    }
+}
+
+/// An EC key's curve, from its parameters (RFC 5480 §2.1.1).
+#[derive(Debug, PartialEq, Eq)]
+enum EcCurve {
+    /// A registry curve, by namedCurve or by explicit parameters equal to its own.
+    Registry(&'static str),
+    /// Explicit parameters of a curve that is none of the registry's: the key
+    /// is an EC key, and its curve is certainly not P-256, P-384 or P-521.
+    Other,
+    /// A namedCurve OID with no registry id (SM2, secp224r1, …): which curve
+    /// is known, but not to the registry, so the use is unresolved.
+    UnknownOid(String),
+    /// Absent, NULL (`implicitlyCA`, which RFC 5480 forbids) or unreadable
+    /// parameters, or explicit ones whose generator cannot be compared.
+    Unreadable,
+}
+
+fn ec_curve(der: &[u8], params: Option<&der::Tlv>) -> EcCurve {
+    match params {
+        Some(p) if p.tag == der::OID => match der::oid(der.get(p.content.clone()).unwrap_or_default()) {
+            Some(oid) => oids::curve(&oid).map_or(EcCurve::UnknownOid(oid), EcCurve::Registry),
+            None => EcCurve::Unreadable,
+        },
+        Some(p) if p.tag == der::SEQUENCE => explicit_curve(der, p),
+        _ => EcCurve::Unreadable,
+    }
+}
+
+/// Lowercase hex of an unsigned big-endian number, without leading zero bytes.
+fn number_hex(bytes: &[u8]) -> String {
+    let start = bytes.iter().position(|&b| b != 0).unwrap_or(bytes.len());
+    bytes
+        .get(start..)
+        .unwrap_or_default()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// `SpecifiedECDomain ::= SEQUENCE { version, fieldID SEQUENCE { prime-field
+/// OID, p INTEGER }, curve SEQUENCE { a OCTET STRING, b OCTET STRING, seed
+/// BIT STRING OPTIONAL }, base OCTET STRING, order INTEGER, cofactor INTEGER
+/// OPTIONAL }` (RFC 3279 §2.3.5, SEC 1 §C.2). A registry curve matches when
+/// p, a, b, order and the generator all equal its own (`curves.rs`, from
+/// OpenSSL's tables). The generator may be uncompressed (`04 || x || y`),
+/// compressed (`02` or `03 || x`) or hybrid (`06` or `07 || x || y`), the
+/// last two carrying y's low bit in the first byte (SEC 1 §2.3.3, X9.62).
+fn explicit_curve(der: &[u8], params: &der::Tlv) -> EcCurve {
+    const PRIME_FIELD: &str = "1.2.840.10045.1.1";
+    let read = || -> Result<(String, String, String, Vec<u8>, String), der::Error> {
+        let mut budget = 32;
+        let bytes = |t: &der::Tlv| der.get(t.content.clone()).unwrap_or_default();
+        let mut r = der::Reader::new(der, params.content.clone(), &mut budget);
+        r.expect(der::INTEGER)?;
+        let field = r.expect(der::SEQUENCE)?;
+        let p = {
+            let mut f = r.inside(&field);
+            let kind = f.expect(der::OID)?;
+            if der::oid(bytes(&kind)).as_deref() != Some(PRIME_FIELD) {
+                // A characteristic-two field: none of the registry's curves.
+                return Ok((String::new(), String::new(), String::new(), Vec::new(), String::new()));
+            }
+            number_hex(bytes(&f.expect(der::INTEGER)?))
+        };
+        let curve = r.expect(der::SEQUENCE)?;
+        let (a, b) = {
+            let mut cr = r.inside(&curve);
+            let a = number_hex(bytes(&cr.expect(der::OCTET_STRING)?));
+            let b = number_hex(bytes(&cr.expect(der::OCTET_STRING)?));
+            (a, b)
+        };
+        let base = bytes(&r.expect(der::OCTET_STRING)?).to_vec();
+        let order = number_hex(bytes(&r.expect(der::INTEGER)?));
+        Ok((p, a, b, base, order))
+    };
+    let Ok((p, a, b, base, order)) = read() else {
+        return EcCurve::Unreadable;
+    };
+    let Some(curve) = curves::CURVES
+        .iter()
+        .find(|c| c.p == p && c.a == a && c.b == b && c.order == order)
+    else {
+        return EcCurve::Other;
+    };
+    let table: Vec<u8> = (0..curve.generator.len() / 2)
+        .filter_map(|i| u8::from_str_radix(curve.generator.get(2 * i..2 * i + 2)?, 16).ok())
+        .collect();
+    let half = table.len().saturating_sub(1) / 2;
+    let (x, y) = (table.get(1..=half), table.get(1 + half..));
+    let parity = |tag: u8| y.and_then(|y| y.last()).is_some_and(|last| last & 1 == tag & 1);
+    let same = match (base.first(), base.get(1..)) {
+        (Some(0x04), _) => base == table,
+        (Some(&tag @ (0x02 | 0x03)), Some(bx)) => Some(bx) == x && parity(tag),
+        (Some(&tag @ (0x06 | 0x07)), Some(bxy)) => table.get(1..) == Some(bxy) && parity(tag),
+        _ => return EcCurve::Unreadable,
+    };
+    if same {
+        EcCurve::Registry(curve.suffix)
+    } else {
+        EcCurve::Other
+    }
+}
+
+/// RSASSA-PSS-params `[0] hashAlgorithm` (RFC 4055 §3.1), SHA-1 by default.
+fn pss_hash(der: &[u8], params: Option<&der::Tlv>) -> Result<&'static str, String> {
+    let Some(p) = params.filter(|p| p.tag == der::SEQUENCE) else {
+        return Ok("sha-1");
+    };
+    let mut budget = 16;
+    let mut r = der::Reader::new(der, p.content.clone(), &mut budget);
+    let Ok(Some(tagged)) = r.optional(0xa0) else {
+        return Ok("sha-1");
+    };
+    let mut inner = r.inside(&tagged);
+    let oid = inner
+        .expect(der::SEQUENCE)
+        .ok()
+        .and_then(|alg| inner.inside(&alg).expect(der::OID).ok())
+        .and_then(|o| der::oid(der.get(o.content).unwrap_or_default()))
+        .unwrap_or_default();
+    oids::hash(&oid).ok_or(oid)
+}
+
+/// `RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }`.
+fn rsa_modulus_bits(der: &[u8], key: &Range<usize>) -> Option<u64> {
+    let mut budget = 16;
+    let mut r = der::Reader::new(der, key.clone(), &mut budget);
+    let seq = r.expect(der::SEQUENCE).ok()?;
+    let n = r.inside(&seq).expect(der::INTEGER).ok()?;
+    Some(der::unsigned_bits(der.get(n.content)?))
+}
+
+/// The first INTEGER of a SEQUENCE of parameters: p, for DSA and DH.
+fn first_integer_bits(der: &[u8], params: &der::Tlv) -> Option<u64> {
+    if params.tag != der::SEQUENCE {
+        return None;
+    }
+    let mut budget = 16;
+    let mut r = der::Reader::new(der, params.content.clone(), &mut budget);
+    let p = r.expect(der::INTEGER).ok()?;
+    Some(der::unsigned_bits(der.get(p.content)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::starts_like_a_certificate as starts;
+    use super::{EcCurve, der, ec_curve};
+
+    /// The curve of explicit parameters in `tests/data`: OpenSSL's P-256
+    /// (`openssl ecparam -name prime256v1 -param_enc explicit`) and edits of it
+    /// made by `ferrolith-workbench/tools/ec-param-variants.mjs`. OpenSSL's
+    /// `ecparam -check_named` says ok for exactly the ones named P-256 here.
+    fn explicit(name: &str) -> EcCurve {
+        let path = format!("{}/tests/data/{name}.der", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(path).expect("the test data exists");
+        let mut budget = 8;
+        let tlv = der::Reader::new(&bytes, 0..bytes.len(), &mut budget)
+            .expect(der::SEQUENCE)
+            .expect("a SEQUENCE");
+        ec_curve(&bytes, Some(&tlv))
+    }
+
+    #[test]
+    fn explicit_parameters_name_their_curve() {
+        assert_eq!(
+            explicit("p256-explicit-params"),
+            EcCurve::Registry("p256"),
+            "OpenSSL's own"
+        );
+        assert_eq!(
+            explicit("compressed"),
+            EcCurve::Registry("p256"),
+            "02/03 || x, y's parity"
+        );
+        assert_eq!(explicit("hybrid"), EcCurve::Registry("p256"), "06/07 || x || y");
+        assert_eq!(explicit("wrong-parity"), EcCurve::Other, "-G is not P-256's generator");
+        assert_eq!(explicit("other-b"), EcCurve::Other, "another b is another curve");
+        assert_eq!(explicit("other-a"), EcCurve::Other, "another a");
+        assert_eq!(explicit("other-p"), EcCurve::Other, "another p");
+        assert_eq!(explicit("other-order"), EcCurve::Other, "another order");
+        assert_eq!(
+            explicit("hybrid-wrong-parity"),
+            EcCurve::Other,
+            "hybrid, y odd where it is even"
+        );
+        assert_eq!(explicit("sect233k1-explicit-params"), EcCurve::Other, "a binary field");
+    }
+
+    /// RSASSA-PSS-params with every field at its default is an empty
+    /// SEQUENCE in DER, and the hash is SHA-1 (RFC 4055 §3.1).
+    #[test]
+    fn pss_without_a_hash_is_sha_1() {
+        let empty = [der::SEQUENCE, 0x00];
+        let tlv = der::Tlv {
+            tag: der::SEQUENCE,
+            content: 2..2,
+            whole: 0..2,
+        };
+        assert_eq!(super::pss_hash(&empty, Some(&tlv)), Ok("sha-1"));
+        assert_eq!(super::pss_hash(&empty, None), Ok("sha-1"), "no parameters");
+    }
+
+    #[test]
+    fn named_and_absent_parameters() {
+        // OID 1.3.132.0.33 (secp224r1) and 1.2.840.10045.3.1.7 (prime256v1), DER.
+        let named = |oid: &[u8]| {
+            let mut budget = 4;
+            let tlv = der::Reader::new(oid, 0..oid.len(), &mut budget).next().expect("an OID");
+            ec_curve(oid, Some(&tlv))
+        };
+        assert_eq!(
+            named(&[0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x21]),
+            EcCurve::UnknownOid("1.3.132.0.33".into())
+        );
+        assert_eq!(
+            named(&[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07]),
+            EcCurve::Registry("p256")
+        );
+        assert_eq!(named(&[0x05, 0x00]), EcCurve::Unreadable, "NULL: implicitlyCA");
+        assert_eq!(ec_curve(&[], None), EcCurve::Unreadable, "absent");
+    }
+
+    /// SEQUENCE, SEQUENCE, then `[0]` version (v2, v3) or INTEGER serial (v1).
+    #[test]
+    fn der_files_are_accepted_by_their_first_elements() {
+        assert!(starts(&[0x30, 0x82, 0x01, 0x00, 0x30, 0x81, 0xf0, 0xa0]), "v3");
+        assert!(starts(&[0x30, 0x82, 0x01, 0x00, 0x30, 0x7f, 0x02]), "v1, a short tbs");
+        assert!(
+            !starts(&[0x30, 0x82, 0x01, 0x00, 0x02, 0x01, 0x00]),
+            "PKCS#8: an INTEGER first"
+        );
+        assert!(
+            !starts(&[0x30, 0x82, 0x01, 0x00, 0x30, 0x0d, 0x06]),
+            "SubjectPublicKeyInfo: an OID next"
+        );
+        assert!(
+            !starts(&[0x30, 0x82, 0x01, 0x00, 0x04, 0x02, 0x02, 0x01]),
+            "the second element is not a SEQUENCE"
+        );
+        assert!(
+            !starts(&[0x30, 0x00, 0x30, 0x03, 0x02, 0x01, 0x00]),
+            "an empty SEQUENCE"
+        );
+        assert!(!starts(&[0x30, 0x80, 0x30, 0x7f, 0x02]), "the indefinite length");
+        assert!(
+            !starts(&[0x30, 0x85, 0x01, 0x00, 0x00, 0x00, 0x00, 0x30, 0x7f, 0x02]),
+            "a length of five bytes"
+        );
+    }
+}

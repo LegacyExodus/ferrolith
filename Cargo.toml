@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/fx-assess", "crates/fx-cli", "crates/fx-config", "crates/fx-core", "crates/fx-deps", "crates/fx-intake", "crates/fx-packs", "crates/fx-pipeline", "crates/fx-report", "crates/fx-vocab"]
+members = ["crates/fx-assess", "crates/fx-cli", "crates/fx-config", "crates/fx-core", "crates/fx-deps", "crates/fx-intake", "crates/fx-packs", "crates/fx-pipeline", "crates/fx-report", "crates/fx-vocab", "crates/fx-x509"]
 
 [workspace.package]
 version = "0.0.0"
@@ -17,6 +17,7 @@ fx-intake = { path = "crates/fx-intake" }
 fx-assess = { path = "crates/fx-assess" }
 fx-pipeline = { path = "crates/fx-pipeline" }
 fx-report = { path = "crates/fx-report" }
+fx-x509 = { path = "crates/fx-x509" }
 fx-config = { path = "crates/fx-config" }
 # The CLI ships it; the pipeline's tests also run it.
 fx-deps = { path = "crates/fx-deps" }

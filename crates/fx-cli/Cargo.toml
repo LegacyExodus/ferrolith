@@ -24,6 +24,7 @@ fx-intake.workspace = true
 fx-packs.workspace = true
 fx-pipeline.workspace = true
 fx-report.workspace = true
+fx-x509.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 

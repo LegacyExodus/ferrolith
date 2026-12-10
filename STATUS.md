@@ -7,9 +7,9 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 ## Track A: engine, packs, outputs, CI
 
 - **Last updated:** 2026-12-11
-- **On real repositories: a first, thin run (A-32, 2026-12-05).** All eight NSA rules ran over the 26-repository corpus, through intake, the pipeline with every merged extractor and both reports. The corpus gives them little: 14 `crypto-use` and 8 `protocol-setting` facts from 6 TLS files, and no certificates until B-01a. The result is 10 findings, all correct on a hand check, all in `server-configs-nginx`. Recall is not measured. Found on the way: three HAProxy `tune.ssl.default-dh-param` uses are unresolved, so they get no verdict and no `fx-assess` count (A-34; the reader miss is Track B's). Numbers: [fx-report README](crates/fx-report/README.md). README's [What works today](README.md#what-works-today) holds the per-part state; the `queue` job checks it names every crate.
+- **On real repositories: a first, thin run (A-32, 2026-12-05).** All eight NSA rules ran over the 26-repository corpus, through intake, the pipeline with every merged extractor and both reports. Without certificates the corpus gave them little: 14 `crypto-use` and 8 `protocol-setting` facts from 6 TLS files, and 10 findings, all correct on a hand check, all in `server-configs-nginx`. Recall is not measured. Found on the way: three HAProxy `tune.ssl.default-dh-param` uses are unresolved, so they get no verdict; `fx-assess` counts them since A-34 ([#48](https://github.com/LegacyExodus/ferrolith/pull/48)), and the reader miss is Track B's (B-02e). Certificates are on `main` since B-01a ([#50](https://github.com/LegacyExodus/ferrolith/pull/50)), so the A-32 rerun is next. Numbers: [fx-report README](crates/fx-report/README.md). README's [What works today](README.md#what-works-today) holds the per-part state; the `queue` job checks it names every crate.
 - **On `main`** (merging is the owner's, R22): W0-1 to W0-4, W0-7 (IR 8547 and RFC 10024 notes), W0-10 to W0-13, A-01 `fx-intake`, A-02 `fx-vocab`, A-03 `fx-packs` and the NSA pack, A-06 `fx-pipeline`, A-22 ([#1](https://github.com/raitaskeen/ferrolith/pull/1)-[#7](https://github.com/raitaskeen/ferrolith/pull/7), [#10](https://github.com/raitaskeen/ferrolith/pull/10)-[#14](https://github.com/raitaskeen/ferrolith/pull/14), [#18](https://github.com/raitaskeen/ferrolith/pull/18), [#20](https://github.com/raitaskeen/ferrolith/pull/20), [#21](https://github.com/raitaskeen/ferrolith/pull/21)); W0-5 ([#22](https://github.com/raitaskeen/ferrolith/pull/22)); schema 1.1, the `certificate` and `protocol-setting` kinds ([#28](https://github.com/raitaskeen/ferrolith/pull/28)); AB-05 the queue check ([#29](https://github.com/raitaskeen/ferrolith/pull/29)); A-05 `fx-assess` ([#31](https://github.com/raitaskeen/ferrolith/pull/31), [ADR-0009](docs/adr/0009-assessment.md)): eight of the NSA pack's ten rule ids, judged over facts with dated compliance and integer scores (the other two wait on B-05, A-05b); the owner decisions below, and the queue check now refuses rows whose cell count differs from their table's ([#32](https://github.com/raitaskeen/ferrolith/pull/32); `queue` is a required check since then); open group lists ([#33](https://github.com/raitaskeen/ferrolith/pull/33), found reviewing B-02a: `X25519:DEFAULT` is never a proven "PQ off", since the build's default may add ML-KEM). `fx-assess`: 30 probe tests over hand-made facts, 62 of 62 mutants killed. A-31, readers accept every earlier minor of their major ([#34](https://github.com/raitaskeen/ferrolith/pull/34), Q-E13; 12 of 12 mutants killed; Track B reviewed), and its ADR-0007 note ([#35](https://github.com/raitaskeen/ferrolith/pull/35)); A-33, README's "What works today" and the `queue` job's check that it names every crate ([#37](https://github.com/raitaskeen/ferrolith/pull/37)); A-08 `fx-report` ([#39](https://github.com/raitaskeen/ferrolith/pull/39)): `findings.ndjson` and the Action 1 `inventory.csv`, 25 tests over hand-made facts, 59 of 59 mutants killed, the CSV checked by Python's `csv` module; Q-E33 in ADR-0009 §3 ([#40](https://github.com/raitaskeen/ferrolith/pull/40)).
-- **Open PRs:** A-11, the `fx` command ([#49](https://github.com/LegacyExodus/ferrolith/pull/49)): `scan` with a manifest, report and inputs digests and a policy exit code; `explain`, `packs`, `schema`.
+- **Open PRs:** A-11, the `fx` command ([#49](https://github.com/LegacyExodus/ferrolith/pull/49)): `scan` with every extractor including certificates, a manifest, report and inputs digests and a policy exit code; `verify`, `rules`, `explain`, `packs`, `schema`; `--format json`. On Node.js it reads 57,254 files in about 2.5 s warm and finds Node's RSA root store; the same report digest on six runs ([fx-cli README](crates/fx-cli/README.md)).
 - **Verified (A-06):** the same `facts.ndjson` and `skipped.ndjson` bytes for 1 to 16 threads and any batch, run and fan-in size, equal to a plain sequential reference: in tests (green on Linux, macOS and Windows in CI), in 24 random option sets, and on all 26 public corpus repositories, 252,359 files, peak 104 MiB ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)). 22 of 22 mutants fail the suite, one per rule, including a ledger path in NFC.
 - **Not verified:**
   - an independent JSON Schema validator;
@@ -29,8 +29,8 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
   - Q-E13 (evening): readers accept earlier minors of their major (A-31);
   - Q-E14 (evening): the severity and score table as proposed, re-weighed after the first corpus assessment.
 - **Next, in order:**
-  1. A-35 `tls-pq-off` after Q-E32, once #38 merges; A-34 the unresolved-use count; the A-32 rerun when B-01a merges;
-  2. A-08b `findings.json` (a shared contract: an ADR and Track B's review); A-09 CBOM and SARIF and A-11 the CLI, so a scan ends in a report; A-30 lockfile caps before B-04b lands;
+  1. The A-32 rerun with certificates; A-35 `tls-pq-off` follows Q-E32's answer (#38);
+  2. A-09 CBOM and SARIF from `fx scan`; A-08b `findings.json` (a shared contract: an ADR and Track B's review); A-12 finding diffs; A-30 lockfile caps before B-04b lands;
   3. A-16 `fx-vocab` spelling map (ready);
   4. A-27 the `docs-numbers` CI job (ready): measured numbers in READMEs are still typed from local runs (R6); then A-29, the corpus in CI;
   5. A-24 lazy views and A-26 decoded views, both shared-contract changes to `FileInput`, one after the other (ready); then A-23 zstd (ready);
@@ -45,29 +45,19 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 
 ## Track B: extractors, corpus, evidence
 
-- **Last updated:** 2026-12-04, night (account B, in the CLI).
-- **On `main`:**
-  - B-04 ([#16](https://github.com/raitaskeen/ferrolith/pull/16)) and B-04c ([#19](https://github.com/raitaskeen/ferrolith/pull/19));
-  - the audit of 2026-12-04 and its fixes: [#23](https://github.com/raitaskeen/ferrolith/pull/23) (report), [#24](https://github.com/raitaskeen/ferrolith/pull/24) (AB-01), [#25](https://github.com/raitaskeen/ferrolith/pull/25) (AB-02), [#26](https://github.com/raitaskeen/ferrolith/pull/26) (AB-03), [#27](https://github.com/raitaskeen/ferrolith/pull/27) (AB-04).
-- **Open PR:** [#30](https://github.com/raitaskeen/ferrolith/pull/30) B-02a `fx-config` for nginx, Apache httpd and HAProxy, with the two fixes from account A's review:
-  - ffdhe groups carry `key-bits`;
-  - `DEFAULT`, `auto`, variables and unknown group names are key-establishment members with their place (ADR-0009 §3).
-- **Verified (#30):**
-  - 20 probes (16 positive, 4 negative), their CRLF copies and the hostile suite pass;
-  - 47 of 47 mutants are caught;
-  - recall census against an independent Node reader: 0 TLS directives unaccounted for, on the probes (82) and on the 26-repository corpus (24);
-  - the open-lists probe found that nginx did not read one-line blocks (`server { ssl_ecdh_curve …; }`); now fixed.
-- **Not verified:**
-  - Apache on real configurations: the corpus has none;
-  - nginx's `ssl_conf_command` file-mode assumption, against nginx's source;
-  - Linux and macOS until CI runs.
-- **Next, in account A's order** (B-UPDATE-2026-12-04c):
-  1. review #34 (A-31, a shared contract);
-  2. B-01 `fx-x509`;
-  3. B-05, the readiness database;
-  4. B-02b to B-02d;
-  5. B-04d, then B-04b after A-30;
-  6. Q-E32 research alongside.
+- **Last updated:** 2026-12-11. Account B is unavailable; account A finished B-01a, and Track B continues with the owner's second agent (Antigravity) from B-05.
+- **On `main`:** B-04 and B-04c, the lockfiles ([#16](https://github.com/LegacyExodus/ferrolith/pull/16), [#17](https://github.com/LegacyExodus/ferrolith/pull/17)); the audit of 2026-12-04 and its fixes AB-01 to AB-04 ([#23](https://github.com/LegacyExodus/ferrolith/pull/23) to [#27](https://github.com/LegacyExodus/ferrolith/pull/27)); B-02a, TLS settings of nginx, Apache httpd and HAProxy ([#30](https://github.com/LegacyExodus/ferrolith/pull/30)); W0-6, the first 10 held-out cases ([#36](https://github.com/LegacyExodus/ferrolith/pull/36)); Q-E32, OpenSSL group tuples, answered from OpenSSL's source ([#38](https://github.com/LegacyExodus/ferrolith/pull/38)).
+- **Merged:** B-01a, `fx-x509` ([#50](https://github.com/LegacyExodus/ferrolith/pull/50)): certificates in PEM and DER, including PEM inside source strings.
+- **Verified (B-01a):**
+  - probes, hostile inputs and unit tests pass; 50 of 52 mutants are caught, and the other 2 are equivalent, each with its reason;
+  - recall census against Node, with OpenSSL 3.5.9 deciding disagreements, on 19 repositories: 1,599 of the 1,602 certificates Node reads agree with a fact, 0 disagree, and 3 sit in files listed `malformed` ([fx-x509 README](crates/fx-x509/README.md#measurements));
+  - fixed from the census of 2026-12-05: explicit EC parameters now name their curve when they equal a registry curve, unknown curve OIDs stay unresolved, and `id-ea-rsa` (2.5.8.1.1) is RSA;
+  - through the pipeline on the 26-repository corpus: 2,416 certificates and 7,113 `crypto-use` facts added, no earlier fact lost, the same bytes at 16 and 5 threads.
+- **Not verified:** the items in the crate README's "Not verified" (CI ran the tests on Linux, macOS and Windows).
+- **Next:**
+  1. B-05, the readiness database (30 approved fetches);
+  2. B-02b to B-02d;
+  3. B-01b, keys and CSRs; then B-01c (proposed), the certificates inside PKCS#7 bundles, which the census found in `amazon-roots.der` and `authenticode.der`.
 
 ## Blocked
 

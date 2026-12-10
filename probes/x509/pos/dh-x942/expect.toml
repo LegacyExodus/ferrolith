@@ -1,0 +1,7 @@
+# An X9.42 DH key (dhpublicnumber, RFC 3279 §2.3.3) issued by an RSA CA, without keyUsage: key establishment stated by the algorithm, the size is p (2048 bits).
+facts = [
+  { kind = "certificate", line = 1, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", self_issued = false },
+  { kind = "use", line = 1, field = "subject-public-key", algorithm = "dh", role = "key-establishment", key_bits = 2048 },
+  { kind = "use", line = 1, field = "signature", algorithm = "rsa", role = "digital-signature" },
+  { kind = "use", line = 1, field = "signature", algorithm = "sha-256", role = "hash" },
+]

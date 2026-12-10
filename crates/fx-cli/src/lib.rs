@@ -60,6 +60,7 @@ pub fn extractors() -> Vec<&'static dyn Extractor> {
     fx_deps::EXTRACTORS
         .iter()
         .chain(fx_config::EXTRACTORS)
+        .chain(fx_x509::EXTRACTORS)
         .copied()
         .collect()
 }
@@ -533,7 +534,14 @@ pub fn summary_json(s: &Scan, root: &Path, out: &Path, fail_on_non_compliant: bo
         "as_of": s.as_of.as_str(),
         "report_digest": s.report_digest,
         "packs": s.packs.iter().map(PackInfo::json).collect::<Vec<_>>(),
-        "files": { "planned": s.summary.planned, "read": s.summary.read, "skipped": s.summary.skipped },
+        "files": {
+            "planned": s.summary.planned,
+            "read": s.summary.read,
+            "not_read": s.summary.ledger.skipped,
+            "read_in_part": s.summary.ledger.partial,
+            "notices": s.summary.ledger.notices,
+            "contract_violations": s.summary.ledger.contract_violations,
+        },
         "facts": s.assessment.counts.facts,
         "unresolved_algorithms": s.assessment.counts.unresolved_algorithms,
         "findings": counts(&all),

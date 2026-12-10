@@ -35,6 +35,9 @@ const DIM: Style = Style::new().effects(Effects::DIMMED);
 /// Places listed under "Non-compliant in production code".
 const PLACES: usize = 10;
 
+/// A file and, when the fact has one, a line.
+type Place<'a> = (&'a str, Option<u64>);
+
 fn paint(style: Style, text: impl std::fmt::Display) -> String {
     format!("{style}{text}{style:#}")
 }
@@ -108,6 +111,16 @@ pub fn clear_progress() -> String {
     format!("\r{}\r", " ".repeat(60))
 }
 
+/// "1 file", "2 files".
+fn files(n: u64) -> String {
+    format!("{} {}", grouped(n), if n == 1 { "file" } else { "files" })
+}
+
+/// A warning for stderr.
+pub fn warning(message: &str) -> String {
+    format!("{} {}\n", paint(WARN, "warning:"), shown(message))
+}
+
 /// An error for stderr, with an optional hint.
 pub fn error(message: &str, hint: Option<&str>) -> String {
     let mut o = format!("{} {}\n", paint(BAD, "error:"), shown(message));
@@ -147,11 +160,7 @@ impl Tally {
 /// The status lines `fx scan` prints to stderr when it is done.
 pub fn scan_status(scan: &Scan, elapsed_ms: u64) -> String {
     let s = &scan.summary;
-    let mut read = format!("{} files", grouped(s.read));
-    if s.skipped > 0 {
-        let _ = write!(read, ", {} skipped", grouped(s.skipped));
-    }
-    let _ = write!(read, ", in {}", seconds(elapsed_ms));
+    let mut read = format!("{} files in {}", grouped(s.read), seconds(elapsed_ms));
     if elapsed_ms >= 1000 {
         let _ = write!(read, " ({} files/s)", grouped(s.read.saturating_mul(1000) / elapsed_ms));
     }
@@ -168,6 +177,26 @@ pub fn scan_status(scan: &Scan, elapsed_ms: u64) -> String {
         })
         .collect();
     let mut o = status("Read", &read);
+    let l = &s.ledger;
+    let mut listed = Vec::new();
+    if l.skipped > 0 {
+        listed.push(format!("{} not read", files(l.skipped)));
+    }
+    if l.partial > 0 {
+        listed.push(format!("{} read in part", grouped(l.partial)));
+    }
+    if l.notices > 0 {
+        listed.push(format!("{} with a notice", grouped(l.notices)));
+    }
+    if !listed.is_empty() {
+        o.push_str(&status("Listed", &format!("in skipped.ndjson: {}", listed.join(", "))));
+    }
+    if l.contract_violations > 0 {
+        o.push_str(&warning(&format!(
+            "{} stopped an extractor that broke its contract: an engine bug, listed as contract-violation in skipped.ndjson",
+            files(l.contract_violations)
+        )));
+    }
     o.push_str(&status(
         "Assessed",
         &format!(
@@ -227,12 +256,12 @@ pub fn scan_report(scan: &Scan, out: &Path) -> String {
 
     // Production findings by place: one line per file and line with its rules
     // sorted; places ordered by their highest score, then path and line.
-    let mut places: BTreeMap<(&str, u64), (u32, Vec<&str>)> = BTreeMap::new();
+    let mut places: BTreeMap<Place<'_>, (u32, Vec<&str>)> = BTreeMap::new();
     let mut prod = 0_u64;
     for f in &a.findings {
         if f.compliance == Compliance::NonCompliant && f.path_class == PathClass::Prod {
             prod = prod.saturating_add(1);
-            let line = f.span.lines.as_ref().map_or(0, |l| l.start.line);
+            let line = f.span.lines.as_ref().map(|l| l.start.line);
             let e = places.entry((f.file.as_str(), line)).or_insert((0, Vec::new()));
             e.0 = e.0.max(f.score_permille);
             if !e.1.contains(&f.rule.as_str()) {
@@ -252,7 +281,11 @@ pub fn scan_report(scan: &Scan, out: &Path) -> String {
             paint(BAD, grouped(prod)),
             grouped(u64::try_from(list.len()).unwrap_or(u64::MAX))
         );
-        let place = |(file, line): &(&str, u64)| format!("{}:{line}", shown(file));
+        // A fact without a line span (a DER file) is shown by its path alone.
+        let place = |(file, line): &Place<'_>| match line {
+            Some(n) => format!("{}:{n}", shown(file)),
+            None => shown(file).into_owned(),
+        };
         let first: Vec<_> = list.iter().take(PLACES).collect();
         let width = first.iter().map(|(k, _)| place(k).chars().count()).max().unwrap_or(0);
         for (k, (_, rules)) in &first {

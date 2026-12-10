@@ -1,6 +1,6 @@
 # fx-cli
 
-The `fx` command (QUEUE A-11, PLAN §10.1). Track A. `fx scan` runs the same chain as the corpus assessment (A-32): intake, the pipeline with every shipped extractor, `fx-assess` with the built-in packs, then the reports.
+The `fx` command (QUEUE A-11, PLAN §10.1). Track A. `fx scan` runs the same chain as the corpus assessment (A-32): intake, the pipeline with every shipped extractor (dependencies, configuration, certificates), `fx-assess` with the built-in packs, then the reports.
 
 | Command | What it does |
 |---|---|
@@ -17,13 +17,14 @@ Every command takes `--color auto|always|never` and `--format human|json`. With 
 
 The conventions are Cargo's, so they are familiar to anyone who builds Rust:
 
-- **stderr** holds progress and status: a live `Scanning 12,345 of 57,254 files` line while a scan runs (only on a terminal, redrawn in place and then cleared), then right-aligned verbs such as `Scanned`, `Read`, `Assessed`, `Passed` and `error:`;
+- **stderr** holds progress and status: a live `Scanning 12,345 of 57,254 files` line while a scan runs (only on a terminal, redrawn in place and then cleared), then right-aligned verbs such as `Scanned`, `Read`, `Listed`, `Assessed`, `Passed` and `error:`. `Listed` counts the skip ledger by outcome: files not read, files read in part (an extractor stopped; its facts before the stop are kept) and notices. An extractor that broke its contract is an engine bug and gets its own `warning:` line;
 - **stdout** holds the result, so `fx scan … > summary.txt` keeps the result alone: the findings by verdict, a table of rules, the non-compliant findings in production code grouped by file and line, the unresolved uses, the report digest and the output folder;
 - **colour** comes from the terminal's own 16 colours, so it follows the user's theme, and it marks meaning only: red is non-compliant or an error, yellow interim or unreviewed, green compliant or done; zeros are dimmed. `anstream` strips it for pipes, `NO_COLOR` and `--color never`, and no output file ever holds it.
 
 ```text
      Scanned corpus/github-h5bp-server-configs-nginx
-        Read 53 files, 1 skipped, in 0.05s
+        Read 53 files in 0.04s
+      Listed in skipped.ndjson: 1 file not read
     Assessed 9 facts against nsa-pp-26-4956 0.1.0 (unreviewed), as of 2026-12-11
 
 Findings  10 non-compliant, 0 interim, 0 compliant
@@ -40,7 +41,7 @@ Non-compliant in production code  10 findings at 4 places
   h5bp/tls/policy_balanced.conf:16  tls-version-below-1.3
   h5bp/tls/policy_strict.conf:43    tls-version-below-1.3
 
-Report      9cccec23e42e9b13384dfa49b0c7acbb1738a6d4fbe220ee78990b5b2965b16c
+Report      a8474a9feaaeab40e7c96f9dc23f9b35162c85368e348fcf0ab52ad99167eb06
 Output      ../out/h5bp
 error: policy failed: 10 non-compliant findings in production code
 ```
@@ -81,13 +82,14 @@ One machine (16 threads, 16 GB, Windows 11), one session, release build, the cor
 
 | Repository | Files read | `fx scan`, 16 threads |
 |---|---|---|
-| nodejs/node | 57,254 | 1.9 to 2.0 s, about 29,000 files a second; report digest `e716725c…` on every run |
+| nodejs/node | 57,254 | 2.5 to 2.9 s with certificates (1.9 to 2.0 s without); 5,321 facts; 315 non-compliant findings, 152 of them in production paths at 68 places; report digest `087734f0…` on all six runs |
 
 The corpus assessment binary, the same chain, measured the five largest repositories warm at 16 and 5 threads, twice each: Node.js 2.7 s and 3.7 to 3.9 s; Kubernetes 2.0 s and 2.2 to 2.9 s; Grafana 1.4 to 1.6 s and 2.0 s; VS Code 1.5 to 1.6 s and 2.4 to 2.5 s; Ghost 0.5 s and 0.7 s. Cold, with every file read from disk for the first time, the same Node.js run took 113 s: on this machine the first read, not the engine, dominates.
+
+What the Node.js findings show: its own Mozilla root store (`src/node_root_certs.h`, RSA roots below 3072 bits) is found, and so are the demo and fuzzing certificates of the OpenSSL copy under `deps/`. Those count as production because intake does not treat `deps/` as vendored code; the class is a label, never a filter (R2), so they are reported either way, and whether `deps/` should be vendored is an open question for intake, not for the CLI.
 
 ## Not done yet
 
 - `findings.json` (A-08b), CycloneDX CBOM and SARIF (A-09), the HTML report (A-10): `fx scan` writes them when they land.
-- Certificates: `fx-x509` joins the extractor list when B-01a ([#50](https://github.com/LegacyExodus/ferrolith/pull/50)) merges.
 - A list of the files read beside the inputs digest, so `verify --tree` can check the inputs too.
 - The digest across the CI matrix (Linux, macOS, Windows; LF and CRLF checkouts) is the A-11 gate; today the tests check it across thread counts, runs and input changes on each OS's CI runner.
