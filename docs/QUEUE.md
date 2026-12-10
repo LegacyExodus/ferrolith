@@ -67,13 +67,13 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-09 | CycloneDX 1.7 CBOM and SARIF 2.1.0 | A-08 | `crates/fx-report` | Valid against the official schemas | ready |
 | A-10 | HTML report | A-08 | `crates/fx-report` | Sample report reviewed by both | ready |
 | A-11 | Manifest and report digest; `fx explain`, `fx schema` | A-08 | `crates/fx-cli` | Digest reproducible across the matrix | done #49 |
-| A-12 | `finding-diff` job | A-11 | `crates/fx-bench`, `.github/` | Required | blocked: A-11 |
-| A-13 | Scale gate | A-06, A-11 | `crates/fx-bench`, `.github/` | Required | blocked: A-11 |
-| A-14 | `fx-mcp`, read-only | A-11 | `crates/fx-mcp` | Driven end to end by Claude Code | blocked: A-11 |
-| A-15 | Linux self-sandbox; network-deny test | A-11 | `crates/fx-cli` | Sandbox test green | blocked: A-11 |
+| A-12 | `finding-diff` job | A-11 | `crates/fx-bench`, `.github/` | Required | ready |
+| A-13 | Scale gate | A-06, A-11 | `crates/fx-bench`, `.github/` | Required | ready |
+| A-14 | `fx-mcp`, read-only | A-11 | `crates/fx-mcp` | Driven end to end by Claude Code | ready |
+| A-15 | Linux self-sandbox; network-deny test | A-11 | `crates/fx-cli` | Sandbox test green | ready |
 | A-16 | `fx-vocab` spelling map: surface spellings, JOSE and TLS names, OIDs → registry ids, with the role where a name alone is ambiguous (ADR-0008 §4) | A-02 | `crates/fx-vocab` | Every mapped id is registered; each table cites its source (RFC 7518, IANA TLS groups, OID registries) | ready |
 | A-17 | `prefilter-recall` gate: run the corpus with the prefilter on and off and compare the facts; add the job to `docs/CI-CD.md` | A-02, A-06, B-07 | `crates/fx-pipeline/tests/`, `.github/`, `docs/CI-CD.md` | The facts are byte-identical; the job is required in CI | blocked: B-07 |
-| A-18 | Release: `release.yml` builds static binaries for 3 OSes, SHA-256 checksums, artifact attestations, our own SBOM and CBOM; draft release only (PLAN §10.1) | A-11 | `.github/workflows/release.yml`, `Cargo.toml` (dist metadata) | A test tag gives artifacts that `gh attestation verify` accepts and whose checksums match | blocked: A-11 |
+| A-18 | Release: `release.yml` builds static binaries for 3 OSes, SHA-256 checksums, artifact attestations, our own SBOM and CBOM; draft release only (PLAN §10.1) | A-11 | `.github/workflows/release.yml`, `Cargo.toml` (dist metadata) | A test tag gives artifacts that `gh attestation verify` accepts and whose checksums match | ready |
 | A-19 | GitHub Action: download, verify, scan, SARIF upload, job summary with denominators, policy gate (PLAN §10.2) | A-09, A-18 | `action/`, `.github/workflows/action-selftest.yml` | Self-test green on 3 OSes; a tampered checksum fails it; held-back results are counted by rule | blocked: A-09, A-18 |
 | A-20 | `fx-stack`: the stack profile, `stack.json` and its schema (PLAN §10.4) | A-06, B-04, B-05 | `crates/fx-stack` | Snapshot tests on the corpus; every count prints its denominator; manifest-only dependencies are `declared` | blocked: B-05 |
 | A-21 | Subscription design: the upload schema (no source text), threat model, tenancy, pack feed signing (PLAN §10.3) | A-09; Q-B6 | `docs/SUBSCRIPTION.md` | Owner approves; a test proves the upload schema cannot carry source text | blocked: A-09, Q-B6 |
@@ -111,7 +111,7 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | B-05 | Readiness DB v0: 30 libraries, each claim with a source URL and a checked date | — | `data/readiness/` | Schema-checked | ready |
 | B-06 | Corpus run; every finding triaged by hand | W0-5, A-06, B-01, B-02, B-04 | `corpus/` | Triage log committed | blocked: B-01, B-02 |
 | B-07 | `fx-lang-js` on `oxc` (beta) | W0-1; Q-E1, Q-T5 | `crates/fx-lang-js`, `probes/js/` | Probe pairs per API | blocked: Q-E1, Q-T5 |
-| B-08 | Held-out run for Track A's code | W0-6, A-11 | `ferrolith-heldout` | Results recorded separately | blocked: A-11 |
+| B-08 | Held-out run for Track A's code | W0-6, A-11 | `ferrolith-heldout` | Results recorded separately | ready |
 | B-09 | JS/TS precision on the triaged corpus, with denominators | B-06, B-07 | `docs/numbers.json` via CI | In the scorecard | blocked: B-06, B-07 |
 
 ### Track B: findings of the 2026-12-04 audit
