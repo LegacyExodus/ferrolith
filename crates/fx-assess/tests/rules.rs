@@ -286,6 +286,8 @@ fn cnsa_alg_leaves_approved_and_unresolved_algorithms_alone() {
     let a = run(&facts);
     none(&a, "cnsa-alg-not-approved");
     assert_eq!(a.counts.facts, 5);
+    // Counted once, whatever the number of rules; the four resolved uses are not (A-34).
+    assert_eq!(a.counts.unresolved_algorithms, 1);
 }
 
 #[test]
