@@ -1,0 +1,279 @@
+//! A strict, bounded DER reader (ITU-T X.690 §8, §10): one tag-length-value
+//! at a time, never recursive. Callers walk the fixed shape of a
+//! certificate, so nesting is bounded by the code, not by the input.
+//!
+//! Refused, as DER refuses them: the indefinite length, a long-form length
+//! that could be short or has a leading zero byte, a length past the end of
+//! its parent, and tag numbers of 31 or more (no X.509 field uses one).
+
+use std::ops::Range;
+
+/// One element: its identifier octet, where its contents lie, and where the
+/// whole element lies, both as ranges into the input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Tlv {
+    pub(crate) tag: u8,
+    pub(crate) content: Range<usize>,
+    pub(crate) whole: Range<usize>,
+}
+
+pub(crate) const SEQUENCE: u8 = 0x30;
+pub(crate) const INTEGER: u8 = 0x02;
+pub(crate) const BIT_STRING: u8 = 0x03;
+pub(crate) const OCTET_STRING: u8 = 0x04;
+pub(crate) const OID: u8 = 0x06;
+pub(crate) const BOOLEAN: u8 = 0x01;
+pub(crate) const UTC_TIME: u8 = 0x17;
+pub(crate) const GENERALIZED_TIME: u8 = 0x18;
+
+/// Why the reader stopped: the offset of the first bad byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Bad(pub(crate) usize);
+
+/// Reads the elements of `range` of `bytes`, one after another, counting
+/// each against a shared element budget.
+pub(crate) struct Reader<'a, 'b> {
+    bytes: &'a [u8],
+    pos: usize,
+    end: usize,
+    budget: &'b mut u64,
+}
+
+/// The budget ran out: the caller reports a node limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Spent;
+
+/// A read that failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Error {
+    Bad(Bad),
+    Spent(Spent),
+}
+
+impl From<Bad> for Error {
+    fn from(b: Bad) -> Self {
+        Error::Bad(b)
+    }
+}
+
+impl<'a, 'b> Reader<'a, 'b> {
+    pub(crate) fn new(bytes: &'a [u8], range: Range<usize>, budget: &'b mut u64) -> Self {
+        let end = range.end.min(bytes.len());
+        Self {
+            bytes,
+            pos: range.start.min(end),
+            end,
+            budget,
+        }
+    }
+
+    /// Whether every element has been read.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.pos >= self.end
+    }
+
+    /// The next element, whatever its tag.
+    pub(crate) fn next(&mut self) -> Result<Tlv, Error> {
+        *self.budget = self.budget.checked_sub(1).ok_or(Error::Spent(Spent))?;
+        let start = self.pos;
+        let bad = |at: usize| Error::Bad(Bad(at));
+        let tag = *self.bytes.get(start).filter(|_| start < self.end).ok_or(bad(start))?;
+        if tag & 0x1f == 0x1f {
+            return Err(bad(start));
+        }
+        let first = *self
+            .bytes
+            .get(start + 1)
+            .filter(|_| start + 1 < self.end)
+            .ok_or(bad(start + 1))?;
+        let (len, header) = if first < 0x80 {
+            (usize::from(first), 2)
+        } else {
+            let n = usize::from(first & 0x7f);
+            // 0x80 is the indefinite length; more than 4 length bytes is
+            // larger than any input this reader is given.
+            if n == 0 || n > 4 {
+                return Err(bad(start + 1));
+            }
+            let digits = self
+                .bytes
+                .get(start + 2..start + 2 + n)
+                .filter(|_| start + 2 + n <= self.end);
+            let digits = digits.ok_or(bad(start + 2))?;
+            if digits.first() == Some(&0) {
+                return Err(bad(start + 2));
+            }
+            let len = digits.iter().fold(0usize, |acc, &d| (acc << 8) | usize::from(d));
+            if len < 0x80 {
+                return Err(bad(start + 1));
+            }
+            (len, 2 + n)
+        };
+        let content_start = start + header;
+        let content_end = content_start
+            .checked_add(len)
+            .filter(|&e| e <= self.end)
+            .ok_or(bad(start + 1))?;
+        self.pos = content_end;
+        Ok(Tlv {
+            tag,
+            content: content_start..content_end,
+            whole: start..content_end,
+        })
+    }
+
+    /// The next element, which must have tag `tag`.
+    pub(crate) fn expect(&mut self, tag: u8) -> Result<Tlv, Error> {
+        let at = self.pos;
+        let t = self.next()?;
+        if t.tag == tag { Ok(t) } else { Err(Error::Bad(Bad(at))) }
+    }
+
+    /// The next element if it has tag `tag`; otherwise nothing is consumed.
+    pub(crate) fn optional(&mut self, tag: u8) -> Result<Option<Tlv>, Error> {
+        if self.bytes.get(self.pos).filter(|_| self.pos < self.end) == Some(&tag) {
+            self.next().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// A reader over the contents of `t`, sharing this reader's budget.
+    pub(crate) fn inside<'c>(&'c mut self, t: &Tlv) -> Reader<'a, 'c> {
+        Reader {
+            bytes: self.bytes,
+            pos: t.content.start,
+            end: t.content.end,
+            budget: self.budget,
+        }
+    }
+}
+
+/// The dotted form of an OBJECT IDENTIFIER's contents (X.690 §8.19), or
+/// `None` when they are not a canonical encoding (an empty value, a
+/// sub-identifier with a leading 0x80 byte, one that does not end, or one
+/// over 64 bits).
+pub(crate) fn oid(content: &[u8]) -> Option<String> {
+    if content.is_empty() || content.len() > 64 {
+        return None;
+    }
+    let mut arcs: Vec<u64> = Vec::new();
+    let mut value: u64 = 0;
+    let mut fresh = true;
+    for &b in content {
+        if fresh && b == 0x80 {
+            return None;
+        }
+        value = value.checked_mul(128)?.checked_add(u64::from(b & 0x7f))?;
+        fresh = b & 0x80 == 0;
+        if fresh {
+            arcs.push(value);
+            value = 0;
+        }
+    }
+    if !fresh {
+        return None;
+    }
+    let first = *arcs.first()?;
+    let (a, b) = match first {
+        0..=39 => (0, first),
+        40..=79 => (1, first - 40),
+        _ => (2, first - 80),
+    };
+    let mut out = format!("{a}.{b}");
+    for arc in arcs.iter().skip(1) {
+        out.push('.');
+        out.push_str(&arc.to_string());
+    }
+    Some(out)
+}
+
+/// The size in bits of a non-negative INTEGER's contents: leading zero
+/// bytes are skipped, then the top byte's leading zero bits.
+pub(crate) fn unsigned_bits(content: &[u8]) -> u64 {
+    let digits: &[u8] = match content.iter().position(|&b| b != 0) {
+        Some(i) => content.get(i..).unwrap_or_default(),
+        None => return 0,
+    };
+    let top = digits.first().map_or(0, |b| u64::from(b.leading_zeros()));
+    u64::try_from(digits.len())
+        .unwrap_or(u64::MAX)
+        .saturating_mul(8)
+        .saturating_sub(top)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(bytes: &[u8]) -> Result<Tlv, Error> {
+        let mut budget = 100;
+        Reader::new(bytes, 0..bytes.len(), &mut budget).next()
+    }
+
+    #[test]
+    fn lengths_are_strict_der() {
+        assert_eq!(read(&[0x30, 0x00]).map(|t| t.content), Ok(2..2));
+        assert_eq!(
+            read(&[0x04, 0x81, 0x80]).err(),
+            Some(Error::Bad(Bad(1))),
+            "past the end: bad at its length"
+        );
+        assert_eq!(
+            read(&[0x04, 0x81, 0x05, 1, 2, 3, 4, 5]).err(),
+            Some(Error::Bad(Bad(1))),
+            "short form fits"
+        );
+        assert_eq!(
+            read(&[0x30, 0x80, 0, 0]).err(),
+            Some(Error::Bad(Bad(1))),
+            "indefinite length"
+        );
+        assert_eq!(
+            read(&[0x04, 0x82, 0x00, 0x80]).err(),
+            Some(Error::Bad(Bad(2))),
+            "leading zero length byte"
+        );
+        assert_eq!(
+            read(&[0x1f, 0x01, 0x00]).err(),
+            Some(Error::Bad(Bad(0))),
+            "high tag number"
+        );
+        assert_eq!(read(&[0x30]).err(), Some(Error::Bad(Bad(1))), "no length");
+        let mut long = vec![0x04, 0x81, 0x80];
+        long.extend([7u8; 0x80]);
+        assert_eq!(read(&long).map(|t| t.content), Ok(3..131));
+    }
+
+    #[test]
+    fn the_budget_counts_elements() {
+        let bytes = [0x05, 0x00, 0x05, 0x00];
+        let mut budget = 1;
+        let mut r = Reader::new(&bytes, 0..4, &mut budget);
+        assert!(r.next().is_ok());
+        assert_eq!(r.next().err(), Some(Error::Spent(Spent)));
+    }
+
+    #[test]
+    fn oids_decode_canonically() {
+        // 1.2.840.113549.1.1.11 (sha256WithRSAEncryption) and 2.5.29.19.
+        assert_eq!(
+            oid(&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]).as_deref(),
+            Some("1.2.840.113549.1.1.11")
+        );
+        assert_eq!(oid(&[0x55, 0x1d, 0x13]).as_deref(), Some("2.5.29.19"));
+        // The first byte 40 is 1.0, not 0.40 (X.690 §8.19.4).
+        assert_eq!(oid(&[0x28, 0x00]).as_deref(), Some("1.0.0"));
+        assert_eq!(oid(&[0x27]).as_deref(), Some("0.39"));
+        assert_eq!(oid(&[0x2a, 0x80, 0x01]), None, "a leading 0x80 byte");
+        assert_eq!(oid(&[0x2a, 0x86]), None, "a sub-identifier that does not end");
+        assert_eq!(oid(&[]), None);
+    }
+
+    #[test]
+    fn integer_sizes() {
+        assert_eq!(unsigned_bits(&[0x00, 0x80, 0x00]), 16);
+        assert_eq!(unsigned_bits(&[0x01, 0x00]), 9);
+        assert_eq!(unsigned_bits(&[0x00]), 0);
+    }
+}

@@ -1,0 +1,7 @@
+# A CA that expired in 2020, signed with SHA-1, without keyUsage.
+facts = [
+  { kind = "certificate", line = 1, format = "pem", not_before = "2000-01-01T00:00:00Z", not_after = "2020-01-01T00:00:00Z", ca = true, self_issued = true },
+  { kind = "use", line = 1, field = "subject-public-key", algorithm = "rsa", role = "digital-signature", inferred = true, key_bits = 2048 },
+  { kind = "use", line = 1, field = "signature", algorithm = "rsa", role = "digital-signature" },
+  { kind = "use", line = 1, field = "signature", algorithm = "sha-1", role = "hash" },
+]

@@ -1,0 +1,7 @@
+# An EC P-384 leaf: the curve from namedCurve; ecdsa-with-SHA384 is generic ecdsa plus SHA-384.
+facts = [
+  { kind = "certificate", line = 1, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = false, self_issued = true },
+  { kind = "use", line = 1, field = "subject-public-key", algorithm = "ecdsa-p384", role = "digital-signature" },
+  { kind = "use", line = 1, field = "signature", algorithm = "ecdsa", role = "digital-signature" },
+  { kind = "use", line = 1, field = "signature", algorithm = "sha-384", role = "hash" },
+]

@@ -1,0 +1,6 @@
+# No keyUsage: the Ed25519 key can sign, an inferred role.
+facts = [
+  { kind = "certificate", line = 1, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = true, self_issued = true },
+  { kind = "use", line = 1, field = "subject-public-key", algorithm = "ed25519", role = "digital-signature", inferred = true },
+  { kind = "use", line = 1, field = "signature", algorithm = "ed25519", role = "digital-signature" },
+]

@@ -1,0 +1,8 @@
+# A certificate as concatenated JS string literals: the seams are skipped, so
+# it reads as one block, from its BEGIN line (3).
+facts = [
+  { kind = "certificate", line = 3, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = false, self_issued = true },
+  { kind = "use", line = 3, field = "subject-public-key", algorithm = "ecdsa-p384", role = "digital-signature" },
+  { kind = "use", line = 3, field = "signature", algorithm = "ecdsa", role = "digital-signature" },
+  { kind = "use", line = 3, field = "signature", algorithm = "sha-384", role = "hash" },
+]

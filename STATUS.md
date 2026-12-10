@@ -45,29 +45,19 @@ The hand-off between people, machines and Claude accounts (R23). Each track edit
 
 ## Track B: extractors, corpus, evidence
 
-- **Last updated:** 2026-12-04, night (account B, in the CLI).
-- **On `main`:**
-  - B-04 ([#16](https://github.com/raitaskeen/ferrolith/pull/16)) and B-04c ([#19](https://github.com/raitaskeen/ferrolith/pull/19));
-  - the audit of 2026-12-04 and its fixes: [#23](https://github.com/raitaskeen/ferrolith/pull/23) (report), [#24](https://github.com/raitaskeen/ferrolith/pull/24) (AB-01), [#25](https://github.com/raitaskeen/ferrolith/pull/25) (AB-02), [#26](https://github.com/raitaskeen/ferrolith/pull/26) (AB-03), [#27](https://github.com/raitaskeen/ferrolith/pull/27) (AB-04).
-- **Open PR:** [#30](https://github.com/raitaskeen/ferrolith/pull/30) B-02a `fx-config` for nginx, Apache httpd and HAProxy, with the two fixes from account A's review:
-  - ffdhe groups carry `key-bits`;
-  - `DEFAULT`, `auto`, variables and unknown group names are key-establishment members with their place (ADR-0009 §3).
-- **Verified (#30):**
-  - 20 probes (16 positive, 4 negative), their CRLF copies and the hostile suite pass;
-  - 47 of 47 mutants are caught;
-  - recall census against an independent Node reader: 0 TLS directives unaccounted for, on the probes (82) and on the 26-repository corpus (24);
-  - the open-lists probe found that nginx did not read one-line blocks (`server { ssl_ecdh_curve …; }`); now fixed.
-- **Not verified:**
-  - Apache on real configurations: the corpus has none;
-  - nginx's `ssl_conf_command` file-mode assumption, against nginx's source;
-  - Linux and macOS until CI runs.
-- **Next, in account A's order** (B-UPDATE-2026-12-04c):
-  1. review #34 (A-31, a shared contract);
-  2. B-01 `fx-x509`;
-  3. B-05, the readiness database;
-  4. B-02b to B-02d;
-  5. B-04d, then B-04b after A-30;
-  6. Q-E32 research alongside.
+- **Last updated:** 2026-12-11. Account B is unavailable; account A finished B-01a, and Track B continues with the owner's second agent (Antigravity) from B-05.
+- **On `main`:** B-04 and B-04c, the lockfiles ([#16](https://github.com/LegacyExodus/ferrolith/pull/16), [#17](https://github.com/LegacyExodus/ferrolith/pull/17)); the audit of 2026-12-04 and its fixes AB-01 to AB-04 ([#23](https://github.com/LegacyExodus/ferrolith/pull/23) to [#27](https://github.com/LegacyExodus/ferrolith/pull/27)); B-02a, TLS settings of nginx, Apache httpd and HAProxy ([#30](https://github.com/LegacyExodus/ferrolith/pull/30)); W0-6, the first 10 held-out cases ([#36](https://github.com/LegacyExodus/ferrolith/pull/36)); Q-E32, OpenSSL group tuples, answered from OpenSSL's source ([#38](https://github.com/LegacyExodus/ferrolith/pull/38)).
+- **This PR:** B-01a, `fx-x509`: certificates in PEM and DER, including PEM inside source strings.
+- **Verified (B-01a):**
+  - probes, hostile inputs and unit tests pass; 50 of 52 mutants are caught, and the other 2 are equivalent, each with its reason;
+  - recall census against Node, with OpenSSL 3.5.9 deciding disagreements, on 19 repositories: 1,599 of the 1,602 certificates Node reads agree with a fact, 0 disagree, and 3 sit in files listed `malformed` ([fx-x509 README](crates/fx-x509/README.md#measurements));
+  - fixed from the census of 2026-12-05: explicit EC parameters now name their curve when they equal a registry curve, unknown curve OIDs stay unresolved, and `id-ea-rsa` (2.5.8.1.1) is RSA;
+  - through the pipeline on the 26-repository corpus: 2,416 certificates and 7,113 `crypto-use` facts added, no earlier fact lost, the same bytes at 16 and 5 threads.
+- **Not verified:** Linux and macOS until CI runs; the items in the crate README's "Not verified".
+- **Next:**
+  1. B-05, the readiness database (30 approved fetches);
+  2. B-02b to B-02d;
+  3. B-01b, keys and CSRs; then B-01c (proposed), the certificates inside PKCS#7 bundles, which the census found in `amazon-roots.der` and `authenticode.der`.
 
 ## Blocked
 

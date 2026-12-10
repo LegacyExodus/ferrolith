@@ -1,0 +1,7 @@
+# An ML-KEM-768 key (FIPS 203) issued by an RSA CA, without keyUsage: key establishment is stated by the algorithm, not inferred.
+facts = [
+  { kind = "certificate", line = 1, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", self_issued = false },
+  { kind = "use", line = 1, field = "subject-public-key", algorithm = "ml-kem-768", role = "key-establishment" },
+  { kind = "use", line = 1, field = "signature", algorithm = "rsa", role = "digital-signature" },
+  { kind = "use", line = 1, field = "signature", algorithm = "sha-256", role = "hash" },
+]
