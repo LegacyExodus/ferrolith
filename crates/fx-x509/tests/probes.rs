@@ -58,6 +58,9 @@ struct Want {
     inferred: bool,
     #[serde(default)]
     key_bits: Option<u64>,
+    /// An unresolved use's OID parameter.
+    #[serde(default)]
+    oid: Option<String>,
 }
 
 fn run(rel: &str, raw: &[u8]) -> Option<Result<Vec<Fact>, ExtractError>> {
@@ -114,6 +117,10 @@ fn want(f: &Fact) -> Want {
             key_bits: match param(&u.params, "key-bits") {
                 Some(ParamValue::Int(n)) => Some(*n),
                 Some(ParamValue::Text(_)) | None => None,
+            },
+            oid: match param(&u.params, "oid") {
+                Some(ParamValue::Text(t)) => Some(t.as_str().into()),
+                Some(ParamValue::Int(_)) | None => None,
             },
             ..Want::default()
         },

@@ -13,7 +13,7 @@
 /// What a subjectPublicKeyInfo algorithm OID names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Key {
-    /// rsaEncryption or id-RSASSA-PSS: the size is the modulus.
+    /// rsaEncryption, id-RSASSA-PSS or id-ea-rsa: the size is the modulus.
     Rsa,
     /// id-ecPublicKey: the curve is in the parameters.
     Ec,
@@ -27,7 +27,9 @@ pub(crate) enum Key {
 
 pub(crate) fn key(oid: &str) -> Option<Key> {
     Some(match oid {
-        "1.2.840.113549.1.1.1" | "1.2.840.113549.1.1.10" => Key::Rsa,
+        // X.500's id-ea-rsa (2.5.8.1.1) holds an RSAPublicKey too: OpenSSL
+        // names it "rsa" (objects.txt) and reads the key as RSA.
+        "1.2.840.113549.1.1.1" | "1.2.840.113549.1.1.10" | "2.5.8.1.1" => Key::Rsa,
         "1.2.840.10045.2.1" => Key::Ec,
         "1.2.840.10040.4.1" => Key::Dsa,
         "1.2.840.10046.2.1" => Key::Dh,

@@ -12,7 +12,9 @@
 //!   listed `malformed` once every certificate in it has been read;
 //! - one `crypto-use` for the subject key (`cert-field = subject-public-key`):
 //!   `key-bits` for RSA (the modulus) and DSA or DH (p); an EC key's curve
-//!   from its namedCurve OID, generic `ecdsa` when the curve cannot be read;
+//!   from its namedCurve OID or from explicit parameters equal to that curve's
+//!   own, generic `ecdsa` for explicit parameters of any other curve, and
+//!   unresolved for a curve OID the registry does not name;
 //! - one `crypto-use` for the signature (`cert-field = signature`): `rsa`
 //!   with no `key-bits` (the size is the issuer's), generic `ecdsa`, `dsa`,
 //!   or the algorithm the OID fixes; plus its hash as a second `crypto-use`
@@ -35,6 +37,7 @@
 //! nesting is bounded by the code.
 
 mod cert;
+mod curves;
 mod der;
 mod oids;
 mod pem;
@@ -356,21 +359,30 @@ fn subject_key(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Res
             w.used(sink, FIELD, Ok("dh"), known(Role::KeyEstablishment), bits)
         }
         Key::Ec => {
-            let curve = c
-                .key_alg
-                .params
-                .as_ref()
-                .filter(|p| p.tag == der::OID)
-                .and_then(|p| der::oid(der.get(p.content.clone()).unwrap_or_default()))
-                .and_then(|o| oids::curve(&o));
             let agreement = matches!(stated, Some(Some(Role::KeyEstablishment)));
             let (family, role) = if agreement {
                 ("ecdh", known(Role::KeyEstablishment))
             } else {
                 ("ecdsa", role_of(Role::DigitalSignature))
             };
-            let id = curve.map_or(family.to_owned(), |c| format!("{family}-{c}"));
-            w.used(sink, FIELD, Ok(&id), role, None)
+            match ec_curve(der, c.key_alg.params.as_ref()) {
+                EcCurve::Registry(curve) => w.used(sink, FIELD, Ok(&format!("{family}-{curve}")), role, None),
+                EcCurve::Other => w.used(sink, FIELD, Ok(family), role, None),
+                EcCurve::UnknownOid(oid) => w.used(
+                    sink,
+                    FIELD,
+                    Err((UnresolvedReason::UnknownOid, "oid", &oid)),
+                    role,
+                    None,
+                ),
+                EcCurve::Unreadable => w.used(
+                    sink,
+                    FIELD,
+                    Err((UnresolvedReason::UnsupportedSyntax, "name", "ec-parameters")),
+                    role,
+                    None,
+                ),
+            }
         }
         Key::Fixed(id) => {
             let only = AlgorithmId::new(id).ok().and_then(|a| match a.info().roles {
@@ -433,6 +445,108 @@ fn signature(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Resul
     }
 }
 
+/// An EC key's curve, from its parameters (RFC 5480 §2.1.1).
+#[derive(Debug, PartialEq, Eq)]
+enum EcCurve {
+    /// A registry curve, by namedCurve or by explicit parameters equal to its own.
+    Registry(&'static str),
+    /// Explicit parameters of a curve that is none of the registry's: the key
+    /// is an EC key, and its curve is certainly not P-256, P-384 or P-521.
+    Other,
+    /// A namedCurve OID with no registry id (SM2, secp224r1, …): which curve
+    /// is known, but not to the registry, so the use is unresolved.
+    UnknownOid(String),
+    /// Absent, NULL (`implicitlyCA`, which RFC 5480 forbids) or unreadable
+    /// parameters, or explicit ones whose generator cannot be compared.
+    Unreadable,
+}
+
+fn ec_curve(der: &[u8], params: Option<&der::Tlv>) -> EcCurve {
+    match params {
+        Some(p) if p.tag == der::OID => match der::oid(der.get(p.content.clone()).unwrap_or_default()) {
+            Some(oid) => oids::curve(&oid).map_or(EcCurve::UnknownOid(oid), EcCurve::Registry),
+            None => EcCurve::Unreadable,
+        },
+        Some(p) if p.tag == der::SEQUENCE => explicit_curve(der, p),
+        _ => EcCurve::Unreadable,
+    }
+}
+
+/// Lowercase hex of an unsigned big-endian number, without leading zero bytes.
+fn number_hex(bytes: &[u8]) -> String {
+    let start = bytes.iter().position(|&b| b != 0).unwrap_or(bytes.len());
+    bytes
+        .get(start..)
+        .unwrap_or_default()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// `SpecifiedECDomain ::= SEQUENCE { version, fieldID SEQUENCE { prime-field
+/// OID, p INTEGER }, curve SEQUENCE { a OCTET STRING, b OCTET STRING, seed
+/// BIT STRING OPTIONAL }, base OCTET STRING, order INTEGER, cofactor INTEGER
+/// OPTIONAL }` (RFC 3279 §2.3.5, SEC 1 §C.2). A registry curve matches when
+/// p, a, b, order and the generator all equal its own (`curves.rs`, from
+/// OpenSSL's tables). The generator may be uncompressed (`04 || x || y`),
+/// compressed (`02` or `03 || x`) or hybrid (`06` or `07 || x || y`), the
+/// last two carrying y's low bit in the first byte (SEC 1 §2.3.3, X9.62).
+fn explicit_curve(der: &[u8], params: &der::Tlv) -> EcCurve {
+    const PRIME_FIELD: &str = "1.2.840.10045.1.1";
+    let read = || -> Result<(String, String, String, Vec<u8>, String), der::Error> {
+        let mut budget = 32;
+        let bytes = |t: &der::Tlv| der.get(t.content.clone()).unwrap_or_default();
+        let mut r = der::Reader::new(der, params.content.clone(), &mut budget);
+        r.expect(der::INTEGER)?;
+        let field = r.expect(der::SEQUENCE)?;
+        let p = {
+            let mut f = r.inside(&field);
+            let kind = f.expect(der::OID)?;
+            if der::oid(bytes(&kind)).as_deref() != Some(PRIME_FIELD) {
+                // A characteristic-two field: none of the registry's curves.
+                return Ok((String::new(), String::new(), String::new(), Vec::new(), String::new()));
+            }
+            number_hex(bytes(&f.expect(der::INTEGER)?))
+        };
+        let curve = r.expect(der::SEQUENCE)?;
+        let (a, b) = {
+            let mut cr = r.inside(&curve);
+            let a = number_hex(bytes(&cr.expect(der::OCTET_STRING)?));
+            let b = number_hex(bytes(&cr.expect(der::OCTET_STRING)?));
+            (a, b)
+        };
+        let base = bytes(&r.expect(der::OCTET_STRING)?).to_vec();
+        let order = number_hex(bytes(&r.expect(der::INTEGER)?));
+        Ok((p, a, b, base, order))
+    };
+    let Ok((p, a, b, base, order)) = read() else {
+        return EcCurve::Unreadable;
+    };
+    let Some(curve) = curves::CURVES
+        .iter()
+        .find(|c| c.p == p && c.a == a && c.b == b && c.order == order)
+    else {
+        return EcCurve::Other;
+    };
+    let table: Vec<u8> = (0..curve.generator.len() / 2)
+        .filter_map(|i| u8::from_str_radix(curve.generator.get(2 * i..2 * i + 2)?, 16).ok())
+        .collect();
+    let half = table.len().saturating_sub(1) / 2;
+    let (x, y) = (table.get(1..=half), table.get(1 + half..));
+    let parity = |tag: u8| y.and_then(|y| y.last()).is_some_and(|last| last & 1 == tag & 1);
+    let same = match (base.first(), base.get(1..)) {
+        (Some(0x04), _) => base == table,
+        (Some(&tag @ (0x02 | 0x03)), Some(bx)) => Some(bx) == x && parity(tag),
+        (Some(&tag @ (0x06 | 0x07)), Some(bxy)) => table.get(1..) == Some(bxy) && parity(tag),
+        _ => return EcCurve::Unreadable,
+    };
+    if same {
+        EcCurve::Registry(curve.suffix)
+    } else {
+        EcCurve::Other
+    }
+}
+
 /// RSASSA-PSS-params `[0] hashAlgorithm` (RFC 4055 §3.1), SHA-1 by default.
 fn pss_hash(der: &[u8], params: Option<&der::Tlv>) -> Result<&'static str, String> {
     let Some(p) = params.filter(|p| p.tag == der::SEQUENCE) else {
@@ -476,6 +590,67 @@ fn first_integer_bits(der: &[u8], params: &der::Tlv) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::starts_like_a_certificate as starts;
+    use super::{EcCurve, der, ec_curve};
+
+    /// The curve of explicit parameters in `tests/data`: OpenSSL's P-256
+    /// (`openssl ecparam -name prime256v1 -param_enc explicit`) and edits of it
+    /// made by `ferrolith-workbench/tools/ec-param-variants.mjs`. OpenSSL's
+    /// `ecparam -check_named` says ok for exactly the ones named P-256 here.
+    fn explicit(name: &str) -> EcCurve {
+        let path = format!("{}/tests/data/{name}.der", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(path).expect("the test data exists");
+        let mut budget = 8;
+        let tlv = der::Reader::new(&bytes, 0..bytes.len(), &mut budget)
+            .expect(der::SEQUENCE)
+            .expect("a SEQUENCE");
+        ec_curve(&bytes, Some(&tlv))
+    }
+
+    #[test]
+    fn explicit_parameters_name_their_curve() {
+        assert_eq!(
+            explicit("p256-explicit-params"),
+            EcCurve::Registry("p256"),
+            "OpenSSL's own"
+        );
+        assert_eq!(
+            explicit("compressed"),
+            EcCurve::Registry("p256"),
+            "02/03 || x, y's parity"
+        );
+        assert_eq!(explicit("hybrid"), EcCurve::Registry("p256"), "06/07 || x || y");
+        assert_eq!(explicit("wrong-parity"), EcCurve::Other, "-G is not P-256's generator");
+        assert_eq!(explicit("other-b"), EcCurve::Other, "another b is another curve");
+        assert_eq!(explicit("other-a"), EcCurve::Other, "another a");
+        assert_eq!(explicit("other-p"), EcCurve::Other, "another p");
+        assert_eq!(explicit("other-order"), EcCurve::Other, "another order");
+        assert_eq!(
+            explicit("hybrid-wrong-parity"),
+            EcCurve::Other,
+            "hybrid, y odd where it is even"
+        );
+        assert_eq!(explicit("sect233k1-explicit-params"), EcCurve::Other, "a binary field");
+    }
+
+    #[test]
+    fn named_and_absent_parameters() {
+        // OID 1.3.132.0.33 (secp224r1) and 1.2.840.10045.3.1.7 (prime256v1), DER.
+        let named = |oid: &[u8]| {
+            let mut budget = 4;
+            let tlv = der::Reader::new(oid, 0..oid.len(), &mut budget).next().expect("an OID");
+            ec_curve(oid, Some(&tlv))
+        };
+        assert_eq!(
+            named(&[0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x21]),
+            EcCurve::UnknownOid("1.3.132.0.33".into())
+        );
+        assert_eq!(
+            named(&[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07]),
+            EcCurve::Registry("p256")
+        );
+        assert_eq!(named(&[0x05, 0x00]), EcCurve::Unreadable, "NULL: implicitlyCA");
+        assert_eq!(ec_curve(&[], None), EcCurve::Unreadable, "absent");
+    }
 
     /// SEQUENCE, SEQUENCE, then `[0]` version (v2, v3) or INTEGER serial (v1).
     #[test]
