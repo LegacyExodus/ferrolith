@@ -160,6 +160,9 @@ mod tests {
         assert_eq!(base64("TW\" \"Fu", 10), Some(b"Man".to_vec()), "a Python string seam");
         assert_eq!(base64("TW\" x \"Fu", 10), None, "not a seam");
         assert_eq!(base64("TQ=a", 10), None, "data after padding");
+        // Zero bits after the padding: only the padding rule refuses it.
+        assert_eq!(base64("TQ=A", 10), None, "data after padding, leftover bits clear");
+        assert_eq!(base64("TW\" xFu", 10), None, "a quote, then text that is not a quote");
         assert_eq!(base64("TR==", 10), None, "leftover bits set");
         assert_eq!(base64("T*Fu", 10), None);
         assert_eq!(base64("TWFuTWFu", 3), None, "over the size cap");

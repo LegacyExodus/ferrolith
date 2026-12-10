@@ -61,6 +61,11 @@ struct Want {
     /// An unresolved use's OID parameter.
     #[serde(default)]
     oid: Option<String>,
+    /// Set only when true, so the other probes need not name it.
+    #[serde(default)]
+    mtc_authority: Option<bool>,
+    #[serde(default)]
+    mtc_proof: Option<bool>,
 }
 
 fn run(rel: &str, raw: &[u8]) -> Option<Result<Vec<Fact>, ExtractError>> {
@@ -98,6 +103,8 @@ fn want(f: &Fact) -> Want {
             ca: c.basic_constraints.map(|b| b.ca),
             path_len: c.basic_constraints.and_then(|b| b.path_len),
             self_issued: Some(c.self_issued),
+            mtc_authority: c.mtc_authority.then_some(true),
+            mtc_proof: c.mtc_proof.then_some(true),
             ..Want::default()
         },
         Payload::CryptoUse(u) => Want {

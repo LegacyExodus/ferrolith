@@ -632,6 +632,20 @@ mod tests {
         assert_eq!(explicit("sect233k1-explicit-params"), EcCurve::Other, "a binary field");
     }
 
+    /// RSASSA-PSS-params with every field at its default is an empty
+    /// SEQUENCE in DER, and the hash is SHA-1 (RFC 4055 §3.1).
+    #[test]
+    fn pss_without_a_hash_is_sha_1() {
+        let empty = [der::SEQUENCE, 0x00];
+        let tlv = der::Tlv {
+            tag: der::SEQUENCE,
+            content: 2..2,
+            whole: 0..2,
+        };
+        assert_eq!(super::pss_hash(&empty, Some(&tlv)), Ok("sha-1"));
+        assert_eq!(super::pss_hash(&empty, None), Ok("sha-1"), "no parameters");
+    }
+
     #[test]
     fn named_and_absent_parameters() {
         // OID 1.3.132.0.33 (secp224r1) and 1.2.840.10045.3.1.7 (prime256v1), DER.

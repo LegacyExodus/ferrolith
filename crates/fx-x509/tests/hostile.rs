@@ -112,6 +112,12 @@ fn a_broken_block_is_listed_and_the_others_are_read() {
     let mut sink = FactSink::new(&file);
     assert!(X509Cert.extract(&mut sink, &LIMITS).is_err());
     assert_eq!(kinds(&sink.finish().expect("valid drafts")), (1, 3));
+    // Valid base64 whose bytes are not DER (01 02 03): listed too.
+    let not_der = format!("-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n{good}");
+    assert_eq!(
+        run("a.pem", not_der.as_bytes(), &LIMITS),
+        Err(ExtractError::Malformed { at: 0 })
+    );
     // A BEGIN with no END after a good block.
     let open = format!("{good}-----BEGIN CERTIFICATE-----\nAAAA\n");
     assert_eq!(

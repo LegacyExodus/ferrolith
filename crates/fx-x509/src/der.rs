@@ -262,6 +262,9 @@ mod tests {
             Some("1.2.840.113549.1.1.11")
         );
         assert_eq!(oid(&[0x55, 0x1d, 0x13]).as_deref(), Some("2.5.29.19"));
+        // The first byte 40 is 1.0, not 0.40 (X.690 §8.19.4).
+        assert_eq!(oid(&[0x28, 0x00]).as_deref(), Some("1.0.0"));
+        assert_eq!(oid(&[0x27]).as_deref(), Some("0.39"));
         assert_eq!(oid(&[0x2a, 0x80, 0x01]), None, "a leading 0x80 byte");
         assert_eq!(oid(&[0x2a, 0x86]), None, "a sub-identifier that does not end");
         assert_eq!(oid(&[]), None);
