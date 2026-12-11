@@ -328,6 +328,7 @@ dependencies = [
  "fx-intake",
  "fx-packs",
  "fx-pipeline",
+ "fx-x509",
  "proptest",
  "regex",
  "serde_json",
