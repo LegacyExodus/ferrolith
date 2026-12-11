@@ -8,8 +8,10 @@
 //! - per rule, the facts in its scope, counted here from the facts by
 //!   ADR-0009 §3's "Judges" column (not by `fx-assess`), and the findings by
 //!   verdict;
+//! - per rule, the findings by path class (production, vendored, test…),
+//!   since only production findings gate (R5);
 //! - the assessment's own counters (open group lists, unjoined uses…);
-//! - every finding, for B-06's triage by hand;
+//! - every finding with its path class, for B-06's triage by hand;
 //! - the SHA-256 of each repository's reports, so two runs can be compared.
 //!
 //! ```text
@@ -23,7 +25,7 @@
 use fx_assess::{Counts, assess};
 use fx_core::{
     Compliance, Confidence, CryptoUse, Date, Digest256, Extractor, Fact, Finding, Limits, ParamName, ParamValue,
-    Payload, RelPath, Role, Setting, UsageContext, sha256,
+    PathClass, Payload, RelPath, Role, Setting, UsageContext, sha256,
 };
 use fx_intake::{Config, plan};
 use fx_pipeline::{FACTS_FILE, Options, run};
@@ -178,6 +180,18 @@ fn count<T>(items: impl Iterator<Item = T>) -> u64 {
     u64::try_from(items.count()).expect("fits")
 }
 
+/// A path class's column in "Findings by path class".
+const fn class(c: PathClass) -> usize {
+    match c {
+        PathClass::Prod => 0,
+        PathClass::Vendor => 1,
+        PathClass::Generated => 2,
+        PathClass::Test => 3,
+        PathClass::Example => 4,
+        PathClass::Docs => 5,
+    }
+}
+
 const fn verdict(c: Compliance) -> usize {
     match c {
         Compliance::NonCompliant => 0,
@@ -260,6 +274,7 @@ fn assess_the_corpus() {
     let extractors: Vec<&dyn Extractor> = fx_deps::EXTRACTORS
         .iter()
         .chain(fx_config::EXTRACTORS)
+        .chain(fx_x509::EXTRACTORS)
         .copied()
         .collect();
     let packs = fx_packs::builtin().expect("builtin packs");
@@ -429,6 +444,36 @@ fn report(
         .expect("string");
     }
 
+    // Where the findings are: production code gates (R5); the rest is reported.
+    let mut by_class: BTreeMap<String, [u64; 6]> = BTreeMap::new();
+    for f in repos.iter().flat_map(|r| &r.findings) {
+        by_class.entry(f.rule.to_string()).or_default()[class(f.path_class)] += 1;
+    }
+    writeln!(s, "\n## Findings by path class\n").expect("string");
+    writeln!(
+        s,
+        "| Rule | Production | Vendored | Generated | Test | Example | Docs |\n|---|---|---|---|---|---|---|"
+    )
+    .expect("string");
+    let mut all = [0_u64; 6];
+    for (rule, c) in &by_class {
+        for (t, v) in all.iter_mut().zip(c) {
+            *t += v;
+        }
+        writeln!(
+            s,
+            "| `{rule}` | {} | {} | {} | {} | {} | {} |",
+            c[0], c[1], c[2], c[3], c[4], c[5]
+        )
+        .expect("string");
+    }
+    writeln!(
+        s,
+        "| **All** | {} | {} | {} | {} | {} | {} |",
+        all[0], all[1], all[2], all[3], all[4], all[5]
+    )
+    .expect("string");
+
     writeln!(s, "\n## Assessment counters (`fx-assess`)\n").expect("string");
     writeln!(s, "| Counter | All repositories |\n|---|---|").expect("string");
     for (name, v) in [
@@ -487,7 +532,7 @@ fn report(
     writeln!(s, "\n## Every finding, for B-06's triage\n").expect("string");
     writeln!(
         s,
-        "| Repository | File | Line | Rule | Verdict | Confidence | Score |\n|---|---|---|---|---|---|---|"
+        "| Repository | File | Line | Class | Rule | Verdict | Confidence | Score |\n|---|---|---|---|---|---|---|---|"
     )
     .expect("string");
     for r in repos {
@@ -495,9 +540,10 @@ fn report(
             let line = f.span.lines.map(|l| l.start.line.to_string()).unwrap_or_default();
             writeln!(
                 s,
-                "| {} | `{}` | {line} | `{}` | {} | {} | {} |",
+                "| {} | `{}` | {line} | {} | `{}` | {} | {} | {} |",
                 r.name,
                 f.file,
+                f.path_class.as_str(),
                 f.rule,
                 f.compliance.as_str(),
                 confidence(&f.confidence),

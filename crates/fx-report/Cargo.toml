@@ -23,6 +23,7 @@ fx-config.workspace = true
 fx-deps.workspace = true
 fx-intake.workspace = true
 fx-pipeline.workspace = true
+fx-x509.workspace = true
 proptest.workspace = true
 # The schema validator shared with fx-core's tests needs it.
 regex.workspace = true

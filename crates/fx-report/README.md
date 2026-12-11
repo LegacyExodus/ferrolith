@@ -64,3 +64,27 @@ FX_CORPUS_ROOT=<corpus> FX_CORPUS_OUT=<empty folder> FX_AS_OF=2026-12-05 \
 **Same bytes on a second run:** a second 16-thread run gave the same `findings.ndjson`, `inventory.csv`, `facts.ndjson` and `skipped.ndjson` for all 26 repositories (104 files compared by SHA-256). Thread-count independence was already shown by A-06 for the pipeline; assessment and reports are sequential.
 
 **Not measured:** recall (B-06 triage, the held-out cases); precision beyond these 10 findings, all in one repository; speed, since another heavy job ran on the same machine (wall time 598 s and 613 s).
+
+## Second run, with certificates (2026-12-11, local)
+
+QUEUE A-38: the same harness and corpus at `as_of = 2026-12-11`, now with the certificate reader (`fx-x509`, [#50](https://github.com/LegacyExodus/ferrolith/pull/50)), Q-E35's vendor rule ([#51](https://github.com/LegacyExodus/ferrolith/pull/51)) and A-37's fixes ([#55](https://github.com/LegacyExodus/ferrolith/pull/55)). The summary now also counts findings by path class.
+
+**Read:** 252,358 files; 26,569 facts: 17,008 dependencies, 7,137 `crypto-use`, 2,416 `certificate`, 8 `protocol-setting`.
+
+| Rule | In scope | Non-compliant | Of which proven |
+|---|---|---|---|
+| `cert-alg-not-approved` | 7,123 certificate uses | 2,468 | 2,060 |
+| `cnsa-alg-not-approved` | 7,137 uses | 1,067 | 661 |
+| `root-base-below-3k-p384` | 823 CA subject keys | 511 | 511 |
+| `trust-anchor-stale` | 1,302 CA certificates | 211 | 211 |
+| `weak-groups-offered`, `tls-version-below-1.3`, `tls-pq-off` | as in the first run | 3, 2, 2 | all |
+
+4,264 findings: 1,149 in production paths, 259 vendored, 2,821 test, 15 example, 20 docs. No verdict is interim or compliant.
+
+**Production is overstated.** 1,011 of the 1,149 are fixtures in folders intake does not yet class as tests: pyca's `vectors/` (635), rustls's `test-ca/`, `rustls-test/` and `bogo/` (285), HAProxy's `reg-tests/` (55), OpenSSL's `fuzz/` (11), jose's `tap/` (9), Keycloak's `testsuite/` (7), Spring Boot's `smoke-test/` and `integration-test/` (9). Q-E36 asks how intake should know them (QUEUE A-39). The other 138 include Node's root store `src/node_root_certs.h` (55), OpenSSL's `apps/` demo certificates (16) and test modules inside source files (pyca's `src/rust`, 16), which a path cannot class.
+
+**Checked against OpenSSL:** an independent script (workbench `tools/a32-cert-oracle.mjs`) reads each certificate's bytes at the finding's span, checks their SHA-256 against the fact, and takes the truth from OpenSSL through Node. It agrees with all 3,178 certificate verdicts it can judge. Before A-37 it found 77 false positives (self-signed P-384 and P-521 roots flagged on their own signature) and 8 misses (unknown signature OIDs). Node refuses 4 certificates; those are not judged.
+
+**Same bytes at 16 and 5 threads:** findings, facts, skipped and inventory for all 26 repositories (104 files).
+
+**Not measured:** recall outside certificates (B-06 triage, held-out cases); precision of the non-certificate findings beyond the first run's 10; speed (231 s and 37 s; the first run built and warmed the file cache).
