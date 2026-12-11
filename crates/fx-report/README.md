@@ -13,13 +13,14 @@ let counts = fx_report::write_inventory_csv(inventory_file, read_facts(), &a.fin
 | `findings.ndjson` | One `Finding` per line, in id order, as `fx-assess` gives them. Each line validates against the schema bundle and reads back equal |
 | `inventory.csv` | The NSA PP-26-4956 Action 1 inventory: one row per `crypto-use`, `certificate` and `protocol-setting` fact, with where, algorithm, role, key size, Shor exposure, confidence and the findings that cite it. Dependencies are counted, not listed. 17 columns (`INVENTORY_COLUMNS`) |
 
-- **Both writers stream** and check that ids arrive in strict order: an unsorted input is `ReportError::Unsorted`, and a finding that cites a fact absent from the input is `ReportError::MissingFact`, never a dangling row.
-- **The CSV** follows RFC 4180: CRLF, quoting only where needed, UTF-8 without a BOM. A cell that a spreadsheet would run as a formula (one starting `=`, `+`, `-`, `@`, a tab, CR, LF, NUL or their full-width forms) gets a leading `'` (OWASP ASVS 5.0 V1.2.10).
+- **Both writers stream** and check that ids arrive in strict order, facts and findings alike: an unsorted input is `ReportError::Unsorted`, and a finding that cites a fact absent from the input is `ReportError::MissingFact`, never a dangling row.
+- **The CSV** follows RFC 4180: CRLF, quoting only where needed, UTF-8 without a BOM.
+- **No cell runs as a formula** (OWASP ASVS 5.0 V1.2.10). A cell starting `=`, `+`, `-`, `@`, `|`, a tab, CR, LF, NUL or their full-width forms, at once or after blanks, gets a leading `'`. So does the text after a `;`: where `;` is the list separator, a spreadsheet splits there, quotes or not.
 - **`findings` cell:** `rule=compliance` for each finding that cites the fact. `InventoryCounts.flagged` counts rows with a non-compliant or interim finding.
 
 ## Tests
 
-25 tests over hand-made facts ([#39](https://github.com/raitaskeen/ferrolith/pull/39)): 21 probes, unit tests and a property test. The CSV is read back by a strict RFC 4180 parser written from the RFC's grammar (`tests/support/rfc4180.rs`) and by Python's `csv` module. 59 of 59 mutants fail the suite.
+27 tests over hand-made facts ([#39](https://github.com/raitaskeen/ferrolith/pull/39), A-44): 23 probes, 3 unit tests and a property test. The CSV is read back by a strict RFC 4180 parser written from the RFC's grammar (`tests/support/rfc4180.rs`), and by Python's `csv` module with `,` and with `;` as the separator. 66 of 66 hand mutants fail the suite.
 
 ## First run on real repositories (2026-12-05, local; moves to `docs/numbers.json` with QUEUE A-27, R6)
 
