@@ -65,7 +65,6 @@ Rows sit on separate lines, so two PRs that change two different rows merge clea
 | A-08 | `fx-report`: `findings.ndjson` and `inventory.csv`, the cryptography inventory with the NSA PP-26-4956 Action 1 fields (where, algorithm, role, flags, Shor exposure). Streaming writers that check their input's id order | A-05 | `crates/fx-report` | Every NDJSON line validates against the bundle's `Finding` and reads back equal; the CSV parses under RFC 4180 by two independent parsers; a mutation run | done #39 |
 | A-08b | `findings.json`: one document with `as_of`, the packs, the counts with their denominators, and the findings. A new record in the schema bundle, so a shared contract: an ADR and Track B's review (R25) | A-08 | `crates/fx-report`, `crates/fx-core/schemas/`, `docs/adr/` | Schema-validated; both tracks approve | ready |
 | A-09 | CycloneDX 1.7 CBOM and SARIF 2.1.0 | A-08 | `crates/fx-report` | Valid against the official schemas | ready |
-| A-10 | HTML report | A-08 | `crates/fx-report` | Sample report reviewed by both | ready |
 | A-11 | Manifest and report digest; `fx explain`, `fx schema` | A-08 | `crates/fx-cli` | Digest reproducible across the matrix | done #49 |
 | A-12 | `finding-diff` job | A-11 | `crates/fx-bench`, `.github/` | Required | ready |
 | A-13 | Scale gate | A-06, A-11 | `crates/fx-bench`, `.github/` | Required | ready |
@@ -185,4 +184,4 @@ A proposal from Track A, so W0-5 starts from a list. Track B checks each licence
 | full | `bcgit/bc-java` | Java provider, for when Java lands |
 | scale | `TryGhost/Ghost` plus the synthetic 50k generator | Speed and memory gate (HARNESS L7) |
 
-**Cut order if behind** (never cut gates): A-14 → HTML polish → JS/TS (PLAN §4).
+**Cut order if behind** (never cut gates): A-14 → JS/TS (PLAN §4).
