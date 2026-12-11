@@ -3,8 +3,9 @@
 //! A JSON object whose keys are package categories (`default`, `develop`,
 //! and any custom category a Pipfile names) plus `_meta`. Each category maps
 //! package names to entries; an installed version is written as `==X`
-//! (`===X` for an arbitrary-equality pin), and the operator is not part of
-//! the version.
+//! (`===X` for an arbitrary-equality pin) where `X` is a valid PEP 440
+//! version (<https://peps.python.org/pep-0440/>, checked 2026-12-11), and the
+//! operator is not part of the version.
 //!
 //! - An entry with `path` is a local folder: the project's own code (A-9),
 //!   skipped. Pipenv writes `file` for an archive (a local wheel or a URL)
@@ -15,7 +16,7 @@
 //!   (Q-E11), skipped.
 //! - Any other entry without an exact version is malformed.
 
-use crate::common::{Budget, dependency, depth_budget, file_name, json_too_deep, text, to_u64};
+use crate::common::{Budget, dependency, depth_budget, file_name, is_pep440_version, json_too_deep, text, to_u64};
 use crate::json::Json;
 use fx_core::{
     ByteRange, DraftStep, Ecosystem, ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits,
@@ -100,7 +101,7 @@ impl Extractor for PipfileLock {
 fn exact(written: &str, escaped: bool, range: ByteRange) -> Option<(&str, ByteRange)> {
     let operator = if written.starts_with("===") { 3 } else { 2 };
     let version = written.strip_prefix("==")?.get(operator - 2..)?;
-    if version.is_empty() {
+    if !is_pep440_version(version) {
         return None;
     }
     let range = if escaped {
@@ -124,7 +125,19 @@ mod tests {
         assert_eq!((v, at), ("1.2.3", ByteRange::new(13, 18).unwrap()));
         let (v, at) = exact("==1.2.3", true, r).unwrap();
         assert_eq!((v, at), ("1.2.3", r));
-        for bad in ["1.2.3", ">=1.2.3", "==", "===", "=1.2.3", "*"] {
+        for bad in [
+            "1.2.3",
+            ">=1.2.3",
+            "==",
+            "===",
+            "=1.2.3",
+            "*",
+            "====1.0",
+            "==1.2.*",
+            "==1.0,!=1.1",
+            "==TBD",
+            "===latest",
+        ] {
             assert!(exact(bad, false, r).is_none(), "{bad}");
         }
     }

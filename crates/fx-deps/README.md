@@ -8,14 +8,14 @@ Readiness data (B-05) is keyed by these facts. A version alone says nothing abou
 
 | Extractor | Files | What becomes a fact |
 |---|---|---|
-| `deps-npm` | `package-lock.json`, `npm-shrinkwrap.json` | **v2, v3** (npm 7+): each key of `packages` under a `node_modules` segment. **v1** (npm 5, 6): each entry of `dependencies`, at every nesting level |
-| `deps-cargo` | `Cargo.lock` (formats 1 to 4) | each `[[package]]` that has a `source` (registry, sparse registry or git) |
+| `deps-npm` | `package-lock.json`, `npm-shrinkwrap.json` | **v2, v3** (npm 7+): each installed key of `packages` under a `node_modules` segment (skipping links and versionless optional peer stubs). **v1** (npm 5, 6): each entry of `dependencies`, at every nesting level |
+| `deps-cargo` | `Cargo.lock` (formats 1 to 4) | each `[[package]]` table that has a `source` (registry, sparse registry or git) |
 | `deps-go` | `go.mod` | each `require`, after its `replace`: a module replacement is reported instead of the original |
 | `deps-poetry` | `poetry.lock` | each `[[package]]` except a `directory` source |
-| `deps-uv` | `uv.lock` | each `[[package]]` from a `registry`, `git`, `url` or `path` (archive) source |
+| `deps-uv` | `uv.lock` | each `[[package]]` from a `registry`, `git`, `url` (with optional `subdirectory`) or `path` (archive) source |
 | `deps-pylock` | `pylock.toml`, `pylock.<name>.toml` (PEP 751) | each `[[packages]]` with a `version`, except a `directory` |
-| `deps-pipfile` | `Pipfile.lock` | each entry of every category (`default`, `develop`, custom) with an `==` or `===` version, except a `path` |
-| `deps-requirements` | `requirements.txt`, `requirements-*.txt`, `*-requirements.txt` (also `_` and `.`), any `.txt` in a `requirements/` folder | each exact pin: one `==` or `===` clause with a literal version |
+| `deps-pipfile` | `Pipfile.lock` | each entry of every category (`default`, `develop`, custom) with an exact `==` or `===` PEP 440 version, except a `path` |
+| `deps-requirements` | `requirements.txt`, `requirements-*.txt`, `*-requirements.txt` (also `_` and `.`), any `.txt` under a `requirements/` folder (at any depth) | each exact pin: one `==` or `===` clause with a valid PEP 440 version and valid PEP 508 extras |
 
 **The rules**, each with a probe in [`probes/deps/`](../../probes/deps/):
 
@@ -25,7 +25,7 @@ Readiness data (B-05) is keyed by these facts. A version alone says nothing abou
 | The name is what follows the **last** `node_modules` segment | a nested copy is a separate install of that package | `pos/npm-v3-nested` |
 | An entry's `name` field wins over its folder | an alias installs a package under another folder name | `pos/npm-v3-alias`, `pos/npm-v1-alias` |
 | A key outside `node_modules` is skipped | it is the root project (`""`) or a workspace folder: first-party | `neg/npm-links-and-workspaces` |
-| An entry with `"link": true` is skipped | a link to a workspace folder | `neg/npm-links-and-workspaces` |
+| An entry with `"link": true` or an uninstalled optional peer (`"peer": true`, `"optional": true`, no `version`) is skipped | links point to workspace folders; uninstalled optional peers are not installed (npm `package-lock.json` docs) | `neg/npm-links-and-workspaces`, `pos/npm-v3-optional-peer-stub` |
 | A packages entry under a workspace folder is read | `packages/api/node_modules/jose` is installed | `pos/npm-workspace-nested` |
 | A v1 `file:` version is skipped, its own dependencies are read | a local folder is first-party, its installs are not | `neg/npm-v1-local-file` |
 | A repeated key keeps its last value | `JSON.parse`, and so npm, does the same | `pos/npm-duplicate-key` |
@@ -35,12 +35,13 @@ Readiness data (B-05) is keyed by these facts. A version alone says nothing abou
 | Go: from `go 1.17` a `require` is the selected version, `proven`; before 1.17 or with no `go` line it is a minimum, `inferred` (A-10) | module graph pruning puts every module that provides a package in `go.mod` at its selected version (go.dev/ref/mod) | `pos/go-require-block`, `pos/go-before-117` |
 | Go: a `replace` by a module reports the replacement; a version-specific `replace` wins over one for all versions | that is what the build compiles | `pos/go-replace-module`, `pos/go-replace-specific-wins` |
 | Go: a `replace` by a folder is skipped | local code (A-9) | `neg/go-replace-local` |
+| Go: empty one-line blocks (`require ()`, `replace ()`) give no dependency; the `go` version follows `GoVersionRE` (`go.dev/ref/mod`) | empty blocks hold no entries; malformed `go` directives must not promote requires to `proven` | `neg/go-require-empty-parens` |
 | `go.sum` and `go.work` are not read | `go.sum` holds checksums of every version the build looked at, not the selected ones; `go.work` lists local modules | `neg/go-sum`, `neg/go-work` |
 | Python: a package from a folder is skipped (Poetry `directory`; uv `editable`, `virtual`, `directory`; PEP 751 `directory`; Pipfile `path`) | a local source tree is the project's own code (A-9) | `neg/poetry-directory`, `neg/uv-local-trees`, `neg/pylock-directory`, `neg/pipfile-local-path` |
 | Python: a local archive is read (Poetry `file`, uv `path`) | a wheel or sdist file is someone else's package (A-9) | `pos/poetry-file-archive`, `pos/uv-path-archive` |
-| uv: two versions of one package are both reported | a universal lock forks by environment; each version is installed somewhere | `pos/uv-forked-versions` |
-| Pipfile: every category is read, and the `==` is not part of the version | custom categories install too | `pos/pipfile-categories` |
-| requirements: only exact pins; ranges, wildcards, several clauses, URLs, `${VAR}`, options and comments are skipped, never malformed | a requirements file may hold any of them; only a pin names what is installed | `pos/requirements-pins`, `neg/requirements-not-pins` |
+| uv: two versions of one package are both reported; `url` sources may carry `subdirectory` (`uv-lock` `SourceWire::Direct`) | a universal lock forks by environment; direct URLs can build from a subdirectory | `pos/uv-forked-versions`, `pos/uv-url-subdirectory` |
+| Pipfile: every category is read, `==`/`===` require a PEP 440 version, and the operator is not part of the version | custom categories install too; ranges, wildcards and malformed strings are not exact pins | `pos/pipfile-categories` |
+| requirements: only exact PEP 440 pins with valid PEP 508 extras; nested folders under `requirements/` are read; ranges, wildcards, several clauses, URLs, `${VAR}`, options and comments are skipped, never malformed | a requirements file may hold any of them; only a valid pin names what is installed | `pos/requirements-pins`, `pos/requirements-nested-dir`, `neg/requirements-not-pins` |
 | requirements: lines are read as pip reads them: `\` continues a line unless it is a comment, `#` after whitespace starts a comment, a word starting with `-` ends the requirement, `;` starts markers | pip's `req_file.py` | `pos/requirements-pins` |
 | `requirements.in` is not read | it is pip-compile's input, not what is installed | `neg/requirements-in` |
 
@@ -66,7 +67,7 @@ A byte order mark is skipped, as the package managers skip it. A CRLF checkout g
 | Budget | Behaviour |
 |---|---|
 | `max_bytes` | A larger file stops with `limit-exceeded: bytes` before parsing |
-| `max_depth` | A pre-scan counts nesting outside strings (and TOML comments): brackets, and in TOML also the dotted segments of table headers and keys, which nest tables just as brackets do. Deeper than the budget, or than `PARSER_DEPTH_CEILING` (100), stops with `limit-exceeded: depth`. The parsers' own limits (JSON 128 levels; TOML 80 per key path and 80 brackets) are never reached, so a deep file is never misreported as malformed |
+| `max_depth` | A pre-scan counts nesting outside strings (including TOML 1.0.0 4- and 5-quote multiline closings) and TOML comments: brackets, and in TOML also the dotted segments of table headers and keys, which nest tables just as brackets do. Deeper than the budget, or than `PARSER_DEPTH_CEILING` (64), stops with `limit-exceeded: depth`. The parsers' own limits (JSON 128 levels; `toml` 1.2.3's 80 levels) are never reached, so a deep file is never misreported as malformed |
 | `max_nodes` | Each lockfile entry read counts one, including nested v1 entries and Cargo workspace members; each `go.mod` directive; each Python package table; each Pipfile category and entry; each requirements line that is not blank |
 
 Text that is not UTF-8 or does not parse, an entry without a version, a value of the wrong shape (an array where npm expects an object), or a name or version the contract refuses (whitespace, control characters, too long) stops with `malformed` at the byte offset. Facts pushed before the stop are kept, and intake lists the file in `skipped.ndjson`.
@@ -145,6 +146,13 @@ The corpus run (B-06) widens it.
 - Parsing is linear: the npm parser borrows from the file and builds no document tree, only a sorted map of entry positions. At the axios rate a 4 MiB lockfile costs about 30 ms.
 - **Proposal:** lockfiles get their own, larger intake cap (32 MiB) when intake gains per-type caps, so a large monorepo lockfile is read rather than skipped `too-large`.
 - No sample above 4 MiB was available to test, so the corpus run (B-06) should confirm.
+
+### Audit hardening (A-53, 2026-12-11)
+
+- **Independent oracle (`ferrolith-workbench/tools/oracle-a53.py`):** Python 3.13 (`tomllib`, `json`, `pip._internal.req.req_file`, `packaging.requirements` and `packaging.version`) compared against `fx scan` across `probes/deps/` (32 non-Go lockfiles, 39 dependencies) and all 26 corpus repositories (120 non-Go lockfiles and requirements files, 10,225 dependencies): **0 mismatches** (1 expected malformed fixture in Poetry, `tests/fixtures/invalid_lock/poetry.lock`, refused by both).
+- **Corpus regression check:** `github-nodejs-node` (57,254 files, 5,321 facts) is byte-identical (`bff04a4d…`); `github-astral-sh-uv` loses 0 facts and gains 384 facts across 9 nested `test/requirements/compiled/*.txt` files, all matching pip's parser.
+- **Mutation proof (`ferrolith-workbench/tools/mutate-deps-a53.mjs`):** 32 of 32 mutants covering every new A-53 branch and condition are caught.
+- **Not verified:** one-line non-empty Go blocks (`replace ( example.com/a => ./local )`) are refused as malformed per the `go.dev/ref/mod` EBNF (`"(" newline { ReplaceSpec } ")" newline`); whether Go's `modfile` parser accepts them was not checked because no Go toolchain is installed on this machine.
 
 **Reproduce:**
 

@@ -2,10 +2,12 @@
 //!
 //! A requirements file is not a lockfile, but a pinned one (as
 //! `pip-compile` and `pip freeze` write it) names exact versions. Only an
-//! exact pin is a fact: one `==` or `===` clause with a literal version.
-//! Ranges, wildcards, several clauses, URLs (`name @ url`), environment
-//! variables and options are skipped, not reported as malformed: a
-//! requirements file may hold any of them.
+//! exact pin is a fact: one `==` or `===` clause with a valid PEP 440
+//! version (<https://peps.python.org/pep-0440/>, checked 2026-12-11) and
+//! valid PEP 508 extras (<https://peps.python.org/pep-0508/>, checked
+//! 2026-12-11). Ranges, wildcards, several clauses, URLs (`name @ url`),
+//! environment variables and options are skipped, not reported as malformed:
+//! a requirements file may hold any of them.
 //!
 //! Lines are read as pip reads them (pip's `req_file.py`): a line ending in
 //! `\` continues on the next unless it is a comment; a `#` at the start or
@@ -16,7 +18,7 @@
 //! Names are kept as written; PEP 503 normalization belongs to whoever
 //! joins on them.
 
-use crate::common::{Budget, dependency, offset_in, text, to_u64};
+use crate::common::{Budget, dependency, is_pep440_version, offset_in, text, to_u64};
 use fx_core::{
     ByteRange, DraftStep, Ecosystem, ExtractError, Extractor, ExtractorId, FactSink, FileInput, Limits, StepId,
 };
@@ -91,9 +93,7 @@ fn is_requirements_path(path: &str) -> bool {
         || stem
             .strip_suffix("requirements")
             .is_some_and(|rest| separator(rest.chars().last()))
-        || segments
-            .next()
-            .is_some_and(|parent| parent.eq_ignore_ascii_case("requirements"))
+        || segments.any(|dir| dir.eq_ignore_ascii_case("requirements"))
 }
 
 /// One logical line: physical lines joined, with where each piece came from.
@@ -217,7 +217,11 @@ fn pin(req: &str) -> Option<(Range<usize>, Range<usize>)> {
     }
     let mut i = run(name.end, space);
     if b.get(i) == Some(&b'[') {
-        i = run(i + req.get(i..)?.find(']')? + 1, space);
+        let close = i + req.get(i..)?.find(']')?;
+        if !valid_extras(req.get(i + 1..close)?) {
+            return None;
+        }
+        i = run(close + 1, space);
     }
     let paren = b.get(i) == Some(&b'(');
     if paren {
@@ -236,7 +240,7 @@ fn pin(req: &str) -> Option<(Range<usize>, Range<usize>)> {
     let end = run(start, |c| {
         c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'+' | b'!' | b'-')
     });
-    if end == start {
+    if !is_pep440_version(req.get(start..end)?) {
         return None;
     }
     let mut i = run(end, space);
@@ -247,6 +251,21 @@ fn pin(req: &str) -> Option<(Range<usize>, Range<usize>)> {
         i = run(i + 1, space);
     }
     (i == b.len()).then_some((name, start..end))
+}
+
+/// PEP 508 `extras_list`: empty, or comma-separated PEP 508 identifiers.
+fn valid_extras(inside: &str) -> bool {
+    let trimmed = inside.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    trimmed.split(',').all(|item| {
+        let b = item.trim().as_bytes();
+        b.first().is_some_and(u8::is_ascii_alphanumeric)
+            && b.last().is_some_and(u8::is_ascii_alphanumeric)
+            && b.iter()
+                .all(|&c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+    })
 }
 
 #[cfg(test)]
@@ -309,6 +328,8 @@ mod tests {
             "dev.requirements.txt",
             "requirements/dev.txt",
             "x/requirements/base.txt",
+            "requirements/prod/base.txt",
+            "a/requirements/prod/linux.txt",
         ] {
             assert!(is_requirements_path(p), "{p}");
         }

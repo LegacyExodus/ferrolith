@@ -4,7 +4,7 @@
 
 use fx_core::Confidence;
 use fx_core::{ExtractError, Extractor, Fact, FactSink, FileInput, LimitKind, Limits, PathClass, Payload, RelPath};
-use fx_deps::{CargoLock, EXTRACTORS, GoMod, NpmLock, PARSER_DEPTH_CEILING};
+use fx_deps::{CargoLock, EXTRACTORS, GoMod, NpmLock, PARSER_DEPTH_CEILING, Requirements};
 use proptest::prelude::*;
 
 const LIMITS: Limits = Limits {
@@ -787,6 +787,206 @@ x = 1
             "{name}: ceiling"
         );
     }
+}
+
+// ---------- A-53: audit regressions (GA-09, GA-22) ----------
+
+#[test]
+fn a53_go_empty_blocks_and_strict_go_version() {
+    // Empty one-line blocks are empty, not a module named `(`.
+    assert_eq!(go("module example.com/app\ngo 1.22\nrequire ()\n").unwrap(), []);
+    assert_eq!(
+        go("module example.com/app\ngo 1.22\nreplace ()\nexclude ()\nrequire example.com/a v1.0.0\n")
+            .unwrap()
+            .len(),
+        1
+    );
+    // Non-empty single-line parenthesized replace is not parsed as replacing module `(`.
+    let raw = "module example.com/app\ngo 1.22\nrequire example.com/a v1.0.0\nreplace ( example.com/a => ./local )\n";
+    assert_eq!(go(raw), malformed_at(raw, "replace ("));
+    // Unquoted `(` cannot open a block as its own verb.
+    assert!(matches!(go("( ()\n"), Err(ExtractError::Malformed { .. })));
+    // Strict go version grammar (GoVersionRE in golang.org/x/mod/modfile/rule.go).
+    for bad in [
+        "go +1.21garbage\nrequire example.com/a v1.0.0\n",
+        "go +1.21\n",
+        "go 01.21\n",
+        "go 1.02\n",
+        "go 1.21garbage\n",
+        "go 1.21rc\n",
+        "go 1.21.0.1\n",
+        "go 1.21RC1\n",
+    ] {
+        assert!(matches!(go(bad), Err(ExtractError::Malformed { .. })), "{bad:?}");
+    }
+    // Valid Go versions still parse.
+    for ok in ["go 1.0\n", "go 1.21\n", "go 1.21.0\n", "go 1.24rc1\n", "go 1.24beta2\n"] {
+        assert!(go(ok).is_ok(), "{ok:?}");
+    }
+}
+
+#[test]
+fn a53_pipfile_exact_pep440_only() {
+    let pipfile = |raw: &str| by_name("Pipfile.lock", raw);
+    for raw in [
+        r#"{"default":{"a":{"version":"====1.0"}}}"#,
+        r#"{"default":{"b":{"version":"==1.2.*"}}}"#,
+        r#"{"default":{"c":{"version":"==1.0,!=1.1"}}}"#,
+        r#"{"default":{"d":{"version":"==TBD"}}}"#,
+        r#"{"default":{"e":{"version":"===latest"}}}"#,
+    ] {
+        assert!(matches!(pipfile(raw), Err(ExtractError::Malformed { .. })), "{raw}");
+    }
+    let ok = r#"{"default":{"a":{"version":"==v1.2.0rc1.post1.dev2+abc.1"},"b":{"version":"===1!2.0-1"}}}"#;
+    let got: Vec<_> = seen(ok, &pipfile(ok).unwrap())
+        .into_iter()
+        .map(|(n, v, _)| (n, v))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("a".into(), "v1.2.0rc1.post1.dev2+abc.1".into()),
+            ("b".into(), "1!2.0-1".into())
+        ]
+    );
+}
+
+#[test]
+fn a53_requirements_pep440_extras_and_nested_dirs() {
+    let bad = "cryptography==TBD\npyjwt==latest\nopenssl[bad! @ $]==1.2.3\na[x,]==1.0\nb[,x]==1.0\nc[-x]==1.0\ne[x-]==1.0\nd===TBD\n";
+    assert_eq!(by_name("requirements.txt", bad).unwrap(), []);
+    let good = "a[x, y]==1.0\nb[]==2.0a1\nc[x.y_z-1]==1!2.0.post1.dev0+local.1\n";
+    assert_eq!(by_name("requirements.txt", good).unwrap().len(), 3);
+    // Nested subdirectories under requirements/ are accepted.
+    let nested = extract(
+        &Requirements,
+        "requirements/prod/base.txt",
+        b"cryptography==42.0.5\n",
+        &LIMITS,
+    )
+    .unwrap();
+    assert_eq!(nested.len(), 1);
+    let deep = extract(
+        &Requirements,
+        "svc/requirements/prod/linux/base.txt",
+        b"cryptography==42.0.5\n",
+        &LIMITS,
+    )
+    .unwrap();
+    assert_eq!(deep.len(), 1);
+}
+
+#[test]
+fn a53_uv_url_with_subdirectory() {
+    let uv = |raw: &str| by_name("uv.lock", raw);
+    let raw = "version = 1\n\n[[package]]\nname = \"subpkg\"\nversion = \"1.0.0\"\nsource = { url = \"https://example.com/mono.tar.gz\", subdirectory = \"packages/subpkg\" }\n\n[[package]]\nname = \"cryptography\"\nversion = \"42.0.5\"\nsource = { registry = \"https://pypi.org/simple\" }\n";
+    let got: Vec<_> = seen(raw, &uv(raw).unwrap())
+        .into_iter()
+        .map(|(n, v, _)| (n, v))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("cryptography".into(), "42.0.5".into()),
+            ("subpkg".into(), "1.0.0".into())
+        ]
+    );
+    // Reversed key order is valid TOML too.
+    let rev = "[[package]]\nname = \"subpkg\"\nversion = \"1.0.0\"\nsource = { subdirectory = \"sub\", url = \"https://example.com/a.tar.gz\" }\n";
+    assert_eq!(uv(rev).unwrap().len(), 1);
+    // Only `url` takes `subdirectory`, and it must be a string.
+    let bad_kind =
+        "[[package]]\nname = \"a\"\nversion = \"1.0\"\nsource = { registry = \"x\", subdirectory = \"sub\" }\n";
+    assert!(matches!(uv(bad_kind), Err(ExtractError::Malformed { .. })));
+    let bad_type = "[[package]]\nname = \"a\"\nversion = \"1.0\"\nsource = { url = \"x\", subdirectory = 123 }\n";
+    assert!(matches!(uv(bad_type), Err(ExtractError::Malformed { .. })));
+}
+
+#[test]
+fn a53_npm_optional_peer_stub_and_v1_alias_at() {
+    // Uninstalled optional peer dependency has no version and is skipped, not malformed.
+    let raw = r#"{"lockfileVersion":3,"packages":{"node_modules/a":{"peer":true,"optional":true},"node_modules/jose":{"version":"5.2.0"}}}"#;
+    let got: Vec<_> = seen(raw, &npm(raw).unwrap())
+        .into_iter()
+        .map(|(n, v, _)| (n, v))
+        .collect();
+    assert_eq!(got, [("jose".into(), "5.2.0".into())]);
+    // Installed optional peer (with version) is still reported.
+    let installed =
+        r#"{"lockfileVersion":3,"packages":{"node_modules/a":{"version":"1.0.0","peer":true,"optional":true}}}"#;
+    assert_eq!(npm(installed).unwrap().len(), 1);
+    // Missing version without both peer:true and optional:true stays malformed.
+    assert!(matches!(
+        npm(r#"{"lockfileVersion":3,"packages":{"node_modules/a":{"optional":true}}}"#),
+        Err(ExtractError::Malformed { .. })
+    ));
+    assert!(matches!(
+        npm(r#"{"lockfileVersion":3,"packages":{"node_modules/a":{"peer":true}}}"#),
+        Err(ExtractError::Malformed { .. })
+    ));
+    // v1 alias with `@` in git URL splits at the first `@` after any scope.
+    let v1 = r#"{"lockfileVersion":1,"dependencies":{"x":{"version":"npm:@scope/pkg@git+ssh://git@github.com/org/repo.git#abc"},"y":{"version":"npm:pkg@git+ssh://git@github.com/org/repo.git#def"}}}"#;
+    let got: Vec<_> = seen(v1, &npm(v1).unwrap())
+        .into_iter()
+        .map(|(n, v, _)| (n, v))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("@scope/pkg".into(), "git+ssh://git@github.com/org/repo.git#abc".into()),
+            ("pkg".into(), "git+ssh://git@github.com/org/repo.git#def".into()),
+        ]
+    );
+    // Invalid alias names are malformed.
+    assert!(matches!(
+        npm(r#"{"lockfileVersion":1,"dependencies":{"x":{"version":"npm:@@1.0.0"}}}"#),
+        Err(ExtractError::Malformed { .. })
+    ));
+}
+
+#[test]
+fn a53_cargo_rejects_positional_package_array() {
+    let raw =
+        "version = 3\npackage = [[\"ring\", \"0.17.8\", \"registry+https://github.com/rust-lang/crates.io-index\"]]\n";
+    assert_eq!(cargo(raw), malformed_at(raw, "[\"ring\""));
+    let bad_src = "[[package]]\nname = \"ring\"\nversion = \"0.17.8\"\nsource = 123\n";
+    assert_eq!(cargo(bad_src), malformed_at(bad_src, "123"));
+}
+
+#[test]
+fn a53_toml_four_five_quotes_and_ceiling_under_80() {
+    // 4- and 5-quote multiline closings (TOML 1.0.0) do not desync the depth scan.
+    let brackets = "[".repeat(70);
+    for lit in [r#""""a"""""#, r#""""a""""""#, "'''a''''", "'''a'''''"] {
+        let raw = format!(
+            "version = 3\nmeta = [{lit}, \"{brackets}\"]\n\n[[package]]\nname = \"ring\"\nversion = \"0.17.8\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+        );
+        let got: Vec<_> = seen(&raw, &cargo(&raw).unwrap())
+            .into_iter()
+            .map(|(n, v, _)| (n, v))
+            .collect();
+        assert_eq!(got, [("ring".into(), "0.17.8".into())], "{lit}");
+    }
+    // Depth 85 after 4-quote closing (basic and literal) hits LimitExceeded(Depth), never Malformed.
+    for open_lit in ["\"\"\"a\"\"\"\"", "'''a''''"] {
+        let deep_after = format!("version = 3\nx = [{open_lit}, {}1{}]\n", "[".repeat(85), "]".repeat(85));
+        assert_eq!(
+            cargo(&deep_after),
+            Err(ExtractError::LimitExceeded(LimitKind::Depth)),
+            "{open_lit}"
+        );
+    }
+    // Ceiling is strictly below toml's internal limit (80), even with a generous budget.
+    let generous = Limits {
+        max_depth: 10_000,
+        ..LIMITS
+    };
+    const { assert!(PARSER_DEPTH_CEILING < 80) };
+    let mid = format!("x = {}1{}\n", "[".repeat(75), "]".repeat(75));
+    assert_eq!(
+        extract(&CargoLock, "Cargo.lock", mid.as_bytes(), &generous),
+        Err(ExtractError::LimitExceeded(LimitKind::Depth))
+    );
 }
 
 // ---------- no input panics ----------
