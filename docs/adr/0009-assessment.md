@@ -9,7 +9,7 @@
    - Inputs are the facts, the packs and an `as_of` date.
    - `as_of` is an input and is written into the report. `fx-assess` never reads a clock (R14, R16).
    - The facts are read twice, through a function that opens them again:
-     - pass 1 builds the join indexes: certificates by file and fingerprint, and TLS key-establishment groups per file;
+     - pass 1 builds the join indexes: certificates by file and fingerprint, and TLS key-establishment groups per list (a file and the span of the directive that configures them);
      - pass 2 judges.
    - Both indexes grow with the number of certificates and TLS configuration files, not with the repository (R15).
    - Findings are held in memory and sorted by id. Spilling them to sorted shards waits for the report writer (A-08), when a real repository needs it.
@@ -29,14 +29,17 @@
    | `root-base-below-3k-p384` | the subject key (`cert-field = subject-public-key`) of a certificate with `ca = true` and `self_issued = true` | the record applies | never |
    | `trust-anchor-stale` | a `certificate` with `ca = true` | the UTC day of `not_after` is before `as_of` (Q-E33): a certificate valid at any time on the `as_of` day is not stale, since the validity period includes `notAfter` (RFC 5280 §4.1.2.5) | never |
    | `tls-version-below-1.3` | `protocol-setting`, protocol `tls`, settings `versions`, `min-version` and `max-version` | a version below TLS 1.3 or DTLS 1.3 is enabled, is the minimum, or is the maximum | `versions` holds only 1.3 versions, or `min-version` is a 1.3 version |
-   | `tls-pq-off` | all TLS key-establishment groups of one file | the file names groups and none is quantum-safe (`shor_vulnerable = false`) | the first group (lowest known `position`) is quantum-safe |
+   | `tls-pq-off` | each TLS key-establishment group list: the groups of one file whose first derivation step is the same directive | the list names groups and none is quantum-safe | the first group (lowest known `position`) is quantum-safe |
    | `hybrid-not-rfc10024` | TLS key-establishment `crypto-use` of family `hybrid-kem` | the group is not one of RFC 10024's three (for example `x25519kyber768draft00`, pre-standard Kyber) | it is one of the three |
    | `sup-pqc-unknown`, `pq-capable-but-classic-default` | need the readiness database | **waiting on B-05** (A-05b): listed in the result, never silently skipped | |
 
    - **`disabled-versions` is not judged.** The enabled set depends on a default the file does not state; it is counted.
    - **A file whose TLS configuration names no groups gets no `tls-pq-off` finding.** Its defaults depend on the library version (B-05); it is counted.
-   - **Groups are judged per file**, because the contract has no server block. A file with two server blocks is judged as one, and B-02a's census measures how often that happens.
-   - **A file with groups but no quantum-safe one first or anywhere:** non-compliant when none is quantum-safe. When one is present but not first, the finding is interim ("advertised, not preferred", ADR-0006 §5).
+   - **Each group list is judged on its own** (amended 2026-12-11, audit GA-01). Two server blocks are two lists: judged as one file, a post-quantum block made a classical-only block compliant. The list is the directive the extractor names as the facts' first derivation step.
+   - **Quantum-safe** means not breakable by Shor's algorithm (`shor_vulnerable = false`), standardized and resolved (GA-02):
+     - a pre-standard Kyber draft (`x25519kyber768draft00`) is not: it is not FIPS 203 ML-KEM ([rfc-10024.md](../standards/rfc-10024.md) §2);
+     - a generic id (`ml-kem`) is never compliant (ADR-0008). Preferred, or the only post-quantum group, it makes the finding interim with confidence `unresolved{not-proven}`, on that group, and it is counted.
+   - **A list with groups but no quantum-safe one first or anywhere:** non-compliant when none is quantum-safe. When one is present but not first, the finding is interim ("advertised, not preferred", ADR-0006 §5).
    - **Only a known first place is preferred.** A group without a `position`, or with an unresolved one, is present but never preferred. B-02a leaves `position` unresolved after OpenSSL's `DEFAULT`, where the build decides the order, and the build's own list may add a quantum-safe group (which builds do is a readiness claim for B-05, with its source). So a list that includes the default gets an interim or non-compliant verdict with confidence `unresolved{not-proven}`, never a proven one, and is counted. A quantum-safe group at a known first place stays compliant and proven, whatever the default adds after it.
    - **A list is open when a member cannot be named or placed:** `DEFAULT` itself, a name without a registry id (a newer hybrid's spelling may be one), or a group whose `position` is unresolved. An extractor emits such a member as a TLS `crypto-use` with role `key-establishment` known and the algorithm unresolved. This refines Q-E31 ("role unresolved") for members of a group list, whose role the list states (#30 review). An open list never gets a proven "off" verdict. A quantum-safe group is preferred only if no unnamed member has a lower place. An unnamed member is not evidence, and every open list is counted, whatever its verdict, including a list with no named group at all.
    - **OpenSSL group tuples (`/`)** are not judged yet. Whether the server or the client orders the groups inside a tuple is Q-E32, Track B's research item. Until a primary source answers it, `position` alone decides.
