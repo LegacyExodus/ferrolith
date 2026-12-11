@@ -65,6 +65,9 @@ struct Want {
     /// An unresolved use's OID parameter.
     #[serde(default)]
     oid: Option<String>,
+    /// A generic EC id's named curve, by OID (GA-13).
+    #[serde(default)]
+    curve: Option<String>,
     /// Set only when true, so the other probes need not name it.
     #[serde(default)]
     mtc_authority: Option<bool>,
@@ -131,6 +134,10 @@ fn want(f: &Fact) -> Want {
                 Some(ParamValue::Text(_)) | None => None,
             },
             oid: match param(&u.params, "oid") {
+                Some(ParamValue::Text(t)) => Some(t.as_str().into()),
+                Some(ParamValue::Int(_)) | None => None,
+            },
+            curve: match param(&u.params, "curve") {
                 Some(ParamValue::Text(t)) => Some(t.as_str().into()),
                 Some(ParamValue::Int(_)) | None => None,
             },
