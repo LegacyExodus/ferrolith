@@ -4,11 +4,11 @@ The TLS settings of server configurations, read from the file's bytes alone: no 
 
 | Extractor | Files | Reads |
 |---|---|---|
-| `config-nginx` | `*.conf`, `nginx.conf*` with an nginx TLS directive written as a statement | `ssl_ecdh_curve`, `ssl_protocols`, `ssl_ciphers`, `ssl_conf_command`, and their `proxy_`, `grpc_`, `uwsgi_` forms |
-| `config-apache` | `*.conf`, `*.conf.in`, `.htaccess` with a `mod_ssl` directive | `SSLProtocol`, `SSLCipherSuite [TLSv1.3\|SSL]`, `SSLOpenSSLConfCmd`, and the `SSLProxy…` forms |
-| `config-haproxy` | `*.cfg`, `haproxy.cfg*` with a TLS keyword or option | `ssl-default-{bind,server}-{curves,ciphersuites,ciphers,options}`; `bind`, `server`, `default-server` options `curves`, `ecdhe`, `ciphersuites`, `ciphers`, `ssl-min-ver`, `ssl-max-ver`, `no-X`, `force-X` |
+| `config-nginx` | `*.conf`, `nginx.conf*` with an nginx TLS directive written as a statement (comments ignored) | `ssl_ecdh_curve`, `ssl_protocols`, `ssl_ciphers`, `ssl_conf_command`, and their `proxy_`, `grpc_`, `uwsgi_` forms |
+| `config-apache` | `*.conf`, `*.conf.in`, `.htaccess` with a `mod_ssl` directive (not `key = value`) | `SSLProtocol`, `SSLCipherSuite [TLSv1.3\|SSL]`, `SSLOpenSSLConfCmd`, and the `SSLProxy…` forms |
+| `config-haproxy` | `*.cfg`, `haproxy.cfg*` with a TLS keyword or option | `ssl-default-{bind,server}-{curves,ciphersuites,ciphers,options}`; `bind`, `server`, `default-server`, `server-template` options `curves`, `ecdhe`, `ciphersuites`, `ciphers`, `ssl-min-ver`, `ssl-max-ver`, `no-X`, `force-X` |
 
-No two extractors accept one file: nginx writes `ssl_…`, `mod_ssl` `SSL…` (letters only), and HAProxy uses `.cfg` files. A PostgreSQL `ssl_ciphers = '…'` line is not an nginx statement and is not read (`neg/postgresql-conf`).
+All three extractors strip a leading UTF-8 BOM without shifting byte offsets. No two extractors accept one file: nginx writes `ssl_…` (and ignores `;` inside `#` comments), `mod_ssl` writes `SSL…` (letters only, refusing `key = value` files such as stunnel `neg/stunnel-conf`), and HAProxy uses `.cfg` files. A PostgreSQL `ssl_ciphers = '…'` line is not an nginx statement and is not read (`neg/postgresql-conf`).
 
 ## What each TLS directive becomes
 
@@ -35,22 +35,25 @@ The rest are named in each module's `NOT_ALGORITHMS`: directives that name files
 
 **Versions:**
 - nginx `ssl_protocols`, and Apache `SSLProtocol` as a plain list, give the enabled set.
-- Apache `-X` entries, alone or after `all`, give `disabled-versions`, since `all` itself depends on the OpenSSL build. Any other `+` or `-` mix is listed.
-- OpenSSL's `Protocol` command (`SSL_CONF_cmd(3)`): `-X` gives `disabled-versions`; after `-ALL`, the names are the enabled set. Enabling alone has no effect and is listed.
+- Apache `SSLProtocol -all` clears every version regardless of the OpenSSL build, so `+X`/`-X` edits after the last `-all` give `versions`. `-X` entries alone or after `all`/`+all` give `disabled-versions`, since `all` itself depends on the OpenSSL build. Any other mix (`all +TLSv1.3`, an empty set, or `${…}`) is listed.
+- OpenSSL's `Protocol` command (`SSL_CONF_cmd(3)`): after the last `-ALL` (with no later `ALL`/`+ALL`), `+X`, bare `X` and `-X` edits give `versions`; otherwise `-X` alone or after `ALL`/`+ALL` gives `disabled-versions`. Enabling alone has no effect and is listed.
 - HAProxy `no-X` gives `disabled-versions`, and `force-X` gives `versions` with X alone.
 
-## Sources (read 2026-12-04; list reading 2026-12-11)
+## Sources (read 2026-12-04; list reading and directives 2026-12-11)
 
 - nginx: <https://nginx.org/en/docs/http/ngx_http_ssl_module.html>.
-- Apache httpd: <https://httpd.apache.org/docs/2.4/mod/mod_ssl.html>.
-- HAProxy: `doc/configuration.txt` §2.2, §3.1, §5.1, §5.2 (corpus `github-haproxy-haproxy`).
+- Apache httpd 2.4: <https://httpd.apache.org/docs/2.4/mod/mod_ssl.html> and <https://httpd.apache.org/docs/2.4/configuring.html> (line continuations join directly; `\\` and `\<quote>` escapes in quoted arguments).
+- HAProxy at `4a39848` (corpus `github-haproxy-haproxy`):
+  - `doc/configuration.txt` §2.2, §3.1, §5.1, §5.2;
+  - `src/tools.c:5925-6009` (`parse_line`): double-quote `\` escapes vs literal single quotes;
+  - `src/cfgparse-listen.c:2572-2652, 3085` and `src/server.c:4426-4483`: `bind`, `server`, `default-server`, `server-template` positional arguments, plus `bind_kw_list` (8 `.c` files) and `srv_kw_list` (7 `.c` files) for non-TLS 1-argument option skips.
 - OpenSSL at `fc9cc24` (corpus):
   - `providers/common/capabilities.c`: group names;
   - `ssl/t1_lib.c:749-750` and `ssl/s3_lib.c:4746`: group and suite names matched without case;
   - `ssl/t1_lib.c` (`gid_cb`, `tls1_set_groups_list`): repeats, removal by group and the syntax errors of a group list;
   - `crypto/conf/conf_mod.c` (`CONF_parse_list`): spaces trimmed around each element, and empty elements passed on;
   - `ssl/ssl_ciph.c` (`ciphersuite_cb`, `set_ciphersuites`): suite repeats and the empty list;
-  - `ssl/ssl_conf.c:950`: configuration commands matched without case in file mode;
+  - `ssl/ssl_conf.c:163-191, 281-298, 950`: `cmd_Protocol` (`+`/`-` prefixes and `ALL`), and configuration commands matched without case in file mode;
   - `doc/man3/SSL_CONF_cmd.pod`: `Protocol`, `MinProtocol`, `MaxProtocol`;
   - `doc/man1/openssl-ciphers.pod.in`: cipher-string separators;
   - `doc/man3/SSL_CTX_set1_curves.pod`: the group-list grammar.
@@ -70,7 +73,7 @@ Copies of the nginx and Apache pages are in `ferrolith-workbench/evidence/2026-1
 
 | Tree | Files with TLS directives | Directives | With facts | Stating no algorithm | Unaccounted | Facts at no directive |
 |---|---|---|---|---|---|---|
-| `probes/config` | 21 | 91 | 74 | 17 | 0 | 0 |
+| `probes/config` | 24 | 99 | 82 | 17 | 0 | 0 |
 | 26-repository corpus | 10 (5 nginx, 5 HAProxy) | 24 | 12 | 12 | 0 | 0 |
 
 The corpus holds no Apache `mod_ssl` configuration, so Apache is measured on probes only. 15 `.conf` files in the corpus mention `ssl_`; 10 of them hold only comments (`server-configs-nginx` ships its TLS lines commented out) or another tool's syntax.
@@ -81,12 +84,12 @@ FX_CONFIG_ROOT=<tree> FX_CONFIG_OUT=<file> cargo test -p fx-config --release --t
 node ferrolith-workbench/tools/census-config-b.mjs <tree> <file>
 ```
 
-**Mutation run:** 70 of 70 mutants fail the suite, one per rule, 23 of them added with A-45 (`ferrolith-workbench/tools/mutate-config-b.mjs`). Three survived earlier runs and each now has a probe: a variable in a listed directive (nginx, Apache, HAProxy) and a HAProxy file whose only TLS settings are on `bind` lines.
+**Mutation run:** 97 of 97 mutants fail the suite, one per rule, 27 of them added with A-51 (`ferrolith-workbench/tools/mutate-config-b.mjs`).
 
 ## Not verified
 
-- That nginx hands `ssl_conf_command` to OpenSSL in file mode, where command names match without case. nginx's source is not in the corpus.
-- Apache on real files: the corpus holds no `mod_ssl` configuration.
+- That nginx hands `ssl_conf_command` to OpenSSL in file mode, where command names match without case, and nginx's `ngx_conf_read_token` source (`)` after a closing quote): nginx's source is not in the corpus.
+- Apache httpd source (`ap_cfg_getline_core`, `ap_getword_conf`, `mod_ssl`) and Apache on real files: httpd source and `mod_ssl` configs are not in the corpus, so continuations, quoting and `SSLProtocol` follow the 2.4 documentation.
 - List reading on OpenSSL before 3.5, which takes prefixes and `/` as part of a name and refuses an empty group list. The rules here are those of `fc9cc24`; the limit of four `*` key shares is not checked.
 
 ## Not read yet

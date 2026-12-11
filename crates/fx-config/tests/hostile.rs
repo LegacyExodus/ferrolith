@@ -299,3 +299,281 @@ proptest! {
         prop_assert_eq!(haproxy(raw.as_bytes(), &LIMITS), first);
     }
 }
+
+// ---------- A-51: directive parsing, quoting, BOM and accepts (GA-18, GA-25) ----------
+
+fn setting_of(f: &Fact) -> Option<(fx_core::Setting, Vec<fx_core::ProtocolVersion>)> {
+    match &f.payload {
+        fx_core::Payload::ProtocolSetting(s) => Some((s.setting, s.versions.clone())),
+        fx_core::Payload::CryptoUse(_) | fx_core::Payload::Dependency(_) | fx_core::Payload::Certificate(_) => None,
+    }
+}
+
+fn algo_of(f: &Fact) -> Option<&str> {
+    match &f.payload {
+        fx_core::Payload::CryptoUse(c) => c.algorithm.value.as_ref().map(|a| a.as_str()),
+        fx_core::Payload::ProtocolSetting(_) | fx_core::Payload::Dependency(_) | fx_core::Payload::Certificate(_) => {
+            None
+        }
+    }
+}
+
+fn unresolved_of(f: &Fact) -> Option<fx_core::UnresolvedReason> {
+    match f.confidence {
+        fx_core::Confidence::Unresolved { reason } => Some(reason),
+        fx_core::Confidence::Proven
+        | fx_core::Confidence::Inferred
+        | fx_core::Confidence::Candidate
+        | fx_core::Confidence::Observed => None,
+    }
+}
+
+#[test]
+fn a51_bom_all_extractors() {
+    let n_path = RelPath::new("nginx.conf").expect("path");
+    let n_raw = b"\xef\xbb\xbf# TLS config\nssl_protocols TLSv1;\nssl_ecdh_curve X25519;\n";
+    let n_file = FileInput::text(&n_path, PathClass::Prod, n_raw);
+    assert!(NginxConf.accepts(&n_file));
+    let nf = nginx(n_raw, &LIMITS).expect("nginx BOM parses");
+    assert_eq!(nf.len(), 2, "both directives read after BOM");
+    assert!(
+        nf.iter()
+            .any(|f| setting_of(f) == Some((fx_core::Setting::Versions, vec![fx_core::ProtocolVersion::Tls10]))),
+        "ssl_protocols TLSv1 extracted"
+    );
+    assert!(nf.iter().any(|f| algo_of(f) == Some("x25519")));
+
+    // BOM directly before a directive on line 1.
+    let n_line1 = b"\xef\xbb\xbfssl_protocols TLSv1;\n";
+    assert!(NginxConf.accepts(&FileInput::text(&n_path, PathClass::Prod, n_line1)));
+    let nf1 = nginx(n_line1, &LIMITS).expect("nginx line-1 BOM");
+    assert_eq!(nf1.len(), 1);
+    assert_eq!(nf1[0].span.lines.map(|l| l.start.line), Some(1));
+
+    let a_path = RelPath::new("httpd.conf").expect("path");
+    let a_raw = b"\xef\xbb\xbfSSLProtocol TLSv1.0\n";
+    assert!(fx_config::ApacheConf.accepts(&FileInput::text(&a_path, PathClass::Prod, a_raw)));
+    let af = apache(a_raw, &LIMITS).expect("apache BOM parses");
+    assert_eq!(af.len(), 1);
+    assert_eq!(
+        setting_of(&af[0]),
+        Some((fx_core::Setting::Versions, vec![fx_core::ProtocolVersion::Tls10]))
+    );
+    assert_eq!(af[0].span.lines.map(|l| l.start.line), Some(1));
+
+    let h_path = RelPath::new("haproxy.cfg").expect("path");
+    let h_raw = b"\xef\xbb\xbfssl-default-bind-curves X25519\n";
+    assert!(fx_config::HaproxyCfg.accepts(&FileInput::text(&h_path, PathClass::Prod, h_raw)));
+    let hf = haproxy(h_raw, &LIMITS).expect("haproxy BOM parses");
+    assert_eq!(hf.len(), 1);
+    assert_eq!(algo_of(&hf[0]), Some("x25519"));
+    assert_eq!(hf[0].span.lines.map(|l| l.start.line), Some(1));
+}
+
+#[test]
+fn a51_nginx_accepts_ignores_semicolon_in_comment() {
+    let path = RelPath::new("httpd.conf").expect("path");
+    let raw = b"# legacy note; ssl on\nSSLProtocol TLSv1.3\n";
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    assert!(!NginxConf.accepts(&file), "comment must not trigger nginx");
+    assert!(fx_config::ApacheConf.accepts(&file), "apache must accept it");
+
+    // A `#` inside a quoted argument (even after whitespace) does not hide a following directive.
+    let n_path = RelPath::new("nginx.conf").expect("path");
+    let quoted_hash = b"return 200 \"a # b\"; ssl_protocols TLSv1;\n";
+    assert!(NginxConf.accepts(&FileInput::text(&n_path, PathClass::Prod, quoted_hash)));
+}
+
+#[test]
+fn a51_nginx_paren_after_closing_quote() {
+    let raw = b"server {\n    if ($scheme != \"https\") { return 301 https://$host$request_uri; }\n    ssl_protocols TLSv1;\n    ssl_ecdh_curve X25519;\n}\n";
+    let facts = nginx(raw, &LIMITS).expect("if ($scheme != \"https\") parses");
+    assert_eq!(facts.len(), 2);
+    assert!(
+        facts
+            .iter()
+            .any(|f| setting_of(f) == Some((fx_core::Setting::Versions, vec![fx_core::ProtocolVersion::Tls10]))),
+        "ssl_protocols TLSv1 extracted"
+    );
+    assert!(facts.iter().any(|f| algo_of(f) == Some("x25519")));
+}
+
+#[test]
+fn a51_apache_accepts_rejects_key_equals_value() {
+    let path = RelPath::new("stunnel.conf").expect("path");
+    let raw = b"sslVersion = TLSv1.2\n";
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    assert!(
+        !fx_config::ApacheConf.accepts(&file),
+        "stunnel key = value must not be accepted"
+    );
+    assert!(!NginxConf.accepts(&file));
+
+    let empty_arg = b"SSLProtocol   \n";
+    let p2 = RelPath::new("httpd.conf").expect("path");
+    assert!(!fx_config::ApacheConf.accepts(&FileInput::text(&p2, PathClass::Prod, empty_arg)));
+}
+
+#[test]
+fn a51_apache_minus_all_protocols() {
+    let f12 = apache(b"SSLProtocol -all +TLSv1.2\n", &LIMITS).expect("parses");
+    assert_eq!(
+        setting_of(&f12[0]),
+        Some((fx_core::Setting::Versions, vec![fx_core::ProtocolVersion::Tls12]))
+    );
+    let f13 = apache(b"SSLProtocol -all +TLSv1.3\n", &LIMITS).expect("parses");
+    assert_eq!(
+        setting_of(&f13[0]),
+        Some((fx_core::Setting::Versions, vec![fx_core::ProtocolVersion::Tls13]))
+    );
+    let f_edit = apache(b"SSLProtocol -all +TLSv1.2 +TLSv1.3 -TLSv1.2\n", &LIMITS).expect("parses");
+    assert_eq!(
+        setting_of(&f_edit[0]),
+        Some((fx_core::Setting::Versions, vec![fx_core::ProtocolVersion::Tls13]))
+    );
+    let f_reset = apache(b"SSLProtocol all -all +TLSv1.2\n", &LIMITS).expect("parses");
+    assert_eq!(
+        setting_of(&f_reset[0]),
+        Some((fx_core::Setting::Versions, vec![fx_core::ProtocolVersion::Tls12]))
+    );
+    let f_reall = apache(b"SSLProtocol -all +all -TLSv1\n", &LIMITS).expect("parses");
+    assert_eq!(
+        setting_of(&f_reall[0]),
+        Some((
+            fx_core::Setting::DisabledVersions,
+            vec![fx_core::ProtocolVersion::Tls10]
+        ))
+    );
+    let f_empty = apache(b"SSLProtocol -all\n", &LIMITS).expect("parses");
+    assert_eq!(
+        unresolved_of(&f_empty[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+    let f_var = apache(b"SSLProtocol -all ${PROTO}\n", &LIMITS).expect("parses");
+    assert_eq!(
+        unresolved_of(&f_var[0]),
+        Some(fx_core::UnresolvedReason::ConfigIndirection)
+    );
+}
+
+#[test]
+fn a51_apache_continuation_and_backslash_escapes() {
+    let cont = apache(b"SSLOpenSSLConfCmd Groups X25519MLKEM768:\\\nX25519\n", &LIMITS).expect("parses");
+    assert_eq!(cont.len(), 2);
+    assert!(cont.iter().any(|f| algo_of(f) == Some("x25519mlkem768")));
+    assert!(cont.iter().any(|f| algo_of(f) == Some("x25519")));
+
+    let bslash = apache(b"SetEnv WIN_ROOT \"C:\\\\\"\nSSLProtocol TLSv1.0\n", &LIMITS).expect("parses");
+    assert_eq!(bslash.len(), 1);
+    assert_eq!(
+        setting_of(&bslash[0]),
+        Some((fx_core::Setting::Versions, vec![fx_core::ProtocolVersion::Tls10]))
+    );
+
+    let combo = apache(b"SetEnv QUOTED \"a\\\\\\\"b\"\nSSLProtocol TLSv1.2\n", &LIMITS).expect("parses");
+    assert_eq!(combo.len(), 1);
+    assert_eq!(
+        setting_of(&combo[0]),
+        Some((fx_core::Setting::Versions, vec![fx_core::ProtocolVersion::Tls12]))
+    );
+}
+
+#[test]
+fn a51_openssl_protocol_plus_and_minus() {
+    let f1 = nginx(
+        b"server {\n    ssl_conf_command Protocol \"-ALL, +TLSv1.2\";\n}\n",
+        &LIMITS,
+    )
+    .expect("parses");
+    assert_eq!(
+        setting_of(&f1[0]),
+        Some((fx_core::Setting::Versions, vec![fx_core::ProtocolVersion::Tls12]))
+    );
+    let f2 = nginx(
+        b"server {\n    ssl_conf_command Protocol \"-ALL, +TLSv1.2, +TLSv1.3, -TLSv1.2\";\n}\n",
+        &LIMITS,
+    )
+    .expect("parses");
+    assert_eq!(
+        setting_of(&f2[0]),
+        Some((fx_core::Setting::Versions, vec![fx_core::ProtocolVersion::Tls13]))
+    );
+    let f3 = nginx(
+        b"server {\n    ssl_conf_command Protocol \"ALL, -TLSv1, -TLSv1.1\";\n}\n",
+        &LIMITS,
+    )
+    .expect("parses");
+    assert_eq!(
+        setting_of(&f3[0]),
+        Some((
+            fx_core::Setting::DisabledVersions,
+            vec![fx_core::ProtocolVersion::Tls10, fx_core::ProtocolVersion::Tls11]
+        ))
+    );
+    let f4 = nginx(
+        b"server {\n    ssl_conf_command Protocol \"-ALL, +ALL, -TLSv1\";\n}\n",
+        &LIMITS,
+    )
+    .expect("parses");
+    assert_eq!(
+        setting_of(&f4[0]),
+        Some((
+            fx_core::Setting::DisabledVersions,
+            vec![fx_core::ProtocolVersion::Tls10]
+        ))
+    );
+    let f5 = nginx(b"server {\n    ssl_conf_command Protocol \"+TLSv1.3\";\n}\n", &LIMITS).expect("parses");
+    assert_eq!(
+        unresolved_of(&f5[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+}
+
+#[test]
+fn a51_haproxy_escaped_quote_server_template_and_option_values() {
+    let esc = b"frontend https\n    log-format \"{\\\"host\\\":\\\"%H\\\"}\"\n    bind :443 ssl curves X25519 ssl-min-ver TLSv1.0\n";
+    let f_esc = haproxy(esc, &LIMITS).expect("escaped quotes parse");
+    assert_eq!(f_esc.len(), 2);
+    assert!(f_esc.iter().any(|f| algo_of(f) == Some("x25519")));
+    assert!(
+        f_esc
+            .iter()
+            .any(|f| setting_of(f) == Some((fx_core::Setting::MinVersion, vec![fx_core::ProtocolVersion::Tls10])))
+    );
+
+    // Double-quoted trailing `\\` closes cleanly; single-quoted `\` is literal.
+    let q_edge = b"frontend https\n    log-format \"C:\\\\\"\n    log-format 'a\\'\n    bind :443 ssl curves X25519\n";
+    let f_edge = haproxy(q_edge, &LIMITS).expect("quoting edge cases parse");
+    assert_eq!(f_edge.len(), 1);
+    assert_eq!(algo_of(&f_edge[0]), Some("x25519"));
+
+    // server-template is accepted and parsed like server (3 positional args).
+    let tmpl = b"backend app\n    server-template s 1-5 app.internal:443 ssl curves X25519 ssl-min-ver TLSv1.0\n";
+    let h_path = RelPath::new("haproxy.cfg").expect("path");
+    assert!(fx_config::HaproxyCfg.accepts(&FileInput::text(&h_path, PathClass::Prod, tmpl)));
+    let f_tmpl = haproxy(tmpl, &LIMITS).expect("server-template parses");
+    assert_eq!(f_tmpl.len(), 2);
+    assert!(f_tmpl.iter().any(|f| algo_of(f) == Some("x25519")));
+    assert!(
+        f_tmpl
+            .iter()
+            .any(|f| setting_of(f) == Some((fx_core::Setting::MinVersion, vec![fx_core::ProtocolVersion::Tls10])))
+    );
+
+    // `bind :443 name curves ssl-min-ver TLSv1.0`: `curves` is `name`'s value, not a TLS option.
+    let name_curves = b"frontend https\n    bind :443 name curves ssl-min-ver TLSv1.0\n";
+    assert!(fx_config::HaproxyCfg.accepts(&FileInput::text(&h_path, PathClass::Prod, name_curves)));
+    let f_nc = haproxy(name_curves, &LIMITS).expect("bind name curves parses");
+    assert_eq!(f_nc.len(), 1, "only ssl-min-ver, not curves");
+    assert_eq!(
+        setting_of(&f_nc[0]),
+        Some((fx_core::Setting::MinVersion, vec![fx_core::ProtocolVersion::Tls10]))
+    );
+
+    // Non-TLS option values or positional names that look like TLS keywords do not trigger accepts.
+    let only_name = b"frontend https\n    bind :443 name curves\n";
+    assert!(!fx_config::HaproxyCfg.accepts(&FileInput::text(&h_path, PathClass::Prod, only_name)));
+    let srv_named = b"backend app\n    server curves 10.0.0.1:80\n";
+    assert!(!fx_config::HaproxyCfg.accepts(&FileInput::text(&h_path, PathClass::Prod, srv_named)));
+    assert_eq!(haproxy(srv_named, &LIMITS).expect("parses").len(), 0);
+}
