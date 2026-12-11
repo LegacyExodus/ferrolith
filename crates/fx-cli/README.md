@@ -11,7 +11,7 @@ The `fx` command (QUEUE A-11, PLAN §10.1). Track A. `fx scan` runs the same cha
 | `fx packs` | The built-in packs: version, records, review state, SHA-256 |
 | `fx schema` | The JSON Schema bundle every output record follows |
 
-Every command takes `--color auto|always|never` and `--format human|json`. With `--format json`, stdout holds one JSON document (a scan's summary, the verification, the rules or the packs) for agents and CI; it carries no wall time, so the same scan gives the same text.
+Every command takes `--color auto|always|never` and `--format human|json`. With `--format json`, stdout holds one JSON document (a scan's summary, the verification, the rules or the packs, or `{"error": {"kind", "message", "help"}}` when a command fails) for agents and CI; it carries no wall time, so the same scan gives the same text.
 
 ## What a person sees
 
@@ -67,12 +67,14 @@ Writes five files into `--out`:
 Each is checked by a test or a lint:
 
 - the scanned tree is only read; nothing in it is run (R11: clippy refuses `std::process::Command` outside one test that runs `fx` itself);
-- the output folder must lie outside the scanned tree and must not be a symbolic link, checked before anything is created;
+- the folder to scan must exist and be a folder, checked before the output folder is created;
+- the output folder must lie outside the scanned tree and must not be a symbolic link, with or without a trailing separator, checked before anything is created. Containment is compared by file identity on Unix, so a case-insensitive mount cannot hide it. A link above the output folder is followed, and where it leads is checked;
 - no output is ever overwritten: every file is created with `create_new`, and a folder holding any earlier output, even a stray `manifest.json`, is refused before any work starts;
 - `--as-of` is required and never read from the clock (D6);
-- text from outside the binary (file names from the scanned tree, paths, error messages) reaches the terminal with control characters and bidirectional overrides escaped as `\u{..}`, so a hostile file name cannot send escape sequences or reorder what is shown;
-- `verify` opens only `manifest.json` (at most 16 MiB) and the four known outputs, whatever a tampered manifest lists;
-- `--threads` is 1 to 1,024, and output files are hashed in a stream, so memory stays bounded.
+- text from outside the binary (file names from the scanned tree, paths, error messages) reaches the terminal with control characters, bidirectional controls and line separators escaped as `\u{..}`, so a hostile file name cannot send escape sequences or reorder what is shown;
+- `verify` opens only `manifest.json` (at most 16 MiB, checked before decoding) and the four known outputs, whatever a tampered manifest lists. Each must be a regular file, opened without following a link, so a planted link or FIFO is refused, never read;
+- `verify` accepts only a manifest in the form `scan` writes, with the keys it writes: a repeated key, which readers resolve differently, is refused;
+- `--threads` is digits only, 1 to 1,024, and output files are hashed in a stream, so memory stays bounded.
 
 **What `verify` proves.** Without `--expect`, that the folder is consistent: each output matches the manifest, and the manifest's report digest matches its contents. Someone who rewrites an output and the manifest together passes that check, so record the report digest where the folder cannot change it (a CI log, a ticket) and pass it as `--expect`; then any change is found ([cli.rs](tests/cli.rs), `verify_finds_every_kind_of_change`).
 

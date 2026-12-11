@@ -357,6 +357,38 @@ fn links_are_listed_never_followed() {
     assert_eq!(r.reason, ChangedDuringScan);
 }
 
+/// A-43 (audit GA-03): `open_regular` opens a regular file only, never
+/// through a link in the last component.
+#[test]
+fn open_regular_refuses_folders_devices_and_links() {
+    use fx_intake::open_regular;
+    use std::io::ErrorKind;
+    let s = Scratch::new("open-regular");
+    s.write("a.rs", b"x");
+    let (_, md) = open_regular(&s.path("a.rs")).expect("a regular file");
+    assert_eq!(md.len(), 1);
+    assert!(open_regular(&s.path("missing")).is_err());
+    fs::create_dir_all(s.path("dir")).expect("create");
+    assert!(open_regular(&s.path("dir")).is_err(), "a folder");
+    #[cfg(unix)]
+    {
+        let e = open_regular(std::path::Path::new("/dev/null")).expect_err("a device");
+        assert_eq!(e.kind(), ErrorKind::InvalidInput);
+        std::os::unix::fs::symlink(s.path("a.rs"), s.path("link")).expect("link");
+        assert!(open_regular(&s.path("link")).is_err(), "a link");
+    }
+    #[cfg(windows)]
+    {
+        let _ = ErrorKind::InvalidInput;
+        if std::os::windows::fs::symlink_file(s.path("a.rs"), s.path("link")).is_ok() {
+            let e = open_regular(&s.path("link")).expect_err("a link");
+            assert_eq!(e.kind(), ErrorKind::InvalidInput);
+        } else {
+            eprintln!("skipped: this account cannot create symbolic links");
+        }
+    }
+}
+
 /// AB-02: ledger records name files as they are on disk, and a decomposed
 /// (NFD) name is longer on disk than its NFC path. A name too long for a
 /// record is cut, marked, and still told apart from its neighbours.
