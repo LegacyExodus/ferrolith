@@ -47,6 +47,23 @@ impl Plan {
     }
 }
 
+/// Opens `path` for reading only if it is a regular file, the way
+/// [`Plan::read`] does: a link in the last component is never followed, a
+/// FIFO is never waited on, and a device or folder is refused. For callers
+/// that read files they did not plan, such as `fx verify` (audit GA-03).
+///
+/// # Errors
+///
+/// The open's error, or `InvalidInput` when the path is not a regular file.
+pub fn open_regular(path: &Path) -> io::Result<(File, Metadata)> {
+    let (f, md) = open_no_follow(path)?;
+    if md.is_file() {
+        Ok((f, md))
+    } else {
+        Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"))
+    }
+}
+
 /// Why an open failed: if the path is no longer a regular file (gone, a link,
 /// a directory), it changed during the scan; otherwise it is unreadable.
 fn after_failed_open(path: &Path) -> SkipReason {

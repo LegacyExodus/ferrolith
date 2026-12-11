@@ -23,6 +23,11 @@ const VENDOR_DIRS: &[&str] = &[
     "venv",
     "pods",
 ];
+/// Vendored by position as well as name (Q-E35): a `deps` directory directly
+/// under the scanned root, where Node.js keeps its vendored libraries. A
+/// nested `deps` is often the project's own code (Deno's
+/// `ext/node/polyfills/deps`), so only the root one counts.
+const ROOT_VENDOR_DIRS: &[&str] = &["deps"];
 const GENERATED_DIRS: &[&str] = &["dist", "build", "target", "generated", "__generated__"];
 const TEST_DIRS: &[&str] = &[
     "test",
@@ -47,7 +52,9 @@ pub fn classify(path: &RelPath, head: Option<&[u8]>) -> PathClass {
         None => ("", path.as_str()),
     };
     let in_dir = |set: &[&str]| dirs.split('/').any(|d| set.iter().any(|s| d.eq_ignore_ascii_case(s)));
-    if in_dir(VENDOR_DIRS) {
+    let top = dirs.split('/').next().unwrap_or_default();
+    let in_root_dir = |set: &[&str]| !dirs.is_empty() && set.iter().any(|s| top.eq_ignore_ascii_case(s));
+    if in_dir(VENDOR_DIRS) || in_root_dir(ROOT_VENDOR_DIRS) {
         PathClass::Vendor
     } else if in_dir(GENERATED_DIRS) || generated_name(name) || head.is_some_and(generated_header) {
         PathClass::Generated
@@ -137,6 +144,8 @@ mod tests {
             ("node_modules/jose/lib/sign.js", Vendor),
             ("vendor/golang.org/x/crypto/ssh/kex.go", Vendor),
             ("Third_Party/openssl/rsa.c", Vendor),
+            ("deps/openssl/openssl/apps/server.pem", Vendor),
+            ("DEPS/v8/src/api.cc", Vendor),
             ("dist/app.js", Generated),
             ("web/app.min.js", Generated),
             ("api/v1/keys.pb.go", Generated),
@@ -163,6 +172,7 @@ mod tests {
     #[test]
     fn precedence_is_vendor_generated_test_example_docs() {
         assert_eq!(class("node_modules/x/dist/tests/a.js"), Vendor);
+        assert_eq!(class("deps/ngtcp2/examples/tests/a.c"), Vendor);
         assert_eq!(class("build/tests/a.js"), Generated);
         assert_eq!(class("tests/examples/a.js"), Test);
         assert_eq!(class("docs/examples/a.js"), Example);
@@ -178,6 +188,12 @@ mod tests {
             "buildSrc/a.kt",
             "src/vendored.rs",
             "src/test",
+            // Q-E35: only a `deps` directory directly under the root.
+            "ext/node/polyfills/deps/a.ts",
+            "src/deps/a.rs",
+            "deps",
+            "deps.rs",
+            "depsx/a.c",
         ] {
             assert_eq!(class(path), Prod, "{path}");
         }

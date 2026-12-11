@@ -30,7 +30,7 @@ It produces the reports an engineer, an auditor and a CISO each need, and it exp
 | Milestone | When [E] | Scope | Exit criteria |
 |---|---|---|---|
 | **Week 0** | 3 days | Repo, CI skeleton, contract freeze, reading list, interviews and advisor outreach start, IBM and CBOMkit trials | Contracts merged; CI green on 3 OSes; 3 interviews booked |
-| **v0.1 alpha** | Weeks 1-3 (15 working days) | Configs, certificates, lockfiles, JS/TS source (T1, beta), packs (NSA, CNSA, IR 8547 dates), HTML report, NSA checklist, CBOM, SARIF, CSV, evidence manifest, read-only MCP, Linux self-sandbox, stack profile (§10.4), release binaries (§10.1) | Definition of done (section 5) |
+| **v0.1 alpha** | Weeks 1-3 (15 working days) | Configs, certificates, lockfiles, JS/TS source (T1, beta), packs (NSA, CNSA, IR 8547 dates), CBOM, SARIF, CSV, evidence manifest, read-only MCP, Linux self-sandbox, stack profile (§10.4), release binaries (§10.1) | Definition of done (section 5) |
 | **v0.2** | Weeks 4-7 | Java JCA (T1); runtime oracle (Node); waivers with expiry; baseline and `--new-since`; rule changelog; incident mode; derivation checker; "will it fit" (X10); hybrid-construction checker (X5); CBOM interop tests; hybrid-signed evidence (X13); prerequisites (X18); upgrade hazards (X19); compensating controls (X22); downgrade surface (X11, moved up); GitHub Action (§10.2); runtimes in the stack profile | Benchmark v1 published with denominators; 3 design partners using it |
 | **v0.3** | Weeks 8-12 | Python and Go; config-to-call tracing (X2); data-lifetime exposure (X6); key blast radius (X7); org-wide coupling map (X9); hard cases beyond size limits (X10); assumption watch (X15); open ground-truth benchmark (X23); subscription design (§10.3); recipes for other CI systems | First paid pilots delivered; advisor has signed packs |
 | **v1.0** | About month 6 | Rust, C#, C/C++ (beta), binaries (beta), Windows sandbox, external pen test, blind audit by a cryptographer, SLSA provenance | Public release decision by the owner |
@@ -67,7 +67,7 @@ Ownership is in [WORKING-METHODS.md](WORKING-METHODS.md#2-tracks). Track B is pl
 | 6 | Determinism matrix job (runs, threads, OSes, CRLF and LF checkouts) | Required and green |
 | 7 | `fx-report`: findings JSON and NDJSON, CSV inventory with NSA action-1 fields | Schema-validated |
 | 8 | CycloneDX 1.7 CBOM and SARIF 2.1.0 | Validated against official schemas |
-| 9 | HTML report: executive summary, NSA checklist, findings with evidence and derivations, production versus test split, known-gaps ledger, denominators | Snapshot of the sample report reviewed by both |
+| 9 | Moved to the paid edition (owner decision, 2026-12-11): the HTML report and the NSA checklist | — |
 | 10 | Evidence manifest and report digest; `fx explain`, `fx schema` | Digest reproducible across the matrix |
 | 11 | `finding-diff` job (fails on loss, lists gains) | Required |
 | 12 | Scale gate (release binary, peak RSS, slope) | Required |
@@ -90,7 +90,7 @@ Ownership is in [WORKING-METHODS.md](WORKING-METHODS.md#2-tracks). Track B is pl
 | 14 | JS/TS precision on the triaged corpus, with denominators | Published in the scorecard |
 | 15 | Buffer | — |
 
-**Cut order if behind** (never cut gates): MCP (day 13) → HTML polish → JS/TS wrappers → JS/TS entirely (v0.1 ships as config, certificate and dependency only, which is still sellable for service-led assessments).
+**Cut order if behind** (never cut gates): MCP (day 13) → JS/TS wrappers → JS/TS entirely (v0.1 ships as config, certificate and dependency only, which is still sellable for service-led assessments).
 
 ---
 
@@ -246,7 +246,7 @@ A profile of the repository's technology, because a post-quantum migration is us
 
 **Outputs:**
 - `stack.json`, schema-checked and deterministic;
-- a stack section in the HTML report;
+- a stack section in the paid edition's HTML report;
 - the same libraries as CycloneDX 1.7 components in `cbom.cdx.json`, linked to the crypto assets they provide, so one BOM answers both "what do we run" and "what crypto does it use".
 
 **Rules:**

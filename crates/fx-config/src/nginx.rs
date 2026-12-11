@@ -3,7 +3,11 @@
 //!
 //! Source: <https://nginx.org/en/docs/http/ngx_http_ssl_module.html>, read
 //! 2026-12-04. `ssl_ecdh_curve` takes an OpenSSL group list or `auto`;
-//! `ssl_conf_command` passes one OpenSSL configuration command.
+//! `ssl_conf_command` passes one OpenSSL configuration command. Tokenization
+//! follows nginx's `ngx_conf_read_token` (`src/core/ngx_conf_file.c`): `)` is
+//! a valid separator after a closing quote (as in `if ($scheme != "https") {`),
+//! and `#` starts a comment only at the start of a token. A leading UTF-8 BOM
+//! is stripped without shifting byte offsets.
 //!
 //! Every TLS directive ends in one of three places, so none is silent:
 //! - a fact with a registry algorithm (groups, TLS 1.3 suites);
@@ -17,7 +21,7 @@
 //! scanned itself.
 
 use crate::common::{Draft, limited_text, offset};
-use crate::values::{Token, conf_command, enabled, groups, selector};
+use crate::values::{Token, charge_values, conf_command, enabled, groups, selector};
 use fx_core::{ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, UnresolvedReason};
 use std::borrow::Cow;
 
@@ -97,20 +101,25 @@ impl Extractor for NginxConf {
             return false;
         }
         // A statement starts a line or follows `{`, `;` or `}`, so one-line
-        // blocks (`server { ssl_ecdh_curve X25519; }`) count too.
-        file.bytes()
-            .split(|&b| matches!(b, b'\n' | b'{' | b';' | b'}'))
-            .any(|line| {
-                let line = line.trim_ascii_start();
-                let word_len = line
-                    .iter()
-                    .position(|b| !(b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_'))
-                    .unwrap_or(line.len());
-                let (word, rest) = line.split_at(word_len);
-                std::str::from_utf8(word).is_ok_and(|w| Self::tls_directive(w).is_some())
-                    && rest.first().is_some_and(|b| b.is_ascii_whitespace())
-                    && rest.trim_ascii_start().first() != Some(&b'=')
-            })
+        // blocks (`server { ssl_ecdh_curve X25519; }`) count too. Strip a
+        // leading UTF-8 BOM and `#` comments before splitting on `;` so a
+        // commented `; ssl on` in another format (e.g. Apache) is ignored.
+        let bytes = file.bytes().strip_prefix(b"\xef\xbb\xbf").unwrap_or(file.bytes());
+        bytes.split(|&b| b == b'\n').any(|raw| {
+            strip_comment(raw)
+                .split(|&b| matches!(b, b'{' | b';' | b'}'))
+                .any(|line| {
+                    let line = line.trim_ascii_start();
+                    let word_len = line
+                        .iter()
+                        .position(|b| !(b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_'))
+                        .unwrap_or(line.len());
+                    let (word, rest) = line.split_at(word_len);
+                    std::str::from_utf8(word).is_ok_and(|w| Self::tls_directive(w).is_some())
+                        && rest.first().is_some_and(|b| b.is_ascii_whitespace())
+                        && rest.trim_ascii_start().first() != Some(&b'=')
+                })
+        })
     }
 
     fn extract(&self, sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), ExtractError> {
@@ -120,6 +129,7 @@ impl Extractor for NginxConf {
             budget = budget
                 .checked_sub(1)
                 .ok_or(ExtractError::LimitExceeded(LimitKind::Nodes))?;
+            charge_values(&mut budget, &st.args)?;
             let Some(base) = Self::tls_directive(&st.name.text) else {
                 continue;
             };
@@ -180,7 +190,7 @@ fn statements<'a>(text: &'a str, limits: &Limits) -> Result<Vec<Statement<'a>>, 
     let mut out = Vec::new();
     let mut words: Vec<Token<'a>> = Vec::new();
     let mut open: Vec<usize> = Vec::new();
-    let mut i = 0;
+    let mut i = if text.starts_with('\u{feff}') { 3 } else { 0 };
     while let Some(&c) = b.get(i) {
         match c {
             b' ' | b'\t' | b'\r' | b'\n' => i += 1,
@@ -221,8 +231,12 @@ fn statements<'a>(text: &'a str, limits: &Limits) -> Result<Vec<Statement<'a>>, 
                     }
                 }
                 let inner = text.get(i + 1..j).ok_or_else(|| malformed(i))?;
-                // nginx wants a separator right after the closing quote.
-                if !matches!(b.get(j + 1), None | Some(b' ' | b'\t' | b'\r' | b'\n' | b';' | b'{')) {
+                // nginx (`ngx_conf_read_token`) wants a separator right after
+                // the closing quote; `)` is allowed (for `if ($a != "b") {`).
+                if !matches!(
+                    b.get(j + 1),
+                    None | Some(b' ' | b'\t' | b'\r' | b'\n' | b';' | b'{' | b')')
+                ) {
                     return Err(malformed(j + 1));
                 }
                 let text = if escaped {
@@ -267,6 +281,41 @@ fn statements<'a>(text: &'a str, limits: &Limits) -> Result<Vec<Statement<'a>>, 
         return Err(malformed(at));
     }
     Ok(out)
+}
+
+/// Strips a `#` comment starting at a token boundary outside quotes on one
+/// physical line. Used by [`NginxConf::accepts`] before splitting on `;`.
+fn strip_comment(line: &[u8]) -> &[u8] {
+    let mut quote: Option<u8> = None;
+    let mut token_start = true;
+    let mut i = 0;
+    while let Some(&c) = line.get(i) {
+        match quote {
+            Some(q) => {
+                if c == b'\\' {
+                    i += 2;
+                } else {
+                    if c == q {
+                        quote = None;
+                    }
+                    i += 1;
+                }
+            }
+            None => {
+                if c == b'#' && token_start {
+                    return line.get(..i).unwrap_or(line);
+                }
+                if matches!(c, b'"' | b'\'') && token_start {
+                    quote = Some(c);
+                    token_start = false;
+                } else {
+                    token_start = matches!(c, b' ' | b'\t' | b'\r' | b';' | b'{' | b'}');
+                }
+                i += 1;
+            }
+        }
+    }
+    line
 }
 
 /// `\"`, `\'` and `\\` become the character; other escapes stay as written.

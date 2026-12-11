@@ -1,6 +1,6 @@
 # A cipher string and a version bound are protocol settings (Q-E30). A group
-# list behind a variable, or a group with no registry id, gives key-establishment
-# members (ADR-0009 §3). Sigalgs, DH parameters, providers, unknown keywords and
+# list behind a variable gives key-establishment members (ADR-0009 §3); a curve
+# the registry lacks is the generic ecdh (GA-13). Sigalgs, DH parameters, providers, unknown keywords and
 # an option with no value: listed, never ignored (Q-E31).
 facts = [
   { setting = "cipher-selector", values = ["ECDHE-ECDSA-AES128-GCM-SHA256", "ECDHE-RSA-AES128-GCM-SHA256"], symbol = "ssl-default-bind-ciphers", line = 2 },
@@ -9,7 +9,7 @@ facts = [
   { reason = "unsupported-syntax", symbol = "ssl-provider", line = 5 },
   { reason = "unsupported-syntax", symbol = "ssl-future-thing", line = 6 },
   { reason = "config-indirection", symbol = "ssl-default-bind-curves", name = "${CURVES}", role = "key-establishment", line = 7 },
-  { reason = "unsupported-syntax", symbol = "ecdhe", name = "sect571r1", position = 1, role = "key-establishment", line = 10 },
+  { algorithm = "ecdh", symbol = "ecdhe", name = "sect571r1", position = 1, line = 10 },
   { setting = "max-version", values = ["tls1.3"], symbol = "ssl-max-ver", line = 10 },
   { reason = "unsupported-syntax", symbol = "ciphers", line = 11 },
   { reason = "unsupported-syntax", symbol = "tune.ssl.default-dh-param", line = 14 },

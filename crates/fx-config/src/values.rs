@@ -3,9 +3,26 @@
 
 use crate::common::{Draft, Use};
 use crate::tls;
-use fx_core::{ExtractError, FactSink, ProtocolVersion, Role, Setting, UnresolvedReason};
+use fx_core::{ExtractError, FactSink, LimitKind, ProtocolVersion, Role, Setting, UnresolvedReason};
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::ops::Range;
+
+/// Charges the values a statement carries beyond its first to the node
+/// budget. Each word is a value, and a word with `:` or `/` one per
+/// element, so with its own node a statement costs one node per value: a
+/// list of 12,000 groups is 12,000 nodes, not one (audit GA-08).
+pub(crate) fn charge_values(budget: &mut u64, args: &[Token<'_>]) -> Result<(), ExtractError> {
+    let values: usize = args
+        .iter()
+        .map(|a| 1 + a.text.bytes().filter(|b| matches!(b, b':' | b'/')).count())
+        .sum();
+    let extra = u64::try_from(values.saturating_sub(1)).unwrap_or(u64::MAX);
+    *budget = budget
+        .checked_sub(extra)
+        .ok_or(ExtractError::LimitExceeded(LimitKind::Nodes))?;
+    Ok(())
+}
 
 /// An OpenSSL configuration command passed through a server directive
 /// (nginx `ssl_conf_command`, Apache `SSLOpenSSLConfCmd`): `<command>
@@ -79,26 +96,58 @@ pub(crate) fn enabled(
     }
 }
 
-/// OpenSSL's `Protocol` command (`SSL_CONF_cmd(3)`): every version is on by
-/// default and `-X` turns one off, so `-TLSv1,-TLSv1.1` is
-/// `disabled-versions`; after `-ALL`, the versions named are the enabled set.
-/// Anything else (enabling alone has no effect; an unknown name) is listed.
+/// OpenSSL's `Protocol` command (`SSL_CONF_cmd(3)`, `ssl/ssl_conf.c:163-191,
+/// 281-298` at `fc9cc24`): every version is on by default, `+X` or bare `X`
+/// enables, `-X` disables, and `-ALL` disables every version. After the last
+/// `-ALL` (with no later `ALL`/`+ALL`), the edits give the exact enabled set
+/// (`versions`); otherwise `-X` entries alone (or after `ALL`/`+ALL`) give
+/// `disabled-versions`. Anything else (enabling alone has no effect; an empty
+/// result; an unknown name) is listed.
 fn protocol_command(sink: &mut FactSink<'_>, d: &Draft<'_>, value: &Token<'_>) -> Result<(), ExtractError> {
     let entries: Vec<&str> = value.text.split([',', ' ']).filter(|e| !e.is_empty()).collect();
-    let after_all = entries.iter().rposition(|e| e.eq_ignore_ascii_case("-ALL"));
-    let parsed = match after_all {
-        Some(i) => entries
-            .get(i + 1..)
-            .unwrap_or_default()
-            .iter()
-            .map(|e| tls::version(e))
-            .collect::<Option<Vec<_>>>()
-            .map(|v| (Setting::Versions, v)),
-        None => entries
-            .iter()
-            .map(|e| e.strip_prefix('-').and_then(tls::version))
-            .collect::<Option<Vec<_>>>()
-            .map(|v| (Setting::DisabledVersions, v)),
+    let is_all =
+        |e: &str| e.eq_ignore_ascii_case("all") || e.eq_ignore_ascii_case("+all") || e.eq_ignore_ascii_case("-all");
+    let last_all = entries.iter().rposition(|e| is_all(e));
+    let parsed = match last_all.and_then(|i| entries.get(i).map(|e| (i, *e))) {
+        Some((i, e)) if e.eq_ignore_ascii_case("-all") => {
+            let mut on: Vec<ProtocolVersion> = Vec::new();
+            let mut ok = true;
+            for &entry in entries.get(i + 1..).unwrap_or_default() {
+                if let Some(name) = entry.strip_prefix('-') {
+                    match tls::version(name) {
+                        Some(v) => on.retain(|x| *x != v),
+                        None => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                } else {
+                    let name = entry.strip_prefix('+').unwrap_or(entry);
+                    match tls::version(name) {
+                        Some(v) => {
+                            if !on.contains(&v) {
+                                on.push(v);
+                            }
+                        }
+                        None => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            ok.then_some((Setting::Versions, on))
+        }
+        other => {
+            let rest = match other {
+                Some((i, _)) => entries.get(i + 1..).unwrap_or_default(),
+                None => entries.as_slice(),
+            };
+            rest.iter()
+                .map(|e| e.strip_prefix('-').and_then(tls::version))
+                .collect::<Option<Vec<_>>>()
+                .map(|v| (Setting::DisabledVersions, v))
+        }
     };
     match parsed {
         Some((setting, versions)) if !versions.is_empty() => d.setting(sink, &value.range, setting, versions, &[]),
@@ -128,7 +177,16 @@ pub(crate) fn groups(sink: &mut FactSink<'_>, d: &Draft<'_>, list: &Token<'_>) -
             None,
         );
     }
-    for g in tls::groups(&list.text) {
+    let Some(groups) = tls::groups(&list.text) else {
+        // OpenSSL refuses the list, so the server does not start with it.
+        return d.listed(sink, &list.range, UnresolvedReason::ParseError, None);
+    };
+    if groups.is_empty() {
+        // Blank, or every group removed: valid, and no group offered. Stated,
+        // never silent (GA-19).
+        return d.listed(sink, &list.range, UnresolvedReason::UnsupportedSyntax, None);
+    }
+    for g in groups {
         let range = list.inner(&g.name);
         let name = list.text.get(g.name.clone()).unwrap_or_default();
         // DEFAULT and names with no registry id are members all the same: an
@@ -172,16 +230,20 @@ pub(crate) fn groups(sink: &mut FactSink<'_>, d: &Draft<'_>, list: &Token<'_>) -
 }
 
 /// TLS 1.3 suites: each gives its AEAD and its key-schedule hash, in place.
+/// Names are trimmed of spaces and a repeat adds nothing, as OpenSSL reads the
+/// list. An empty list (TLS 1.3 suites off) or one of only separators
+/// (refused) is listed, never silent (GA-19).
 pub(crate) fn suites(sink: &mut FactSink<'_>, d: &Draft<'_>, list: &Token<'_>) -> Result<(), ExtractError> {
     if list.text.contains('$') {
         return d.listed(sink, &list.range, UnresolvedReason::ConfigIndirection, None);
     }
     let mut position: u64 = 0;
-    let mut start = 0;
-    for part in list.text.split(':') {
-        let name_range = start..start + part.len();
-        start = name_range.end + 1;
-        if part.is_empty() {
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for name_range in tls::elements(&list.text, 0..list.text.len(), b':') {
+        let Some(part) = list.text.get(name_range.clone()).filter(|p| !p.is_empty()) else {
+            continue;
+        };
+        if !seen.insert(part.to_ascii_uppercase()) {
             continue;
         }
         position = position.saturating_add(1);
@@ -202,6 +264,14 @@ pub(crate) fn suites(sink: &mut FactSink<'_>, d: &Draft<'_>, list: &Token<'_>) -
             }
             None => d.listed(sink, &range, UnresolvedReason::UnsupportedSyntax, Some(part))?,
         }
+    }
+    if seen.is_empty() {
+        let why = if list.text.is_empty() {
+            UnresolvedReason::UnsupportedSyntax
+        } else {
+            UnresolvedReason::ParseError
+        };
+        d.listed(sink, &list.range, why, None)?;
     }
     Ok(())
 }

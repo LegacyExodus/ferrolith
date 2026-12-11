@@ -1,17 +1,21 @@
 //! Apache httpd: the TLS directives of `mod_ssl`.
 //!
-//! Source: <https://httpd.apache.org/docs/2.4/mod/mod_ssl.html>, read
-//! 2026-12-04. Directive names match without case. `SSLCipherSuite` takes an
-//! optional protocol: with `TLSv1.3` the value is a list of TLS 1.3 suites,
-//! otherwise an OpenSSL cipher string. `SSLOpenSSLConfCmd` passes one OpenSSL
-//! configuration command, as nginx's `ssl_conf_command` does.
+//! Source: <https://httpd.apache.org/docs/2.4/mod/mod_ssl.html> and
+//! <https://httpd.apache.org/docs/2.4/configuring.html>, read 2026-12-04 and
+//! 2026-12-11. Directive names match without case. `\` continuations join
+//! directly without inserting a space; inside quoted arguments, `\\` and
+//! `\<quote>` unescape left-to-right. A leading UTF-8 BOM is stripped without
+//! shifting byte offsets. `SSLCipherSuite` takes an optional protocol: with
+//! `TLSv1.3` the value is a list of TLS 1.3 suites, otherwise an OpenSSL
+//! cipher string. `SSLOpenSSLConfCmd` passes one OpenSSL configuration
+//! command, as nginx's `ssl_conf_command` does.
 //!
 //! Every `SSL…` directive ends as a fact, a listed fact (Q-E31) or one of
 //! [`NOT_ALGORITHMS`]; see the crate docs. `Include` is never followed (R11).
 
 use crate::common::{Draft, limited_text, offset};
 use crate::tls;
-use crate::values::{Token, conf_command, enabled, selector, suites};
+use crate::values::{Token, charge_values, conf_command, enabled, selector, suites};
 use fx_core::{
     ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, ProtocolVersion, Setting,
     UnresolvedReason,
@@ -109,16 +113,20 @@ impl Extractor for ApacheConf {
     }
 
     /// A text file named `*.conf`, `*.conf.in` or `.htaccess` in which a line
-    /// starts with a `mod_ssl` directive.
+    /// starts with a `mod_ssl` directive followed by a non-empty value that is
+    /// not `key = value` (such as stunnel's `sslVersion = TLSv1.2`).
     fn accepts(&self, file: &FileInput<'_>) -> bool {
         let name = file.path().as_str().rsplit('/').next().unwrap_or_default();
         if !file.is_text() || !(name.ends_with(".conf") || name.ends_with(".conf.in") || name == ".htaccess") {
             return false;
         }
-        file.bytes().split(|&b| b == b'\n').any(|line| {
-            let mut words = line.trim_ascii_start().splitn(2, |b| b.is_ascii_whitespace());
-            let first = words.next().and_then(|w| std::str::from_utf8(w).ok());
-            first.is_some_and(is_ssl_directive) && words.next().is_some()
+        let bytes = file.bytes().strip_prefix(b"\xef\xbb\xbf").unwrap_or(file.bytes());
+        bytes.split(|&b| b == b'\n').any(|line| {
+            let line = line.trim_ascii_start();
+            let word_len = line.iter().position(u8::is_ascii_whitespace).unwrap_or(line.len());
+            let (word, rest) = line.split_at(word_len);
+            let rest = rest.trim_ascii_start();
+            std::str::from_utf8(word).is_ok_and(is_ssl_directive) && !rest.is_empty() && rest.first() != Some(&b'=')
         })
     }
 
@@ -148,6 +156,7 @@ impl Extractor for ApacheConf {
             let Some((name, args)) = words.split_first() else {
                 continue;
             };
+            charge_values(&mut budget, args)?;
             if !is_ssl_directive(&name.text) {
                 continue;
             }
@@ -181,23 +190,69 @@ impl Extractor for ApacheConf {
     }
 }
 
-/// `SSLProtocol` (mod_ssl, case-insensitive names): a plain list is the
-/// enabled set; `-X` entries, after `all` or alone, turn versions off
-/// relative to the build's default (`disabled-versions`, since `all` itself
-/// depends on the OpenSSL build). Any other mix of `+` and `-` is listed.
+/// `SSLProtocol` (`mod_ssl`, case-insensitive names):
+/// - a plain list (`TLSv1.2 TLSv1.3`) is the enabled set (`versions`);
+/// - `-all` clears every version regardless of the OpenSSL build, so the
+///   `+X`/`-X` edits after the last `-all` give the exact enabled set
+///   (`versions`);
+/// - `-X` entries, alone or after `all`/`+all`, turn versions off relative to
+///   the build's default (`disabled-versions`, since `all` itself depends on
+///   the OpenSSL build).
+///
+/// Any other mix (`all +TLSv1.3`, an empty set, an unknown name, or `${…}`) is
+/// listed.
 fn protocol(
     sink: &mut FactSink<'_>,
     d: &Draft<'_>,
     directive: &std::ops::Range<usize>,
     args: &[Token<'_>],
 ) -> Result<(), ExtractError> {
+    let fallback = |sink: &mut FactSink<'_>| {
+        let why = if args.iter().any(|t| t.text.contains("${")) {
+            UnresolvedReason::ConfigIndirection
+        } else {
+            UnresolvedReason::UnsupportedSyntax
+        };
+        d.listed(sink, directive, why, None)
+    };
     let signed = |t: &Token<'_>| t.text.starts_with(['+', '-']);
     if !args.is_empty() && !args.iter().any(|t| signed(t) || t.text.eq_ignore_ascii_case("all")) {
         return enabled(sink, d, directive, args);
     }
-    let rest = match args.split_first() {
-        Some((first, rest)) if first.text.eq_ignore_ascii_case("all") => rest,
-        _ => args,
+    let is_all =
+        |s: &str| s.eq_ignore_ascii_case("all") || s.eq_ignore_ascii_case("+all") || s.eq_ignore_ascii_case("-all");
+    let last_all = args.iter().rposition(|t| is_all(&t.text));
+    if let Some((idx, tok)) = last_all.and_then(|i| args.get(i).map(|t| (i, t)))
+        && tok.text.eq_ignore_ascii_case("-all")
+    {
+        let mut on: Vec<ProtocolVersion> = Vec::new();
+        for entry in args.get(idx + 1..).unwrap_or_default() {
+            let raw = entry.text.as_ref();
+            if let Some(name) = raw.strip_prefix('-') {
+                let Some(v) = tls::version(name) else {
+                    return fallback(sink);
+                };
+                on.retain(|x| *x != v);
+            } else {
+                let name = raw.strip_prefix('+').unwrap_or(raw);
+                let Some(v) = tls::version(name) else {
+                    return fallback(sink);
+                };
+                if !on.contains(&v) {
+                    on.push(v);
+                }
+            }
+        }
+        return match (args.first(), args.last()) {
+            (Some(first), Some(last)) if !on.is_empty() => {
+                d.setting(sink, &(first.range.start..last.range.end), Setting::Versions, on, &[])
+            }
+            _ => fallback(sink),
+        };
+    }
+    let rest = match last_all {
+        Some(idx) => args.get(idx + 1..).unwrap_or_default(),
+        None => args,
     };
     let off: Option<Vec<ProtocolVersion>> = rest
         .iter()
@@ -211,7 +266,7 @@ fn protocol(
             v,
             &[],
         ),
-        _ => d.listed(sink, directive, UnresolvedReason::UnsupportedSyntax, None),
+        _ => fallback(sink),
     }
 }
 
@@ -224,14 +279,19 @@ struct Line<'a> {
     aligned: usize,
 }
 
-/// The logical lines of the file, without blank lines and `#` comments. A
+/// The logical lines of the file, without blank lines and `#` comments.
+/// Continuations (`\` at end of line) join directly without adding a space,
+/// as Apache httpd's `ap_cfg_getline_core` does (`configuring.html`). A
 /// joined line no longer lines up with the file after its first part, so its
 /// words are placed by the first part (`words`).
 fn logical_lines(text: &str) -> Vec<Line<'_>> {
     let mut out: Vec<Line<'_>> = Vec::new();
     let mut pending: Option<Line<'_>> = None;
-    let mut start = 0;
-    for raw in text.split('\n') {
+    let (body_text, mut start) = match text.strip_prefix('\u{feff}') {
+        Some(rest) => (rest, 3),
+        None => (text, 0),
+    };
+    for raw in body_text.split('\n') {
         let line_start = start;
         start += raw.len() + 1;
         let (body, continues) = match raw.strip_suffix('\\') {
@@ -240,7 +300,6 @@ fn logical_lines(text: &str) -> Vec<Line<'_>> {
         };
         let line = match pending.take() {
             Some(mut p) => {
-                p.text.to_mut().push(' ');
                 p.text.to_mut().push_str(body);
                 p
             }
@@ -283,7 +342,7 @@ fn words<'a>(line: &'a str, at: usize, aligned: usize) -> Result<Vec<Token<'a>>,
             let mut escaped = false;
             loop {
                 match b.get(j) {
-                    Some(b'\\') if b.get(j + 1) == Some(&c) => {
+                    Some(b'\\') if matches!(b.get(j + 1), Some(&b'\\')) || b.get(j + 1) == Some(&c) => {
                         escaped = true;
                         j += 2;
                     }
@@ -295,7 +354,7 @@ fn words<'a>(line: &'a str, at: usize, aligned: usize) -> Result<Vec<Token<'a>>,
             let inner = line.get(i + 1..j).unwrap_or_default();
             let quote = char::from(c);
             let text = if escaped {
-                Cow::Owned(inner.replace(&format!("\\{quote}"), &quote.to_string()))
+                Cow::Owned(unescape_quoted(inner, quote))
             } else {
                 Cow::Borrowed(inner)
             };
@@ -324,4 +383,33 @@ fn words<'a>(line: &'a str, at: usize, aligned: usize) -> Result<Vec<Token<'a>>,
         i = end;
     }
     Ok(out)
+}
+
+/// Unescapes `\\` and `\<quote>` in a single left-to-right pass so `"C:\\"`
+/// becomes `C:\` and `"a\\\"b"` becomes `a\"b`.
+fn unescape_quoted(inner: &str, quote: char) -> String {
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' && matches!(chars.clone().next(), Some(n) if n == '\\' || n == quote) {
+            if let Some(n) = chars.next() {
+                out.push(n);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unescape_quoted_handles_backslash_and_quote() {
+        assert_eq!(unescape_quoted(r"C:\\", '"'), r"C:\");
+        assert_eq!(unescape_quoted(r#"a\\\"b"#, '"'), r#"a\"b"#);
+        assert_eq!(unescape_quoted(r"C:\temp", '"'), r"C:\temp");
+    }
 }

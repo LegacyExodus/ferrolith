@@ -36,12 +36,13 @@
 mod merge;
 mod work;
 
-use fx_core::{Extractor, FactId, Limits, SkipRecord};
+use fx_core::{Digest256, Extractor, FactId, Limits, Outcome, SkipReason, SkipRecord};
 use fx_intake::Plan;
 use rayon::prelude::*;
 use std::io::Write;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::sync::mpsc;
 use std::{fmt, fs, io};
 
@@ -86,8 +87,42 @@ impl Options {
     }
 }
 
-/// What a run did. Each count has its denominator (R4): `read` of `planned`.
+/// The skip ledger's records by outcome. They add up to
+/// [`Summary::skipped`], the ledger's lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ledger {
+    /// Files not scanned at all.
+    pub skipped: u64,
+    /// Files scanned until an extractor stopped; the facts found before the
+    /// stop are kept.
+    pub partial: u64,
+    /// Notices about files scanned in full (names that differ only by case).
+    pub notices: u64,
+    /// Of `partial`, an extractor that broke the contract: a bug in the
+    /// engine, never a property of the input.
+    pub contract_violations: u64,
+}
+
+impl Ledger {
+    fn of(records: &[SkipRecord]) -> Self {
+        let mut l = Self::default();
+        for r in records {
+            let slot = match r.outcome {
+                Outcome::Skipped => &mut l.skipped,
+                Outcome::Partial => &mut l.partial,
+                Outcome::Scanned => &mut l.notices,
+            };
+            *slot = slot.saturating_add(1);
+            if r.reason == SkipReason::ContractViolation {
+                l.contract_violations = l.contract_violations.saturating_add(1);
+            }
+        }
+        l
+    }
+}
+
+/// What a run did. Each count has its denominator (R4): `read` of `planned`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Summary {
     /// Files the plan listed for reading.
     pub planned: u64,
@@ -97,8 +132,16 @@ pub struct Summary {
     pub facts: u64,
     /// Lines of `skipped.ndjson`.
     pub skipped: u64,
+    /// The same lines by outcome.
+    pub ledger: Ledger,
     /// Sorted runs written to disk, merge passes included.
     pub runs: u64,
+    /// The files read, as one digest: the SHA-256 of their list sorted by
+    /// path, one line each in `sha256sum` form, `<hex>  <path>\n`, where
+    /// `<hex>` is the SHA-256 of the file's raw bytes (D5) and `<path>` its
+    /// relative `/` path (D6, D14). Any change to a file read, or to which
+    /// files were read, changes it; thread count and order do not.
+    pub inputs: Digest256,
 }
 
 /// Why a run failed. The output folder then holds no `facts.ndjson` or
@@ -159,6 +202,19 @@ pub fn run(
     options: &Options,
     out: &Path,
 ) -> Result<Summary, PipelineError> {
+    run_with_progress(plan, extractors, options, out, &AtomicU64::new(0))
+}
+
+/// As [`run`], adding 1 to `files_done` as each planned file is finished,
+/// read or skipped, so a caller can show progress from another thread. The
+/// count is never part of an output.
+pub fn run_with_progress(
+    plan: &Plan,
+    extractors: &[&dyn Extractor],
+    options: &Options,
+    out: &Path,
+    files_done: &AtomicU64,
+) -> Result<Summary, PipelineError> {
     let mut output = Output::create(out)?;
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(options.threads.get())
@@ -169,6 +225,7 @@ pub fn run(
         extractors,
         limits: options.limits,
         batch_bytes: options.batch_bytes,
+        done: files_done,
     };
     let mut runs = merge::Runs::new(output.runs.clone());
     let (tx, rx) = mpsc::sync_channel(options.threads.get().saturating_mul(2));
@@ -213,11 +270,21 @@ pub fn run(
     write_skips(&spilled.skips, output.take_skipped(), &output.skipped)?;
     output.done = true;
 
+    spilled.inputs.sort();
+    let mut list = String::new();
+    for (path, digest) in &spilled.inputs {
+        list.push_str(&digest.to_hex());
+        list.push_str("  ");
+        list.push_str(path.as_str());
+        list.push('\n');
+    }
     Ok(Summary {
+        inputs: Digest256::of(list.as_bytes()),
         planned: count(plan.files().len()),
         read: spilled.read,
         facts,
         skipped: count(spilled.skips.len()),
+        ledger: Ledger::of(&spilled.skips),
         runs: runs.written(),
     })
 }

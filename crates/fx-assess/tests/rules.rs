@@ -119,29 +119,48 @@ fn setting(setting: Setting, versions: &[ProtocolVersion]) -> D {
     d(payload, UsageContext::Tls)
 }
 
-/// The facts of one file, one per line, in the order given.
+/// The facts of one file, one per line, in the order given: one directive.
 fn file(path: &str, class: PathClass, drafts: Vec<D>) -> Vec<Fact> {
+    lists(path, class, vec![drafts])
+}
+
+/// The facts of one file, one per line, each inner list one directive: as
+/// `fx-config` writes them, the first derivation step spans the directive,
+/// the second the fact's own value.
+fn lists(path: &str, class: PathClass, lists: Vec<Vec<D>>) -> Vec<Fact> {
+    let at = |n: usize| u64::try_from(n).expect("small");
     let mut raw = String::new();
-    let mut ranges = Vec::new();
-    for i in 0..drafts.len() {
-        let start = u64::try_from(raw.len()).expect("small");
-        raw.push_str(&format!("line {i}\n"));
-        let end = u64::try_from(raw.len()).expect("small") - 1;
-        ranges.push(ByteRange::new(start, end).expect("range"));
+    let mut placed = Vec::new();
+    for list in lists {
+        let first = raw.len();
+        let mut ranges = Vec::new();
+        for draft in list {
+            let start = raw.len();
+            raw.push_str(&format!("line {}\n", placed.len() + ranges.len()));
+            ranges.push((draft, ByteRange::new(at(start), at(raw.len() - 1)).expect("range")));
+        }
+        let directive = ByteRange::new(at(first), at(raw.len().saturating_sub(1).max(first))).expect("range");
+        placed.extend(ranges.into_iter().map(|(d, r)| (d, r, directive)));
     }
     let path = RelPath::new(path).expect("path");
     let input = FileInput::text(&path, class, raw.as_bytes());
     let mut sink = FactSink::new(&input);
-    for (draft, range) in drafts.into_iter().zip(ranges) {
+    for (draft, range, directive) in placed {
         sink.push(FactDraft {
             range,
             payload: draft.payload,
             context: draft.context,
             confidence: draft.confidence,
-            derivation: vec![DraftStep {
-                step: StepId::new("probe.fact").expect("step"),
-                range: Some(range),
-            }],
+            derivation: vec![
+                DraftStep {
+                    step: StepId::new("probe.directive").expect("step"),
+                    range: Some(directive),
+                },
+                DraftStep {
+                    step: StepId::new("probe.value").expect("step"),
+                    range: Some(range),
+                },
+            ],
         })
         .expect("push");
     }
@@ -286,6 +305,8 @@ fn cnsa_alg_leaves_approved_and_unresolved_algorithms_alone() {
     let a = run(&facts);
     none(&a, "cnsa-alg-not-approved");
     assert_eq!(a.counts.facts, 5);
+    // Counted once, whatever the number of rules; the four resolved uses are not (A-34).
+    assert_eq!(a.counts.unresolved_algorithms, 1);
 }
 
 #[test]
@@ -786,6 +807,115 @@ fn tls_pq_off_judges_each_file_apart_and_counts_files_without_groups() {
         a.counts.tls_files_without_groups, 1,
         "c's defaults depend on the library (B-05)"
     );
+}
+
+/// GA-01 (2026-12-11 blind audit): two server blocks are two group lists.
+/// Judged as one file, the ML-KEM block made the P-384 block compliant.
+#[test]
+fn tls_pq_off_judges_each_group_list_apart() {
+    let rule = "tls-pq-off";
+    let verdicts = |facts: &[Fact]| {
+        let a = run(facts);
+        let mut v: Vec<String> = of(&a, rule)
+            .iter()
+            .map(|f| format!("{:?} {:?} {}", f.compliance, f.confidence, f.evidence.facts.len()))
+            .collect();
+        v.sort();
+        (v, a.counts.open_group_lists)
+    };
+    // `ssl_ecdh_curve X25519MLKEM768;` and `ssl_ecdh_curve secp384r1;`.
+    let mut facts = lists(
+        "nginx.conf",
+        PathClass::Prod,
+        vec![
+            vec![group("x25519mlkem768", Some(1))],
+            vec![group("ecdh-p384", Some(1))],
+        ],
+    );
+    let want = vec!["Compliant Proven 1".to_owned(), "NonCompliant Proven 1".to_owned()];
+    for _ in 0..2 {
+        assert_eq!(verdicts(&facts), (want.clone(), 0));
+        facts.reverse();
+    }
+    // The near miss: both groups in one list, ML-KEM first.
+    let one_list = prod(vec![group("x25519mlkem768", Some(1)), group("ecdh-p384", Some(2))]);
+    assert_eq!(verdicts(&one_list), (vec!["Compliant Proven 2".to_owned()], 0));
+    // `ssl_ecdh_curve auto;` in one block opens that list only: the other,
+    // P-384 alone, is proven off.
+    let facts = lists(
+        "nginx.conf",
+        PathClass::Prod,
+        vec![vec![unknown_member(None)], vec![group("ecdh-p384", Some(1))]],
+    );
+    assert_eq!(verdicts(&facts), (vec!["NonCompliant Proven 1".to_owned()], 1));
+    // And beside an ML-KEM block, the open list gives no finding of its own.
+    let facts = lists(
+        "nginx.conf",
+        PathClass::Prod,
+        vec![vec![unknown_member(None)], vec![group("x25519mlkem768", Some(1))]],
+    );
+    assert_eq!(verdicts(&facts), (vec!["Compliant Proven 1".to_owned()], 1));
+}
+
+/// GA-02: pre-standard Kyber is not ML-KEM, and a generic id is never
+/// compliant (ADR-0008). ML-KEM-512 turns post-quantum on; whether CNSA 2.0
+/// approves it is A-04b's question.
+#[test]
+fn only_a_standard_resolved_post_quantum_group_turns_pq_on() {
+    let rule = "tls-pq-off";
+    // `X25519Kyber768Draft00:X25519`: off.
+    let a = run(&prod(vec![
+        group("x25519kyber768draft00", Some(1)),
+        group("x25519", Some(2)),
+    ]));
+    let f = one(&a, rule);
+    assert_eq!(
+        (f.compliance, f.confidence),
+        (Compliance::NonCompliant, Confidence::Proven)
+    );
+    // Its near miss, the standard hybrid, and ML-KEM-512 alone: on.
+    for safe in ["x25519mlkem768", "ml-kem-512"] {
+        let a = run(&prod(vec![group(safe, Some(1)), group("x25519", Some(2))]));
+        assert_eq!(one(&a, rule).compliance, Compliance::Compliant, "{safe}");
+    }
+    // A generic `ml-kem`: interim, unresolved, counted, and the finding sits
+    // on the generic group. Preferred, it leaves the verdict unsure even with
+    // a standard group after it.
+    let cases = [
+        ("first", vec![group("ml-kem", Some(1)), group("x25519", Some(2))]),
+        (
+            "after a classical group",
+            vec![group("x25519", Some(1)), group("ml-kem", Some(2))],
+        ),
+        (
+            "before a standard group",
+            vec![group("ml-kem", Some(1)), group("x25519mlkem768", Some(2))],
+        ),
+    ];
+    for (case, drafts) in cases {
+        let facts = prod(drafts);
+        let a = run(&facts);
+        let f = one(&a, rule);
+        assert_eq!(
+            (f.compliance, f.confidence),
+            (Compliance::Interim, NOT_PROVEN),
+            "{case}"
+        );
+        assert_eq!(a.counts.generic_ids, 1, "{case}");
+        let generic = facts
+            .iter()
+            .find(|x| matches!(&x.payload, Payload::CryptoUse(u) if u.algorithm.value.as_ref().is_some_and(|v| v.as_str() == "ml-kem")))
+            .expect("the generic fact");
+        assert_eq!(f.span, generic.span, "generic {case}");
+    }
+    // A generic id beside a standard one that is preferred changes nothing.
+    let a = run(&prod(vec![group("x25519mlkem768", Some(1)), group("ml-kem", Some(2))]));
+    let f = one(&a, rule);
+    assert_eq!(
+        (f.compliance, f.confidence),
+        (Compliance::Compliant, Confidence::Proven)
+    );
+    assert_eq!(a.counts.generic_ids, 0);
 }
 
 // ---- hybrid-not-rfc10024 ----

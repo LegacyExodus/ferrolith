@@ -577,6 +577,52 @@ fn only_non_compliant_and_interim_verdicts_flag_a_row() {
     }
 }
 
+/// GA-07 (2026-12-11 blind audit): a formula after leading blanks, and one
+/// after a `;`, which spreadsheets split on where it is the separator.
+#[test]
+fn a_formula_after_blanks_or_a_semicolon_cannot_run() {
+    let mut facts = file(" =1+1.conf", PathClass::Prod, false, vec![group("x25519", 0)]);
+    facts.extend(file("a;=1+1.conf", PathClass::Prod, false, vec![group("x25519", 0)]));
+    facts.extend(file("|cmd.conf", PathClass::Prod, false, vec![group("x25519", 0)]));
+    facts.sort_by_key(|f| f.id);
+    let csv = inventory(&facts, &[]);
+    let mut files: Vec<&str> = csv.rows.iter().map(|r| col(r, "file")).collect();
+    files.sort_unstable();
+    assert_eq!(files, ["' =1+1.conf", "'|cmd.conf", "a;'=1+1.conf"]);
+    for line in csv.text.lines() {
+        for part in line.split(';').skip(1) {
+            assert!(part.starts_with('\''), "{line}");
+        }
+    }
+}
+
+#[test]
+fn inventory_findings_out_of_order_or_repeated_are_refused() {
+    let facts = scan();
+    let a = judge(&facts);
+    assert!(a.findings.len() >= 2, "the scan gives at least two findings");
+    let mut swapped = a.findings.clone();
+    swapped.swap(0, 1);
+    let mut repeated = a.findings.clone();
+    repeated.insert(1, a.findings[0].clone());
+    for (bad, previous, next) in [
+        (swapped, a.findings[1].id, a.findings[0].id),
+        (repeated, a.findings[0].id, a.findings[0].id),
+    ] {
+        let err = write_inventory_csv(io::sink(), facts.iter().cloned().map(Ok::<_, Infallible>), &bad)
+            .expect_err("unsorted");
+        let ReportError::Unsorted {
+            what,
+            previous: p,
+            next: n,
+        } = err
+        else {
+            panic!("{err}");
+        };
+        assert_eq!((what, p, n), ("finding", previous.to_hex(), next.to_hex()));
+    }
+}
+
 #[test]
 fn a_finding_that_cites_a_missing_fact_is_refused() {
     let facts = scan();
@@ -776,7 +822,11 @@ fn every_confidence_state_is_written_by_its_wire_name() {
 /// reader parsed from it.
 #[test]
 fn write_the_sample_for_the_csv_oracle() {
-    let facts = scan();
+    let mut facts = scan();
+    for hostile in [" =1+1.conf", "a;=1+1.conf", "|cmd.conf", "b; \"|x.conf"] {
+        facts.extend(file(hostile, PathClass::Prod, false, vec![group("x25519", 0)]));
+    }
+    facts.sort_by_key(|f| f.id);
     let a = judge(&facts);
     let csv = inventory(&facts, &a.findings);
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));

@@ -1,0 +1,4 @@
+# Prose about certificates, with no PEM certificate label.
+accepts = false
+facts = [
+]

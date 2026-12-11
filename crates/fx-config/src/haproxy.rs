@@ -1,18 +1,28 @@
 //! HAProxy: the TLS keywords of the global section and the TLS options of
-//! `bind`, `server` and `default-server` lines.
+//! `bind`, `server`, `default-server` and `server-template` lines.
 //!
-//! Source: HAProxy's `doc/configuration.txt` (corpus `github-haproxy-haproxy`,
-//! read 2026-12-04): §2.2 for quoting; §3.1 for `ssl-default-bind-curves`,
-//! `-ciphersuites`, `-ciphers`, `-sigalgs`, `-options` and their `-server-`
-//! twins; §5.1 and §5.2 for the `bind` and `server` options `curves`,
-//! `ecdhe`, `ciphersuites`, `ciphers`, `sigalgs`, `ssl-min-ver`, `no-tlsv10`
-//! and the rest.
+//! Source: HAProxy at `4a39848` (corpus `github-haproxy-haproxy`, read
+//! 2026-12-04 and 2026-12-11):
+//! - `doc/configuration.txt`: §2.2 for quoting; §3.1 for
+//!   `ssl-default-bind-curves`, `-ciphersuites`, `-ciphers`, `-sigalgs`,
+//!   `-options` and their `-server-` twins; §5.1 and §5.2 for the `bind` and
+//!   `server` options `curves`, `ecdhe`, `ciphersuites`, `ciphers`, `sigalgs`,
+//!   `ssl-min-ver`, `no-tlsv10` and the rest.
+//! - `src/tools.c:5925-6009` (`parse_line`): double quotes process `\`
+//!   escapes (`\"`, `\\`, `\'`, `\ `, `\#`, `\$`, `\t`, `\n`, `\r`), while
+//!   single quotes are literal.
+//! - `src/cfgparse-listen.c:2572-2652, 3085` and `src/server.c:4426-4483`:
+//!   `server-template` shares `parse_server` (3 positional arguments before
+//!   options; `server` takes 2; `bind` takes 1; `default-server` takes 0), and
+//!   `bind_kw_list` / `srv_kw_list` give every non-TLS 1-argument option whose
+//!   value must be skipped so it is never misread as a TLS keyword.
+//! - A leading UTF-8 BOM is stripped without shifting byte offsets.
 //!
 //! Every TLS keyword ends as a fact, a listed fact (Q-E31) or one of
 //! [`NOT_ALGORITHMS`]; see the crate docs.
 
 use crate::common::{Draft, limited_text, offset};
-use crate::values::{Token, bound, groups, reason, selector, suites};
+use crate::values::{Token, bound, charge_values, groups, reason, selector, suites};
 use fx_core::{
     ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, ProtocolVersion, Setting,
     UnresolvedReason,
@@ -63,12 +73,174 @@ const VALUE_OPTIONS: &[&str] = &[
     "ssl-max-ver",
 ];
 
+/// Non-TLS 1-argument `bind` options from HAProxy `4a39848` (`bind_kw_list`
+/// across `src/{cfgparse,cfgparse-quic,cfgparse-ssl,cfgparse-tcp,cfgparse-unix,
+/// cli,ech,listener}.c`). Sorted for binary search; their argument is skipped
+/// so `bind :443 name curves ssl-min-ver TLSv1.0` does not read `curves` as an
+/// option keyword.
+const BIND_SKIP_ONE: &[&str] = &[
+    "accept-netscaler-cip",
+    "alpn",
+    "backlog",
+    "ca-file",
+    "ca-ignore-err",
+    "ca-sign-file",
+    "ca-sign-pass",
+    "ca-verify-file",
+    "cc",
+    "crl-file",
+    "crt",
+    "crt-ignore-err",
+    "crt-list",
+    "default-crt",
+    "ech",
+    "expose-fd",
+    "gid",
+    "group",
+    "guid-prefix",
+    "http-hardening",
+    "id",
+    "idle-ping",
+    "interface",
+    "ktls",
+    "label",
+    "level",
+    "maxconn",
+    "mode",
+    "mss",
+    "name",
+    "namespace",
+    "nbconn",
+    "nice",
+    "npn",
+    "process",
+    "proto",
+    "quic-cc-algo",
+    "quic-socket",
+    "severity-output",
+    "shards",
+    "tcp-md5sig",
+    "tcp-ss",
+    "tcp-ut",
+    "thread",
+    "tls-ticket-keys",
+    "uid",
+    "user",
+    "verify",
+];
+
+/// Non-TLS 1-argument `server` / `default-server` / `server-template` options
+/// from HAProxy `4a39848` (`srv_kw_list` across `src/{cfgparse,cfgparse-quic,
+/// cfgparse-ssl,cfgparse-tcp,check,server,tcpcheck}.c`, plus `source` whose
+/// first argument is its address). Sorted for binary search.
+const SERVER_SKIP_ONE: &[&str] = &[
+    "addr",
+    "agent-addr",
+    "agent-inter",
+    "agent-port",
+    "agent-send",
+    "alpn",
+    "ca-file",
+    "cc",
+    "check-alpn",
+    "check-pool-conn-name",
+    "check-proto",
+    "check-sni",
+    "cookie",
+    "crl-file",
+    "crt",
+    "downinter",
+    "error-limit",
+    "fall",
+    "fastinter",
+    "from",
+    "guid",
+    "hash-key",
+    "healthcheck",
+    "http-hardening",
+    "id",
+    "idle-ping",
+    "init-addr",
+    "init-state",
+    "inter",
+    "ktls",
+    "log-bufsize",
+    "log-proto",
+    "max-reuse",
+    "maxconn",
+    "maxqueue",
+    "minconn",
+    "namespace",
+    "npn",
+    "observe",
+    "on-error",
+    "on-marked-down",
+    "on-marked-up",
+    "pool-conn-name",
+    "pool-low-conn",
+    "pool-max-conn",
+    "pool-purge-delay",
+    "port",
+    "proto",
+    "proxy-v2-options",
+    "quic-cc-algo",
+    "redir",
+    "resolve-net",
+    "resolve-opts",
+    "resolve-prefer",
+    "resolvers",
+    "rise",
+    "shard",
+    "slowstart",
+    "sni",
+    "socks4",
+    "source",
+    "tcp-md5sig",
+    "tcp-ut",
+    "track",
+    "verify",
+    "verifyhost",
+    "weight",
+    "ws",
+];
+
 fn is_global_tls(word: &str) -> bool {
     word.starts_with("ssl-") || word.starts_with("tune.ssl.")
 }
 
 fn is_proxy_line(word: &str) -> bool {
-    matches!(word, "bind" | "server" | "default-server")
+    matches!(word, "bind" | "server" | "default-server" | "server-template")
+}
+
+/// Number of positional arguments before options (`cfgparse-listen.c:2652`,
+/// `server.c:3777-3953`).
+fn proxy_prefix_args(line: &str) -> usize {
+    match line {
+        "bind" => 1,
+        "server" => 2,
+        "server-template" => 3,
+        _ => 0,
+    }
+}
+
+fn takes_ignored_arg(line: &str, name: &str) -> bool {
+    let table = if line == "bind" { BIND_SKIP_ONE } else { SERVER_SKIP_ONE };
+    table.binary_search(&name).is_ok()
+}
+
+fn has_proxy_tls_option(line: &str, args: &[Token<'_>]) -> bool {
+    let mut i = proxy_prefix_args(line);
+    while let Some(opt) = args.get(i) {
+        let name = opt.text.as_ref();
+        if VALUE_OPTIONS.contains(&name) || switch(name).is_some() {
+            return true;
+        }
+        i += 1;
+        if takes_ignored_arg(line, name) {
+            i += 1;
+        }
+    }
+    false
 }
 
 impl Extractor for HaproxyCfg {
@@ -81,21 +253,44 @@ impl Extractor for HaproxyCfg {
     }
 
     /// A text file named `*.cfg` or `haproxy.cfg*` with a global TLS keyword
-    /// or a `bind`/`server` line carrying a TLS option.
+    /// or a `bind`/`server`/`default-server`/`server-template` line carrying a
+    /// TLS option.
     fn accepts(&self, file: &FileInput<'_>) -> bool {
         let name = file.path().as_str().rsplit('/').next().unwrap_or_default();
         if !file.is_text() || !(name.ends_with(".cfg") || name.starts_with("haproxy.cfg")) {
             return false;
         }
-        file.bytes().split(|&b| b == b'\n').any(|line| {
-            let mut words = line
-                .split(u8::is_ascii_whitespace)
-                .filter(|w| !w.is_empty())
-                .map(|w| std::str::from_utf8(w).unwrap_or_default());
-            match words.next() {
-                Some(w) if is_global_tls(w) => true,
-                Some(w) if is_proxy_line(w) => words.any(|o| VALUE_OPTIONS.contains(&o) || switch(o).is_some()),
-                Some(_) | None => false,
+        let bytes = file.bytes().strip_prefix(b"\xef\xbb\xbf").unwrap_or(file.bytes());
+        bytes.split(|&b| b == b'\n').any(|raw| {
+            let trimmed = raw.trim_ascii_start();
+            let first_len = trimmed
+                .iter()
+                .position(u8::is_ascii_whitespace)
+                .unwrap_or(trimmed.len());
+            let Ok(first) = std::str::from_utf8(trimmed.get(..first_len).unwrap_or_default()) else {
+                return false;
+            };
+            if is_global_tls(first) {
+                return true;
+            }
+            if !is_proxy_line(first) {
+                return false;
+            }
+            let Ok(line) = std::str::from_utf8(raw) else {
+                return false;
+            };
+            match words(line, 0) {
+                Ok(toks) => toks
+                    .split_first()
+                    .is_some_and(|(_, args)| has_proxy_tls_option(first, args)),
+                // Broken quoting on a proxy line that mentions a TLS option:
+                // accept so `extract` reports it `malformed` instead of skipping.
+                Err(_) => raw
+                    .split(u8::is_ascii_whitespace)
+                    .filter(|w| !w.is_empty())
+                    .skip(1 + proxy_prefix_args(first))
+                    .filter_map(|w| std::str::from_utf8(w).ok())
+                    .any(|o| VALUE_OPTIONS.contains(&o) || switch(o).is_some()),
             }
         })
     }
@@ -103,8 +298,11 @@ impl Extractor for HaproxyCfg {
     fn extract(&self, sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), ExtractError> {
         let text = limited_text(sink.file().bytes(), limits)?;
         let mut budget = limits.max_nodes;
-        let mut start = 0;
-        for raw in text.split('\n') {
+        let (body, mut start) = match text.strip_prefix('\u{feff}') {
+            Some(rest) => (rest, 3),
+            None => (text, 0),
+        };
+        for raw in body.split('\n') {
             let line_start = start;
             start += raw.len() + 1;
             let words = words(raw, line_start)?;
@@ -114,6 +312,7 @@ impl Extractor for HaproxyCfg {
             budget = budget
                 .checked_sub(1)
                 .ok_or(ExtractError::LimitExceeded(LimitKind::Nodes))?;
+            charge_values(&mut budget, args)?;
             let keyword = first.text.as_ref();
             if is_proxy_line(keyword) {
                 options(sink, keyword, args)?;
@@ -158,9 +357,10 @@ fn global(sink: &mut FactSink<'_>, first: &Token<'_>, args: &[Token<'_>]) -> Res
     }
 }
 
-/// The TLS options of a `bind`, `server` or `default-server` line.
+/// The TLS options of a `bind`, `server`, `default-server` or
+/// `server-template` line.
 fn options(sink: &mut FactSink<'_>, line: &str, args: &[Token<'_>]) -> Result<(), ExtractError> {
-    let mut i = 0;
+    let mut i = proxy_prefix_args(line);
     while let Some(opt) = args.get(i) {
         let name = opt.text.as_ref();
         let d = Draft::new("haproxy", name, opt.range.clone());
@@ -171,20 +371,21 @@ fn options(sink: &mut FactSink<'_>, line: &str, args: &[Token<'_>]) -> Result<()
             continue;
         }
         i += 1;
-        if !VALUE_OPTIONS.contains(&name) {
-            continue;
-        }
-        let Some(value) = args.get(i) else {
-            d.listed(sink, &opt.range, UnresolvedReason::UnsupportedSyntax, None)?;
-            continue;
-        };
-        i += 1;
-        match name {
-            "curves" | "ecdhe" => groups(sink, &d, value)?,
-            "ciphersuites" => suites(sink, &d, value)?,
-            "ciphers" => selector(sink, &d, value)?,
-            // sigalgs, client-sigalgs.
-            _ => d.listed(sink, &opt.range, reason(&value.text), None)?,
+        if VALUE_OPTIONS.contains(&name) {
+            let Some(value) = args.get(i) else {
+                d.listed(sink, &opt.range, UnresolvedReason::UnsupportedSyntax, None)?;
+                continue;
+            };
+            i += 1;
+            match name {
+                "curves" | "ecdhe" => groups(sink, &d, value)?,
+                "ciphersuites" => suites(sink, &d, value)?,
+                "ciphers" => selector(sink, &d, value)?,
+                // sigalgs, client-sigalgs.
+                _ => d.listed(sink, &opt.range, reason(&value.text), None)?,
+            }
+        } else if takes_ignored_arg(line, name) {
+            i += 1;
         }
     }
     Ok(())
@@ -266,14 +467,58 @@ fn words(line: &str, at: usize) -> Result<Vec<Token<'_>>, ExtractError> {
                     text.extend(next);
                     i += 1 + next.map_or(0, char::len_utf8);
                 }
-                b'"' | b'\'' => {
+                b'\'' => {
                     plain = false;
                     let close = b[i + 1..]
                         .iter()
-                        .position(|&x| x == c)
+                        .position(|&x| x == b'\'')
                         .ok_or(ExtractError::Malformed { at: offset(at + i) })?;
                     text.push_str(line.get(i + 1..i + 1 + close).unwrap_or_default());
                     i += close + 2;
+                }
+                b'"' => {
+                    plain = false;
+                    let mut j = i + 1;
+                    loop {
+                        match b.get(j) {
+                            Some(b'"') => {
+                                i = j + 1;
+                                break;
+                            }
+                            Some(b'\\') => match b.get(j + 1) {
+                                Some(&esc @ (b'"' | b'\\' | b'\'' | b' ' | b'#' | b'$')) => {
+                                    text.push(char::from(esc));
+                                    j += 2;
+                                }
+                                Some(b't') => {
+                                    text.push('\t');
+                                    j += 2;
+                                }
+                                Some(b'n') => {
+                                    text.push('\n');
+                                    j += 2;
+                                }
+                                Some(b'r') => {
+                                    text.push('\r');
+                                    j += 2;
+                                }
+                                Some(_) => {
+                                    text.push('\\');
+                                    j += 1;
+                                }
+                                None => return Err(ExtractError::Malformed { at: offset(at + i) }),
+                            },
+                            Some(_) => {
+                                let run = b[j..]
+                                    .iter()
+                                    .position(|x| matches!(x, b'"' | b'\\'))
+                                    .map_or(b.len(), |n| j + n);
+                                text.push_str(line.get(j..run).unwrap_or_default());
+                                j = run;
+                            }
+                            None => return Err(ExtractError::Malformed { at: offset(at + i) }),
+                        }
+                    }
                 }
                 _ => {
                     let run = b[i..]
@@ -294,5 +539,23 @@ fn words(line: &str, at: usize) -> Result<Vec<Token<'_>>, ExtractError> {
                 Cow::Owned(text)
             },
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skip_tables_are_sorted_and_disjoint_from_tls_options() {
+        for table in [BIND_SKIP_ONE, SERVER_SKIP_ONE] {
+            for pair in table.windows(2) {
+                assert!(pair[0] < pair[1], "unsorted skip table: {} >= {}", pair[0], pair[1]);
+            }
+            for &kw in table {
+                assert!(!VALUE_OPTIONS.contains(&kw), "{kw} is in both skip and VALUE_OPTIONS");
+                assert!(switch(kw).is_none(), "{kw} is in both skip and switch");
+            }
+        }
     }
 }
