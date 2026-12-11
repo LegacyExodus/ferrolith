@@ -45,6 +45,9 @@ kebab_enum! {
         Malformed => "malformed",
         /// An extractor broke the contract: a bug to fix.
         ContractViolation => "contract-violation",
+        /// Text in an encoding the extractors do not read, such as UTF-16
+        /// with a byte order mark (schema 1.2, audit GA-17).
+        UnsupportedEncoding => "unsupported-encoding",
     }
 }
 
@@ -63,7 +66,8 @@ impl SkipReason {
             | SkipReason::Unreadable
             | SkipReason::UnrepresentablePath
             | SkipReason::NormalizationCollision
-            | SkipReason::ChangedDuringScan => Outcome::Skipped,
+            | SkipReason::ChangedDuringScan
+            | SkipReason::UnsupportedEncoding => Outcome::Skipped,
         }
     }
 }
