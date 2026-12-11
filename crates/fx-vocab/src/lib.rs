@@ -137,14 +137,22 @@ fn counts(text: &[u8], start: usize, end: usize, boundary: Boundary) -> bool {
     }
 }
 
-/// A word starts after a character that is neither a letter nor a digit, or
-/// at a camelCase hump (`isRsa`). A digit before it means it is inside a
-/// number or hex literal (`0x5c` is not the JOSE `x5c`).
+/// A word starts after a character that is neither a letter nor a digit, at a
+/// camelCase hump (`isRsa`), at an acronym-to-TitleCase boundary
+/// (`HTTPTlsConfig`, `EVPRsaKey`), or at a digit-to-uppercase boundary
+/// (`http2Tls`). A digit before a lowercase letter still sits inside a number
+/// or hex literal (`0x5c` is not the JOSE `x5c`).
 fn starts_word(text: &[u8], start: usize) -> bool {
     let Some(prev) = start.checked_sub(1).map(|i| text[i]) else {
         return true;
     };
-    !prev.is_ascii_alphanumeric() || (prev.is_ascii_lowercase() && text[start].is_ascii_uppercase())
+    let cur = text[start];
+    !prev.is_ascii_alphanumeric()
+        || (prev.is_ascii_lowercase() && cur.is_ascii_uppercase())
+        || (prev.is_ascii_digit() && cur.is_ascii_uppercase())
+        || (prev.is_ascii_uppercase()
+            && cur.is_ascii_uppercase()
+            && text.get(start + 1).is_some_and(u8::is_ascii_lowercase))
 }
 
 /// A word ends before a non-letter, or before a camelCase hump (`rsaKey`).
@@ -165,10 +173,26 @@ mod tests {
             counts(s.as_bytes(), start, start + term.len(), Boundary::Word)
         };
         for yes in [
-            "RSA", "rsa", "'rsa'", "rsa_key", "rsa-oaep", "RSA2048", "isRsa", "getRSA", "rsaKey", "RSAKey",
+            "RSA",
+            "rsa",
+            "'rsa'",
+            "rsa_key",
+            "rsa-oaep",
+            "RSA2048",
+            "isRsa",
+            "getRSA",
+            "getRSAKey",
+            "rsaKey",
+            "RSAKey",
+            "EVPRsaKey",
+            "http2Rsa",
         ] {
             assert!(word(yes, "rsa"), "{yes}");
         }
+        assert!(counts(b"HTTPTlsConfig", 4, 7, Boundary::Prefix));
+        assert!(counts(b"http2Tls", 5, 8, Boundary::Prefix));
+        assert!(!counts(b"UNIVERSAL", 5, 8, Boundary::Word));
+        assert!(!counts(b"UNIVERSAL", 5, 8, Boundary::Prefix));
         for no in ["universal", "traversal", "parsable", "getrsakey", "ISRSA"] {
             assert!(!word(no, "rsa"), "{no}");
         }
