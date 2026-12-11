@@ -30,8 +30,9 @@ pub(crate) fn key(oid: &str) -> Option<Key> {
         // X.500's id-ea-rsa (2.5.8.1.1) holds an RSAPublicKey too: OpenSSL
         // names it "rsa" (objects.txt) and reads the key as RSA.
         "1.2.840.113549.1.1.1" | "1.2.840.113549.1.1.10" | "2.5.8.1.1" => Key::Rsa,
+        // OIW's dsaEncryption-old: OpenSSL aliases it to DSA (crypto/dsa/dsa_ameth.c).
+        "1.2.840.10040.4.1" | "1.3.14.3.2.12" => Key::Dsa,
         "1.2.840.10045.2.1" => Key::Ec,
-        "1.2.840.10040.4.1" => Key::Dsa,
         "1.2.840.10046.2.1" => Key::Dh,
         other => Key::Fixed(fixed(other)?),
     })
@@ -103,15 +104,17 @@ pub(crate) enum Signature {
 
 pub(crate) const MTC_PROOF: &str = "1.3.6.1.5.5.7.6.67";
 
-/// Signature AlgorithmIdentifiers, as OpenSSL names them (crypto/objects/
-/// objects.txt at fc9cc249): PKCS #1 (`pkcs1 2` to `16`), ANSI X9.62 and
-/// X9.57, and NIST's `sigAlgs` arc 2.16.840.1.101.3.4.3 (1 to 16 here; 17 on
-/// are the algorithms [`fixed`] names).
+/// Signature AlgorithmIdentifiers: every one that OpenSSL's
+/// crypto/objects/obj_xref.txt (fc9cc249) pairs with an RSA, DSA or ECDSA key
+/// (PKCS #1 `pkcs1 2` to `16`, ANSI X9.62 and X9.57, OIW, NIST's `sigAlgs`
+/// 2.16.840.1.101.3.4.3.1 to 16; 17 on are the algorithms [`fixed`] names).
+/// GOST and SM2 signatures are left out: the registry names neither.
 pub(crate) fn signature(oid: &str) -> Option<Signature> {
     use Hash::{FromPssParams, Internal, Known, Unregistered};
     let s = |alg, hash| Signature::Known(alg, hash);
     Some(match oid {
         "1.2.840.113549.1.1.2" => s("rsa", Unregistered("md2")),
+        "1.2.840.113549.1.1.3" => s("rsa", Known("md4")),
         "1.2.840.113549.1.1.4" => s("rsa", Known("md5")),
         "1.2.840.113549.1.1.5" => s("rsa", Known("sha-1")),
         "1.2.840.113549.1.1.14" => s("rsa", Known("sha-224")),
@@ -122,11 +125,22 @@ pub(crate) fn signature(oid: &str) -> Option<Signature> {
         "1.2.840.113549.1.1.16" => s("rsa", Known("sha-512/256")),
         "1.2.840.113549.1.1.10" => s("rsa", FromPssParams),
         "1.2.840.10045.4.1" => s("ecdsa", Known("sha-1")),
+        // The hash is the key's recommended one, or in the parameters: not read.
+        "1.2.840.10045.4.2" => s("ecdsa", Unregistered("ecdsa-with-recommended")),
+        "1.2.840.10045.4.3" => s("ecdsa", Unregistered("ecdsa-with-specified")),
         "1.2.840.10045.4.3.1" => s("ecdsa", Known("sha-224")),
         "1.2.840.10045.4.3.2" => s("ecdsa", Known("sha-256")),
         "1.2.840.10045.4.3.3" => s("ecdsa", Known("sha-384")),
         "1.2.840.10045.4.3.4" => s("ecdsa", Known("sha-512")),
         "1.2.840.10040.4.3" => s("dsa", Known("sha-1")),
+        // OIW and older arcs, as obj_xref.txt pairs them with a hash and a key.
+        "1.3.14.3.2.3" => s("rsa", Known("md5")),
+        "1.3.14.3.2.15" => s("rsa", Unregistered("sha-0")),
+        "1.3.14.3.2.29" => s("rsa", Known("sha-1")),
+        "1.3.14.3.2.13" => s("dsa", Unregistered("sha-0")),
+        "1.3.14.3.2.27" => s("dsa", Known("sha-1")),
+        "1.3.36.3.3.1.2" => s("rsa", Known("ripemd-160")),
+        "2.5.8.3.100" => s("rsa", Unregistered("mdc2")),
         "2.16.840.1.101.3.4.3.1" => s("dsa", Known("sha-224")),
         "2.16.840.1.101.3.4.3.2" => s("dsa", Known("sha-256")),
         "2.16.840.1.101.3.4.3.3" => s("dsa", Known("sha-384")),
@@ -205,7 +219,21 @@ mod tests {
         }
         for sig in (1..=16)
             .map(|n| format!("2.16.840.1.101.3.4.3.{n}"))
-            .chain([2, 4, 5, 11, 12, 13, 14, 15, 16].map(|n| format!("1.2.840.113549.1.1.{n}")))
+            .chain([2, 3, 4, 5, 11, 12, 13, 14, 15, 16].map(|n| format!("1.2.840.113549.1.1.{n}")))
+            .chain(
+                [
+                    "1.3.14.3.2.3",
+                    "1.3.14.3.2.15",
+                    "1.3.14.3.2.29",
+                    "1.3.14.3.2.13",
+                    "1.3.14.3.2.27",
+                    "1.3.36.3.3.1.2",
+                    "2.5.8.3.100",
+                    "1.2.840.10045.4.2",
+                    "1.2.840.10045.4.3",
+                ]
+                .map(String::from),
+            )
             .chain(
                 [
                     "1.2.840.10045.4.1",
@@ -236,6 +264,39 @@ mod tests {
         for id in ids {
             assert!(AlgorithmId::new(&id).is_ok(), "{id} is not registered");
         }
+    }
+
+    /// OpenSSL's obj_xref.txt pairs (signature, hash, key) for the arcs before
+    /// NIST's, as `openssl list -objects` gives their OIDs (3.5.9).
+    #[test]
+    fn older_signatures_follow_openssl_xref() {
+        for (oid, family, hash) in [
+            ("1.2.840.113549.1.1.3", "rsa", Some("md4")),
+            ("1.3.14.3.2.3", "rsa", Some("md5")),
+            ("1.3.14.3.2.15", "rsa", None), // SHA-0: no registry id
+            ("1.3.14.3.2.29", "rsa", Some("sha-1")),
+            ("1.3.14.3.2.13", "dsa", None),
+            ("1.3.14.3.2.27", "dsa", Some("sha-1")),
+            ("1.3.36.3.3.1.2", "rsa", Some("ripemd-160")),
+            ("2.5.8.3.100", "rsa", None), // MDC-2: no registry id
+            ("1.2.840.10045.4.2", "ecdsa", None),
+            ("1.2.840.10045.4.3", "ecdsa", None),
+        ] {
+            match signature(oid) {
+                Some(Signature::Known(alg, h)) => {
+                    assert_eq!(alg, family, "{oid}");
+                    match (h, hash) {
+                        (Hash::Known(got), Some(want)) => assert_eq!(got, want, "{oid}"),
+                        (Hash::Unregistered(_), None) => {}
+                        (Hash::Known(_) | Hash::Unregistered(_) | Hash::FromPssParams | Hash::Internal, _) => {
+                            panic!("{oid}: hash {hash:?}")
+                        }
+                    }
+                }
+                Some(Signature::MtcProof) | None => panic!("{oid} is not named"),
+            }
+        }
+        assert!(matches!(key("1.3.14.3.2.12"), Some(Key::Dsa)), "OIW dsaEncryption-old");
     }
 
     /// NIST's signature arc, by family: DSA 1 to 8, ECDSA 9 to 12, RSA 13 to
