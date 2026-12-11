@@ -364,3 +364,31 @@ fn verify_finds_every_kind_of_change() {
     );
     let _ = std::fs::remove_dir_all(t);
 }
+
+/// A-42 (audit GA-01, GA-02): `tls-pq-off` judges each directive's group
+/// list on its own. Run through the real extractor, so the directive spans
+/// it writes are what the assessment groups by.
+#[test]
+fn tls_pq_off_judges_each_server_block_through_the_extractor() {
+    let t = temp("pq-lists");
+    let root = t.join("repo");
+    std::fs::create_dir_all(&root).expect("create");
+    let conf = "server {\n    ssl_ecdh_curve X25519MLKEM768:X25519;\n}\nserver {\n    ssl_ecdh_curve secp384r1;\n}\nserver {\n    ssl_ecdh_curve X25519Kyber768Draft00:X25519;\n}\n";
+    std::fs::write(root.join("nginx.conf"), conf).expect("write");
+    scan(&root, &t.join("out"), &opts(1)).expect("scan");
+    let findings = std::fs::read_to_string(t.join("out").join("findings.ndjson")).expect("findings");
+    let mut got: Vec<(u64, String, usize)> = findings
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).expect("JSON"))
+        .filter(|f| f["rule"] == "tls-pq-off")
+        .map(|f| {
+            let line = f["span"]["lines"]["start"]["line"].as_u64().expect("a line");
+            let facts = f["evidence"]["facts"].as_array().expect("facts").len();
+            (line, f["compliance"].as_str().expect("text").to_owned(), facts)
+        })
+        .collect();
+    got.sort();
+    let want = [(2, "compliant", 2), (5, "non-compliant", 1), (8, "non-compliant", 2)];
+    assert_eq!(got, want.map(|(l, c, n)| (l, c.to_owned(), n)));
+    let _ = std::fs::remove_dir_all(t);
+}
