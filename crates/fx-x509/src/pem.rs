@@ -142,7 +142,9 @@ pub(crate) fn blocks(text: &[u8]) -> (Vec<Block>, Option<usize>) {
                 stray.get_or_insert(o);
             }
         }
-        from = m.end;
+        // A marker's closing dashes may open the next one: two blocks joined
+        // on one dash run are both read.
+        from = m.end.saturating_sub(DASHES.len());
     }
     if let Some((o, _, _)) = open {
         stray.get_or_insert(o);
@@ -174,12 +176,9 @@ pub(crate) fn base64(text: &[u8], max: usize) -> Option<Vec<u8>> {
             }
             b' ' | b'\t' | b'\r' | b'\n' => continue,
             b'\\' => match b.get(i) {
-                Some(b'n' | b'r' | b'\n') => {
+                // A CR's LF, if any, is whitespace.
+                Some(b'n' | b'r' | b'\n' | b'\r') => {
                     i += 1;
-                    continue;
-                }
-                Some(b'\r') => {
-                    i += if b.get(i + 1) == Some(&b'\n') { 2 } else { 1 };
                     continue;
                 }
                 Some(b'/') => {
@@ -286,6 +285,8 @@ mod tests {
             ("TW\",,\"Fu", "two commas"),
             ("TW\" +,\"Fu", "a plus and a comma"),
             ("TW\\tFu", "another escape"),
+            ("TW\\ Fu", "an escaped blank"),
+            ("TWFu\"", "a quote that closes nothing"),
             ("TW\\", "a backslash at the end"),
         ] {
             assert_eq!(base64(text, 10), None, "{why}");
@@ -312,13 +313,27 @@ mod tests {
         assert_eq!(found(&comment), (vec!["AAAA"], Some(11)), "the mention is reported");
         let cut = format!("{B}\nAA\n{B}\nBBBB\n{E}\n{B}\nCC");
         assert_eq!(found(&cut), (vec!["BBBB"], Some(0)), "cut short, twice");
+        let twice = format!("{B}\nAA\n{B}\nBB\n{B}\nCCCC\n{E}");
+        assert_eq!(found(&twice), (vec!["CCCC"], Some(0)), "the first stray is reported");
+        let joined = format!("{B}\nAAAA\n-----END CERTIFICATE-----BEGIN CERTIFICATE-----\nBBBB\n{E}");
+        assert_eq!(
+            found(&joined),
+            (vec!["AAAA", "BBBB"], None),
+            "two blocks on one dash run"
+        );
         let other = format!("{B}\nAA\n-----END TRUSTED CERTIFICATE-----\n{B}\nBB\n{E}");
         assert_eq!(found(&other), (vec!["BB"], Some(0)), "an END with another label");
         let key = format!("{B}\nAA\n-----BEGIN PRIVATE KEY-----\nKK\n-----END PRIVATE KEY-----\n{E}");
         assert_eq!(found(&key), (vec![], Some(0)), "a key's BEGIN inside");
         let label = "-----BEGIN CERTIFICATE\n-----\nAA\n-----END CERTIFICATE\n-----";
         assert_eq!(found(label), (vec![], None), "a label across lines is no marker");
-        for bad in ["certificate", "CERT  X", "CERT-", " CERT", "A\"B"] {
+        let lower = format!("{B}\n-----BEGIN not a label-----\nAAAA\n{E}");
+        assert_eq!(
+            found(&lower).1,
+            None,
+            "a lower-case label is no marker, so the block stays open"
+        );
+        for bad in ["certificate", "CERT  X", "CERT-", " CERT", "A\"B", "A_B", "A\nB"] {
             assert!(!is_label(bad.as_bytes()), "{bad}");
         }
         for good in [
@@ -337,6 +352,9 @@ mod tests {
         assert!(has_certificate(comment.as_bytes()));
         assert!(!has_certificate(b"-----BEGIN PRIVATE KEY----- -----BEGIN CERT"));
         assert!(has_certificate(b"x-----BEGIN X509 CERTIFICATE-----"));
+        assert!(has_certificate(
+            b"-----BEGIN PRIVATE KEY-----\n-----BEGIN CERTIFICATE-----"
+        ));
     }
 
     #[test]

@@ -6,7 +6,7 @@ X.509 certificates, read from the file's bytes alone with a strict, bounded DER 
 
 | Files | How |
 |---|---|
-| Any text file with a certificate PEM label (`CERTIFICATE`, `X509 CERTIFICATE`, `TRUSTED CERTIFICATE`), in any encoding: PEM is ASCII, so the file need not be UTF-8 | Every block, RFC 7468. Whitespace between base64 lines is skipped, and so are `\n` and `\r` escapes and the seams between string literals (`"…" +` then `"…"` in JS, Go and Java; `"…" "…"` in Python and C), so a certificate inside source code is read too |
+| Any text file with a certificate PEM label (`CERTIFICATE`, `X509 CERTIFICATE`, `TRUSTED CERTIFICATE`), in any encoding: PEM is ASCII, so the file need not be UTF-8 | Every block, RFC 7468. A marker is `-----BEGIN <label>-----` or `-----END <label>-----` on one line, its label upper-case words; it may sit anywhere in a line, as in a source string. A certificate BEGIN opens a block and the next END with its label closes it, so a marker mentioned before a block never swallows it (OpenSSL's `PEM_read_bio` pairs them the same way). Two blocks joined on one dash run (`-----END CERTIFICATE-----BEGIN CERTIFICATE-----`) are both read. Between base64 lines these are skipped, so a certificate inside source code is read too: whitespace; the escapes `\n` and `\r`; `\` before a line break; JSON's `\/` (read as `/`); and seams between string literals (`"…" +` then `"…"` in JS, Go and Java; `"…" "…"` in Python and C; `"…",` then `"…"` in a C array; Python's `b`, `r` and `u` prefixes) |
 | A binary file named `*.der`, `*.cer`, `*.crt` or `*.cert` that starts like a certificate (RFC 5280 §4.1: a SEQUENCE holding a SEQUENCE that opens with a version or a serial number) | The first certificate. A key named `.der` is not a certificate (B-01b reads keys) |
 
 ## Facts per certificate
@@ -70,29 +70,33 @@ A certificate OpenSSL refuses or marks invalid is `malformed` too:
 - inner and outer signature algorithms that differ (§4.1.1.2);
 - a basicConstraints with more in it.
 
-A broken block is `malformed` at its BEGIN line, after every other certificate in the file has been read.
+A broken block is `malformed` at its BEGIN line, after every other certificate in the file has been read. So is a certificate BEGIN that opens no block: another BEGIN comes before its END, its END has another label, or no END follows. The file is listed at the first such line, and every block in it is still read.
 
 `tests/data/hostile/` holds one certificate per case: made by OpenSSL 3.5.9, edited as DER, with OpenSSL's verdict on each (`x509 -text`, `-pubkey`, `verify`) as the oracle. `ferrolith-workbench/tools/gen-x509-hostile-a46.mjs` makes them (blind audit GA-10, GA-15, GA-23, GA-28).
 
 ## Measurements
 
-**Recall census, 2026-12-11** (Track B's method: every PEM block and DER file in the corpus that Node's `X509Certificate` can read is checked against this crate's facts; OpenSSL 3.5.9 decides every disagreement). Rerun for A-46 from commit `c1c800c`; 19 corpus repositories in two tiers. The tool and its outputs are in the private workbench, not in this repository.
+**Recall census, 2026-12-11** (Track B's method: every PEM block and DER file in the corpus that Node's `X509Certificate` can read is checked against this crate's facts; OpenSSL 3.5.9 decides every disagreement). Rerun for A-47; 19 corpus repositories in two tiers. For A-47 the Node side finds blocks with A-47's rules, written again as regular expressions. The tool and its outputs are in the private workbench, not in this repository.
 
 | Tier | Files with certificates | Blocks | Node read | Agree with a fact | Node read, no fact | Disagreements |
 |---|---|---|---|---|---|---|
 | Small: 8 repositories | 134 | 206 | 204 | 203 | 1, in a file listed `malformed` (excused) | 0 |
-| Full: 11 repositories (OpenSSL, pyca, Boulder, Keycloak, strongSwan …) | 1,284 | 1,737 | 1,602 | 1,592 | 10, in files listed `malformed` (excused) | 0 |
+| Full: 11 repositories (OpenSSL, pyca, Boulder, Keycloak, strongSwan …) | 1,284 | 1,737 | 1,627 | 1,615 | 11, in files listed `malformed` (excused) | 1, explained below |
 
+- **A-47 reads 24 more certificates** (1,440 to 1,464 facts) and lists 6 fewer files (78 to 72):
+  - 23 are C string arrays in OpenSSL's tests (`crltest.c`, `ocsptest.c`, `x509_internal_test.c` and four more), 1 is in pyca's docs.
+  - The one disagreement is `kRSAModulusNeg` in `x509_internal_test.c`: a negative RSA modulus. This crate reads RSA with no size (A-46); Node says 512 bits. OpenSSL's own test expects `X509_get_pubkey` to fail on it (`EVP_R_DECODE_ERROR`), so this crate matches OpenSSL.
+  - The new excused certificate is OpenSSL's duplicate-extension test input (`EXFLAG_DUPLICATE`), refused as in A-46.
 - **A-46 lists 8 certificates `malformed` that were read before.** Each one can never verify:
   - 7 have inner and outer signature algorithms that differ: pyca's `mismatch_inner_outer_sig_algorithm.der` and three `rsa_pss_cert_*` vectors; SSLeay's 1995 `v1_cert.pem` (inner `md5WithRSAEncryption`, outer bare `md5`) and its copy in pyca's `ops.rs`; forge's certificate relabeled PSS "in the outer (unsigned) signatureAlgorithm only". OpenSSL fails them in `ossl_x509_verify_ex` (`X509_ALGOR_cmp`).
   - 1 has basicConstraints twice: pyca's `two_basic_constraints.pem`. OpenSSL marks it invalid.
 - The other 3 excused certificates were excused before: their validity or PEM padding is refused.
 
-- **Agreement** means the same certificate (SHA-256 fingerprint) in the same file, the same `not_after`, `ca` whenever Node says CA, and the same key family, size or curve. For 18 keys Node cannot name (X9.42 DH, SM2), the key is not compared.
+- **Agreement** means the same certificate (SHA-256 fingerprint) in the same file, the same `not_after`, `ca` whenever Node says CA, and the same key family, size or curve. For 19 keys Node cannot name (X9.42 DH, SM2), the key is not compared.
 - **Curves outside the registry stay unresolved, by design.** P-192 (`prime192v1`), `sect283k1` and SM2 name curves the registry does not hold, so the key is unresolved, never guessed (ADR-0009 §2). OpenSSL 3.5.9 confirms each curve. The census counts that as agreement only when Node cannot name a registry curve either, so a registry curve lost to "unresolved" still shows as a disagreement.
 - **Rust reads 3 certificates that Node and OpenSSL 3.5.9 both refuse:** pyca test vectors with malformed names (`invalid_utf8_common_name.pem`, `long-form-name-attribute.pem`, `name_attribute_unsupported_tag.pem`). Their keys (RSA 2048, RSA 2048, ECDSA P-256) and dates are intact, so they stay in the inventory.
 - **45 blocks Node cannot read are not certificates:** encrypted or unusual PKCS#8 keys, DH and DSA parameters, OCSP requests and responses, CMS messages, SCT pre-certificates and PKCS#7 bundles. Keys are B-01b; the certificates inside PKCS#7 bundles (`amazon-roots.der`, `authenticode.der`) are proposed as B-01c.
-- **Mutation:** B-01a: 50 of 52 hand mutants of this crate are caught (not rerun after A-37); the other 2 are equivalent, each with the reason in the tool (an indefinite length is refused by the short-form check at the same byte; no role reads `keyUsage` bit 8, `decipherOnly`). A-37: 20 of 20 hand mutants of the self-signed test, the key identifiers and the OID tables are caught. A-46: 34 of 34 hand mutants of the hostile-certificate checks are caught, and the four new hostile tests fail on the code before A-46. The B-01a and A-37 mutants were not rerun after A-46. cargo-mutants has not run on this crate yet.
+- **Mutation:** B-01a: 50 of 52 hand mutants of this crate are caught (not rerun after A-37); the other 2 are equivalent, each with the reason in the tool (an indefinite length is refused by the short-form check at the same byte; no role reads `keyUsage` bit 8, `decipherOnly`). A-37: 20 of 20 hand mutants of the self-signed test, the key identifiers and the OID tables are caught. A-46: 34 of 34 hand mutants of the hostile-certificate checks are caught, and the four new hostile tests fail on the code before A-46. A-47: 29 of 29 hand mutants of the PEM markers, pairing and source-code idioms are caught. The first run left 8 alive: 6 got a test, 1 (a skipped escaped CRLF) was equivalent, so its code was simplified away, and 1 showed two blocks joined on one dash run dropped in silence, now read. The B-01a and A-37 mutants were not rerun after A-46. cargo-mutants has not run on this crate yet.
 - **On real repositories:** through the pipeline, this crate added 2,416 `certificate` and 7,113 `crypto-use` facts to the 26-repository corpus (17,030 facts before, 26,559 after). No earlier fact was lost, and the outputs were byte-identical at 16 and 5 threads.
 
 ## Not verified
@@ -101,4 +105,5 @@ A broken block is `malformed` at its BEGIN line, after every other certificate i
 - `self_issued` compares the issuer and subject names byte for byte. RFC 5280 §7.1 also matches names that differ only in encoding, so such a root reads as not self-issued.
 - Certificates inside PKCS#7 (`.p7b`), PKCS#12 (`.p12`, `.pfx`) and Java keystores: not read yet.
 - Strings joined in other ways (a comment inside the seam, `concat()`, `join`, template interpolation) do not decode as one block. They are listed `malformed`, never silent.
+- A BEGIN marker written as plain text (Kubernetes' `certreload_test.go` searches for `"-----BEGIN CERTIFICATE-----"`) looks the same as a cut block. Such a file is listed `malformed`, and its certificates are still read.
 - A DH key under PKCS#3's `dhKeyAgreement` OID (1.2.840.113549.1.3.1) instead of X9.42's `dhpublicnumber` (RFC 3279 §2.3.3) is `unknown-oid`, unresolved but kept.
