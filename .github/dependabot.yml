@@ -16,3 +16,38 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
+
+  # The manifests under probes/ are test input for fx-deps: old and vulnerable
+  # versions are pinned on purpose, and each probe's expect.toml names them.
+  # Nothing installs them. Ignoring every dependency there also stops security
+  # update PRs (the `ignore` option applies to both kinds of update).
+  - package-ecosystem: cargo
+    directories: ["/probes/**"]
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+  - package-ecosystem: pip
+    directories: ["/probes/**"]
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+  - package-ecosystem: uv
+    directories: ["/probes/**"]
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+  - package-ecosystem: npm
+    directories: ["/probes/**"]
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+  - package-ecosystem: gomod
+    directories: ["/probes/**"]
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
