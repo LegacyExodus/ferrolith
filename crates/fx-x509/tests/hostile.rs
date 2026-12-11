@@ -2,7 +2,10 @@
 //! broken input is malformed at its byte with every other certificate still
 //! read, and no input panics or gives two answers.
 
-use fx_core::{ExtractError, Extractor, Fact, FactSink, FileInput, LimitKind, Limits, PathClass, Payload, RelPath};
+use fx_core::{
+    Confidence, ExtractError, Extractor, Fact, FactSink, FileInput, LimitKind, Limits, ParamName, ParamValue,
+    PathClass, Payload, RelPath, Resolved,
+};
 use fx_x509::X509Cert;
 use proptest::prelude::*;
 
@@ -171,6 +174,201 @@ fn broken_der_is_malformed_never_a_panic() {
         run("a.der", &deep, &LIMITS),
         Err(ExtractError::Malformed { .. })
     ));
+}
+
+/// A certificate from `tests/data/hostile`, made by OpenSSL 3.5.9 and edited
+/// as DER by the workbench's `gen-x509-hostile-a46.mjs`, which prints what
+/// OpenSSL says of each file: the oracle for these tests (audit A-46).
+fn hostile(name: &str) -> Result<Vec<Fact>, ExtractError> {
+    let raw = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data/hostile")
+            .join(name),
+    )
+    .expect("the file exists");
+    run(name, &raw, &LIMITS)
+}
+
+fn param(params: &std::collections::BTreeMap<ParamName, Resolved<ParamValue>>, key: &str) -> Option<String> {
+    let (_, v) = params.iter().find(|(k, _)| k.as_str() == key)?;
+    v.value.as_ref().map(|v| match v {
+        ParamValue::Text(t) => t.as_str().to_owned(),
+        ParamValue::Int(n) => n.to_string(),
+    })
+}
+
+/// One line per use, sorted: the field, the algorithm or `?reason`, the role or
+/// `?`, then the `oid` and `key-bits` parameters when present.
+fn uses(facts: &[Fact]) -> Vec<String> {
+    let mut lines: Vec<String> = facts
+        .iter()
+        .filter_map(|f| {
+            let Payload::CryptoUse(u) = &f.payload else {
+                return None;
+            };
+            let algorithm = match (&u.algorithm.value, f.confidence) {
+                (Some(a), _) => a.as_str().to_owned(),
+                (None, Confidence::Unresolved { reason }) => format!("?{}", reason.as_str()),
+                (None, Confidence::Proven | Confidence::Inferred | Confidence::Candidate | Confidence::Observed) => {
+                    "?".to_owned()
+                }
+            };
+            let mut line = vec![
+                param(&u.params, "cert-field").unwrap_or_default(),
+                algorithm,
+                u.role.value.map_or("?", |r| r.as_str()).to_owned(),
+            ];
+            for key in ["oid", "key-bits"] {
+                line.extend(param(&u.params, key).map(|v| format!("{key}={v}")));
+            }
+            Some(line.join(" "))
+        })
+        .collect();
+    lines.sort();
+    lines
+}
+
+fn ok_uses(name: &str) -> Vec<String> {
+    uses(&hostile(name).unwrap_or_else(|e| panic!("{name}: {e:?}")))
+}
+
+/// GA-15: keyUsage may name a role the key cannot play, and the signature
+/// algorithm may be a key-agreement OID. OpenSSL reads all of these. The
+/// role or algorithm is then unresolved; it was a contract error that
+/// stopped the bundle, hiding every certificate after it.
+#[test]
+fn a_role_the_key_cannot_play_is_unresolved_and_the_bundle_goes_on() {
+    assert_eq!(
+        ok_uses("ku-ed25519-keyenc.der"),
+        ["signature ed25519 digital-signature", "subject-public-key ed25519 ?"]
+    );
+    assert_eq!(
+        ok_uses("ku-ec-dataenc.der"),
+        [
+            "signature ecdsa-p256 digital-signature",
+            "signature sha-256 hash",
+            "subject-public-key ecdsa-p256 ?"
+        ]
+    );
+    let bundle = hostile("bundle-ku.pem").expect("both read");
+    assert_eq!(kinds(&bundle), (2, 5), "the Ed25519 certificate, then the RSA one");
+    assert_eq!(
+        ok_uses("sig-x25519.der"),
+        [
+            "signature ?unknown-oid digital-signature oid=1.3.101.110",
+            "subject-public-key ed25519 ?"
+        ]
+    );
+}
+
+/// GA-10: RSASSA-PSS parameters are required on a signature (RFC 4055
+/// §3.1); OpenSSL prints absent or NULL ones as invalid, and an empty
+/// SEQUENCE as SHA-1. An EC field type that is neither prime nor
+/// characteristic-two: OpenSSL cannot read the key.
+#[test]
+fn pss_without_parameters_and_unknown_fields_are_unresolved() {
+    let key = "subject-public-key rsa digital-signature key-bits=2048";
+    for name in ["pss-absent.der", "pss-null.der"] {
+        assert_eq!(
+            ok_uses(name),
+            ["signature ?parse-error hash", "signature rsa digital-signature", key],
+            "{name}"
+        );
+    }
+    assert_eq!(
+        ok_uses("pss-empty-params.der"),
+        ["signature rsa digital-signature", "signature sha-1 hash", key]
+    );
+    assert_eq!(
+        ok_uses("ec-field-unknown.der"),
+        [
+            "signature ecdsa digital-signature",
+            "signature sha-256 hash",
+            "subject-public-key ?unsupported-syntax digital-signature"
+        ]
+    );
+}
+
+/// GA-23: OpenSSL refuses a certificate with an element more in any SEQUENCE
+/// the reader walks, or one out of order; it marks invalid one with an
+/// extension twice, signature algorithms that differ, a basicConstraints
+/// with more in it, an empty INTEGER or more than 7 unused bits.
+#[test]
+fn a_certificate_openssl_refuses_is_malformed() {
+    assert_eq!(
+        ok_uses("rsa-ca.der"),
+        [
+            "signature rsa digital-signature",
+            "signature sha-384 hash",
+            "subject-public-key rsa digital-signature key-bits=2048"
+        ],
+        "the certificate the others are edited from"
+    );
+    for name in [
+        "tbs-trailing.der",
+        "tbs-before-extensions.der",
+        "cert-trailing.der",
+        "validity-third.der",
+        "spki-trailing.der",
+        "alg-three.der",
+        "ext-wrapper-two.der",
+        "ext-four-fields.der",
+        "bc-three.der",
+        "ext-duplicate.der",
+        "sig-mismatch.der",
+        "pathlen-empty.der",
+        "ku-unused-eight.der",
+    ] {
+        assert!(
+            matches!(hostile(name), Err(ExtractError::Malformed { .. })),
+            "{name}: {:?}",
+            hostile(name).map(|f| uses(&f))
+        );
+    }
+    // Refused, listed, and the good certificate after it still read.
+    let raw = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hostile/bundle-bad-then-good.pem"),
+    )
+    .expect("the file exists");
+    let path = RelPath::new("a.pem").expect("valid");
+    let file = FileInput::text(&path, PathClass::Prod, &raw);
+    let mut sink = FactSink::new(&file);
+    assert_eq!(
+        X509Cert.extract(&mut sink, &LIMITS),
+        Err(ExtractError::Malformed { at: 0 })
+    );
+    assert_eq!(kinds(&sink.finish().expect("valid drafts")), (1, 2));
+}
+
+/// GA-28: keyUsage bits the BIT STRING marks unused are not read (OpenSSL
+/// clears them), and a negative modulus or DSA prime is no key size
+/// (OpenSSL prints its size as if it were positive).
+#[test]
+fn unused_bits_and_a_negative_modulus_are_not_read() {
+    let key_encipherment = [
+        "signature rsa digital-signature",
+        "signature sha-256 hash",
+        "subject-public-key rsa key-establishment key-bits=2048",
+    ];
+    assert_eq!(ok_uses("ku-keyenc.der"), key_encipherment);
+    // 05 24: keyEncipherment, and keyCertSign in an unused bit.
+    assert_eq!(ok_uses("ku-unused-bits-set.der"), key_encipherment);
+    assert_eq!(
+        ok_uses("rsa-negative-modulus.der")[2],
+        "subject-public-key rsa key-establishment"
+    );
+    assert_eq!(
+        ok_uses("dsa.der"),
+        [
+            "signature dsa digital-signature",
+            "signature sha-256 hash",
+            "subject-public-key dsa digital-signature key-bits=2048"
+        ]
+    );
+    assert_eq!(
+        ok_uses("dsa-negative-p.der")[2],
+        "subject-public-key dsa digital-signature"
+    );
 }
 
 proptest! {

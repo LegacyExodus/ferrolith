@@ -298,6 +298,13 @@ impl Writer {
                 (Resolved::unknown(reason), Confidence::Unresolved { reason })
             }
         };
+        // keyUsage may claim a role the key cannot play (Ed25519 with
+        // keyEncipherment): the role is then unresolved, never a contract
+        // error that would stop the bundle (audit GA-15).
+        let role = match (algorithm.value.as_ref(), role.value) {
+            (Some(alg), Some(r)) if !alg.info().roles.contains(&r) => Resolved::unknown(UnresolvedReason::Ambiguous),
+            _ => role,
+        };
         let payload = Payload::CryptoUse(CryptoUse {
             algorithm,
             role,
@@ -458,11 +465,18 @@ fn signature(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Resul
                     None,
                 ),
                 Hash::FromPssParams => match pss_hash(der, c.signature.params.as_ref()) {
-                    Ok(h) => w.used(sink, FIELD, Ok(h), hashing(), None),
-                    Err(oid) => w.used(
+                    PssHash::Known(h) => w.used(sink, FIELD, Ok(h), hashing(), None),
+                    PssHash::UnknownOid(oid) => w.used(
                         sink,
                         FIELD,
                         Err((UnresolvedReason::UnknownOid, "oid", &oid)),
+                        hashing(),
+                        None,
+                    ),
+                    PssHash::Unreadable => w.used(
+                        sink,
+                        FIELD,
+                        Err((UnresolvedReason::ParseError, "name", "rsassa-pss-params")),
                         hashing(),
                         None,
                     ),
@@ -576,6 +590,7 @@ fn number_hex(bytes: &[u8]) -> String {
 /// last two carrying y's low bit in the first byte (SEC 1 §2.3.3, X9.62).
 fn explicit_curve(der: &[u8], params: &der::Tlv) -> EcCurve {
     const PRIME_FIELD: &str = "1.2.840.10045.1.1";
+    const CHARACTERISTIC_TWO_FIELD: &str = "1.2.840.10045.1.2";
     let read = || -> Result<(String, String, String, Vec<u8>, String), der::Error> {
         let mut budget = 32;
         let bytes = |t: &der::Tlv| der.get(t.content.clone()).unwrap_or_default();
@@ -585,9 +600,14 @@ fn explicit_curve(der: &[u8], params: &der::Tlv) -> EcCurve {
         let p = {
             let mut f = r.inside(&field);
             let kind = f.expect(der::OID)?;
-            if der::oid(bytes(&kind)).as_deref() != Some(PRIME_FIELD) {
+            match der::oid(bytes(&kind)).as_deref() {
+                Some(PRIME_FIELD) => {}
                 // A characteristic-two field: none of the registry's curves.
-                return Ok((String::new(), String::new(), String::new(), Vec::new(), String::new()));
+                Some(CHARACTERISTIC_TWO_FIELD) => {
+                    return Ok((String::new(), String::new(), String::new(), Vec::new(), String::new()));
+                }
+                // Another field type: OpenSSL cannot read the key (GA-10).
+                Some(_) | None => return Err(der::Error::Bad(der::Bad(kind.whole.start))),
             }
             number_hex(bytes(&f.expect(der::INTEGER)?))
         };
@@ -630,24 +650,52 @@ fn explicit_curve(der: &[u8], params: &der::Tlv) -> EcCurve {
     }
 }
 
+/// The hash of an RSASSA-PSS signature.
+#[derive(Debug, PartialEq, Eq)]
+enum PssHash {
+    Known(&'static str),
+    UnknownOid(String),
+    /// Parameters absent, `NULL` or not readable as RSASSA-PSS-params.
+    Unreadable,
+}
+
 /// RSASSA-PSS-params `[0] hashAlgorithm` (RFC 4055 §3.1), SHA-1 by default.
-fn pss_hash(der: &[u8], params: Option<&der::Tlv>) -> Result<&'static str, String> {
+/// On a signature the parameters are required (§3.1), so absent or `NULL`
+/// ones give no hash: OpenSSL prints them as invalid (audit GA-10).
+fn pss_hash(der: &[u8], params: Option<&der::Tlv>) -> PssHash {
     let Some(p) = params.filter(|p| p.tag == der::SEQUENCE) else {
-        return Ok("sha-1");
+        return PssHash::Unreadable;
     };
     let mut budget = 16;
     let mut r = der::Reader::new(der, p.content.clone(), &mut budget);
-    let Ok(Some(tagged)) = r.optional(0xa0) else {
-        return Ok("sha-1");
+    let tagged = match r.optional(0xa0) {
+        Ok(Some(tagged)) => tagged,
+        Ok(None) => return PssHash::Known("sha-1"),
+        Err(_) => return PssHash::Unreadable,
     };
     let mut inner = r.inside(&tagged);
     let oid = inner
         .expect(der::SEQUENCE)
         .ok()
         .and_then(|alg| inner.inside(&alg).expect(der::OID).ok())
-        .and_then(|o| der::oid(der.get(o.content).unwrap_or_default()))
-        .unwrap_or_default();
-    oids::hash(&oid).ok_or(oid)
+        .and_then(|o| der::oid(der.get(o.content).unwrap_or_default()));
+    match oid {
+        None => PssHash::Unreadable,
+        Some(oid) => match oids::hash(&oid) {
+            Some(h) => PssHash::Known(h),
+            None => PssHash::UnknownOid(oid),
+        },
+    }
+}
+
+/// The size of a positive INTEGER: `None` for zero or a negative one, which
+/// no key can have (RFC 8017 §3.1). OpenSSL prints a negative modulus's
+/// size as if it were positive; a key with one is not a key (audit GA-28).
+fn positive_bits(content: &[u8]) -> Option<u64> {
+    if content.first().is_none_or(|&b| b & 0x80 != 0) {
+        return None;
+    }
+    Some(der::unsigned_bits(content)).filter(|&bits| bits > 0)
 }
 
 /// `RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }`.
@@ -656,7 +704,7 @@ fn rsa_modulus_bits(der: &[u8], key: &Range<usize>) -> Option<u64> {
     let mut r = der::Reader::new(der, key.clone(), &mut budget);
     let seq = r.expect(der::SEQUENCE).ok()?;
     let n = r.inside(&seq).expect(der::INTEGER).ok()?;
-    Some(der::unsigned_bits(der.get(n.content)?))
+    positive_bits(der.get(n.content)?)
 }
 
 /// The first INTEGER of a SEQUENCE of parameters: p, for DSA and DH.
@@ -667,7 +715,7 @@ fn first_integer_bits(der: &[u8], params: &der::Tlv) -> Option<u64> {
     let mut budget = 16;
     let mut r = der::Reader::new(der, params.content.clone(), &mut budget);
     let p = r.expect(der::INTEGER).ok()?;
-    Some(der::unsigned_bits(der.get(p.content)?))
+    positive_bits(der.get(p.content)?)
 }
 
 #[cfg(test)]
@@ -778,7 +826,7 @@ mod tests {
     }
 
     use super::starts_like_a_certificate as starts;
-    use super::{EcCurve, der, ec_curve};
+    use super::{EcCurve, PssHash, der, ec_curve};
 
     /// The curve of explicit parameters in `tests/data`: OpenSSL's P-256
     /// (`openssl ecparam -name prime256v1 -param_enc explicit`) and edits of it
@@ -820,8 +868,26 @@ mod tests {
         assert_eq!(explicit("sect233k1-explicit-params"), EcCurve::Other, "a binary field");
     }
 
+    /// A key size is a positive INTEGER's (audit GA-28).
+    #[test]
+    fn only_a_positive_integer_has_a_size() {
+        for (content, bits) in [
+            (&[][..], None),
+            (&[0], None),
+            (&[0, 0], None),
+            (&[0x80, 0], None),
+            (&[0xff], None),
+            (&[1], Some(1)),
+            (&[0x7f, 0xff], Some(15)),
+            (&[0, 0x80], Some(8)),
+        ] {
+            assert_eq!(super::positive_bits(content), bits, "{content:02x?}");
+        }
+    }
+
     /// RSASSA-PSS-params with every field at its default is an empty
-    /// SEQUENCE in DER, and the hash is SHA-1 (RFC 4055 §3.1).
+    /// SEQUENCE in DER, and the hash is SHA-1 (RFC 4055 §3.1). On a
+    /// signature the parameters are required: absent or `NULL`, no hash.
     #[test]
     fn pss_without_a_hash_is_sha_1() {
         let empty = [der::SEQUENCE, 0x00];
@@ -830,8 +896,26 @@ mod tests {
             content: 2..2,
             whole: 0..2,
         };
-        assert_eq!(super::pss_hash(&empty, Some(&tlv)), Ok("sha-1"));
-        assert_eq!(super::pss_hash(&empty, None), Ok("sha-1"), "no parameters");
+        assert_eq!(super::pss_hash(&empty, Some(&tlv)), PssHash::Known("sha-1"));
+        assert_eq!(super::pss_hash(&empty, None), PssHash::Unreadable, "no parameters");
+        let null = der::Tlv {
+            tag: 0x05,
+            content: 2..2,
+            whole: 0..2,
+        };
+        assert_eq!(super::pss_hash(&[0x05, 0x00], Some(&null)), PssHash::Unreadable, "NULL");
+        // [0] holding a NULL, not an AlgorithmIdentifier; [0] cut short.
+        for (bytes, why) in [
+            (&[0x30, 4, 0xa0, 2, 0x05, 0][..], "no OID"),
+            (&[0x30, 2, 0xa0, 5], "cut"),
+        ] {
+            let seq = der::Tlv {
+                tag: der::SEQUENCE,
+                content: 2..bytes.len(),
+                whole: 0..bytes.len(),
+            };
+            assert_eq!(super::pss_hash(bytes, Some(&seq)), PssHash::Unreadable, "{why}");
+        }
     }
 
     #[test]

@@ -17,15 +17,15 @@ All at the certificate's range (its PEM block, or its DER element), joined on `c
 |---|---|
 | `certificate` | `sha256`, `format` (`pem`/`der`), `not_before`, `not_after`, `basic_constraints` (`cA` as written, `pathLenConstraint`), `self_issued`, `mtc_proof`, `mtc_authority`. Never the subject or issuer names |
 | `crypto-use`, `cert-field = subject-public-key` | RSA (rsaEncryption, RSASSA-PSS, or X.500 id-ea-rsa `2.5.8.1.1`) with `key-bits` (the modulus); DSA and DH with `key-bits` (p); EC as `ecdsa-<curve>`, from namedCurve or from explicit parameters equal to that curve's own; generic `ecdsa` for explicit parameters of any other curve; EdDSA, X25519, X448, ML-DSA, SLH-DSA, ML-KEM by OID |
-| `crypto-use`, `cert-field = signature` | `rsa` with no `key-bits` (the size is the issuer's), generic `ecdsa`, `dsa`, or the algorithm the OID fixes (Ed25519, ML-DSA-65, …). A likely self-signed certificate's ECDSA signature is `ecdsa-<curve>`, its own subject key's curve, at confidence `inferred` (see below) |
-| `crypto-use`, `cert-field = signature`, role `hash` | The signature's hash: SHA-1, SHA-224 to SHA-512, SHA-512/224, SHA-512/256, SHA3-224 to SHA3-512, MD5; RSASSA-PSS's from its parameters (RFC 4055, SHA-1 when absent; SHAKE128 and SHAKE256 too) |
+| `crypto-use`, `cert-field = signature` | `rsa` with no `key-bits` (the size is the issuer's), generic `ecdsa`, `dsa`, or the algorithm the OID fixes if it signs (Ed25519, ML-DSA-65, …; an X25519, X448 or ML-KEM OID here is `unknown-oid`). A likely self-signed certificate's ECDSA signature is `ecdsa-<curve>`, its own subject key's curve, at confidence `inferred` (see below) |
+| `crypto-use`, `cert-field = signature`, role `hash` | The signature's hash: SHA-1, SHA-224 to SHA-512, SHA-512/224, SHA-512/256, SHA3-224 to SHA3-512, MD5; RSASSA-PSS's from its parameters (RFC 4055 §3.1: SHA-1 when the hash field is absent, SHAKE128 and SHAKE256 too). The parameters themselves are required: absent or `NULL` ones are `parse-error`, as OpenSSL prints them invalid |
 
 **Roles.** keyUsage decides (RFC 5280 §4.2.1.3):
 - any signing bit (digitalSignature, nonRepudiation, keyCertSign, cRLSign) → `digital-signature`;
 - keyAgreement or keyEncipherment alone → `key-establishment`, and an EC key becomes `ecdh-<curve>`;
 - dataEncipherment alone → `asymmetric-encryption`.
 
-Without keyUsage, a signature algorithm's key can sign: `digital-signature`, at confidence `inferred`. X25519, X448, ML-KEM and DH keys are `key-establishment` whatever keyUsage says.
+Without keyUsage, a signature algorithm's key can sign: `digital-signature`, at confidence `inferred`. X25519, X448, ML-KEM and DH keys are `key-establishment` whatever keyUsage says. A role the key cannot play (Ed25519 with keyEncipherment) is unresolved, `ambiguous`, and the certificates after it are still read. Bits the BIT STRING marks unused are not read; OpenSSL clears them.
 
 **Self-signed certificates.** A signature's size or curve is its issuer's, which a certificate does not hold, so the signature is usually generic. A self-signed certificate is the exception: its issuer is its own subject key. This matters for ECDSA, which the pack judges by curve: a generic `ecdsa` signature is flagged as possibly off P-384, so before this rule every self-signed P-384 root was flagged on its own signature. Like OpenSSL, the crate takes a certificate as *likely* self-signed without verifying the signature (`EXFLAG_SS` in `ossl_x509v3_cache_extensions` and `X509_check_akid`, `crypto/x509/v3_purp.c` at OpenSSL fc9cc249):
 - the issuer and subject names are equal;
@@ -37,11 +37,12 @@ An ECDSA signature then carries the subject key's curve, `ecdsa-<curve>` for a r
 
 **Unresolved, never dropped:**
 - an OID with no registry id is `unknown-oid`, with the OID as a parameter. That includes an EC key whose namedCurve the registry does not name (SM2, secp224r1): never a guessed `ecdsa`;
-- EC parameters that are absent, NULL (`implicitlyCA`, which RFC 5480 forbids) or unreadable are `unsupported-syntax` (`ec-parameters`);
+- EC parameters that are absent, NULL (`implicitlyCA`, which RFC 5480 forbids), unreadable, or over a field neither prime nor characteristic-two (OpenSSL cannot read that key) are `unsupported-syntax` (`ec-parameters`);
+- a negative or zero RSA modulus or DSA or DH prime gives no `key-bits`; OpenSSL prints its size as if it were positive;
 - `md2` and an MTC proof (`id-alg-mtcProof`) are `unsupported-syntax`, with their name;
 - a validity that RFC 5280 §4.1.2.5 does not allow (no seconds, an offset, fractional seconds) gives no `certificate` fact. The uses are still written, and the file is listed `malformed` once every certificate in it has been read (agreed in the #28 review).
 
-## Sources (checked 2026-12-04)
+## Sources (checked 2026-12-04; hostile certificates 2026-12-11)
 
 - **OIDs:** every one was checked against OpenSSL 3.5.9's own registry, and the signature and hash arcs against `crypto/objects/objects.txt` at OpenSSL fc9cc249: NIST `sigAlgs` 2.16.840.1.101.3.4.3.1 to 16 (DSA, ECDSA and RSA with SHA-2 and SHA-3), PKCS #1 `pkcs1 15` and `16` (SHA-512/224, SHA-512/256), NIST `nist_hashalgs` 2.16.840.1.101.3.4.2.1 to 12. Every signature OpenSSL's `crypto/objects/obj_xref.txt` pairs with an RSA, DSA or ECDSA key is named, including the OIW ones (`sha1WithRSA` 1.3.14.3.2.29 and others), MD4, RIPEMD-160 and MDC-2 with RSA, and OIW's `dsaEncryption-old` key (1.3.14.3.2.12, which OpenSSL aliases to DSA). A hash with no registry id (SHA-0, MDC-2, ECDSA's `with-Recommended` and `with-Specified`) is `unsupported-syntax` with its name, like MD2. GOST and SM2 signatures stay `unknown-oid`: the registry names neither. OpenSSL names no RFC 8692 SHAKE signature, so those stay `unknown-oid` too. `openssl list -public-key-algorithms` and `-signature-algorithms` give the dotted ids, and `openssl asn1parse -genstr OID:<oid>` names each number it knows. The output is saved in `ferrolith-workbench/evidence/2026-12-04-b01/`.
 - **RFCs:** RFC 8017 App. C and RFC 4055 (RSA, PSS); RFC 3279 and RFC 5758 (DSA, ECDSA); RFC 5480 (curves); RFC 5639 (Brainpool); RFC 8410 (EdDSA, X25519). FIPS 203, 204 and 205 through NIST's CSOR arcs.
@@ -49,6 +50,7 @@ An ECDSA signature then carries the subject key's curve, `ecdsa-<curve>` for a r
 - **Times:** RFC 5280 §4.1.2.5: UTCTime years 50-99 are 19xx.
 - **Explicit EC parameters** (RFC 3279 §2.3.5, SEC 1 §C.2, checked 2026-12-11): `src/curves.rs` is generated by `ferrolith-workbench/tools/gen-ec-explicit-table.mjs` from `openssl ecparam -name <curve> -param_enc explicit -text`. A key matches a curve only when p, a, b, the order and the generator all equal its own. The generator may be uncompressed, compressed or hybrid; for the last two, the parity of y is checked too. The unit tests read OpenSSL's explicit P-256 parameters and one-number edits of them, and `openssl ecparam -check_named` agrees on each.
 - **id-ea-rsa** (`2.5.8.1.1`): OpenSSL names it `rsa` (`openssl asn1parse -genstr OID:2.5.8.1.1`) and reads its key as RSA (`openssl x509 -text`, on `test/certs/root-cert-rsa2.pem` in the corpus).
+- **Hostile certificates** (A-46, checked 2026-12-11): OpenSSL at fc9cc249 refuses an empty BIT STRING or more than 7 unused bits and clears the unused ones (`ossl_c2i_ASN1_BIT_STRING`), a BOOLEAN that is not one octet (`asn1_ex_c2i`) and an empty INTEGER (`ossl_c2i_ASN1_INTEGER`); it marks a repeated extension invalid (`ossl_x509v3_cache_extensions`) and fails a certificate whose inner and outer signature algorithms differ (`X509_ALGOR_cmp` in `ossl_x509_verify_ex`). RFC 4055 §3.1 requires RSASSA-PSS parameters on a signature.
 
 ## Budgets and broken input (R12)
 
@@ -59,24 +61,38 @@ DER is read strictly (X.690 §10). Refused:
 - a long-form length that fits the short form, or has a leading zero byte;
 - a length past its parent;
 - high tag numbers;
-- a non-canonical OID.
+- a non-canonical OID;
+- a BOOLEAN that is not one octet, an empty INTEGER, an empty BIT STRING or one with more than 7 unused bits (X.690 §8.2, §8.3, §8.6), as OpenSSL refuses each.
+
+A certificate OpenSSL refuses or marks invalid is `malformed` too:
+- an element more in any SEQUENCE read, or one out of order;
+- an extension twice (RFC 5280 §4.2);
+- inner and outer signature algorithms that differ (§4.1.1.2);
+- a basicConstraints with more in it.
 
 A broken block is `malformed` at its BEGIN line, after every other certificate in the file has been read.
 
+`tests/data/hostile/` holds one certificate per case: made by OpenSSL 3.5.9, edited as DER, with OpenSSL's verdict on each (`x509 -text`, `-pubkey`, `verify`) as the oracle. `ferrolith-workbench/tools/gen-x509-hostile-a46.mjs` makes them (blind audit GA-10, GA-15, GA-23, GA-28).
+
 ## Measurements
 
-**Recall census, 2026-12-11** (Track B's method: every PEM block and DER file in the corpus that Node's `X509Certificate` can read is checked against this crate's facts; OpenSSL 3.5.9 decides every disagreement). Built from commit `5c86ece`; 19 corpus repositories in two tiers. The tool and its outputs are in the private workbench, not in this repository.
+**Recall census, 2026-12-11** (Track B's method: every PEM block and DER file in the corpus that Node's `X509Certificate` can read is checked against this crate's facts; OpenSSL 3.5.9 decides every disagreement). Rerun for A-46 from commit `c1c800c`; 19 corpus repositories in two tiers. The tool and its outputs are in the private workbench, not in this repository.
 
 | Tier | Files with certificates | Blocks | Node read | Agree with a fact | Node read, no fact | Disagreements |
 |---|---|---|---|---|---|---|
-| Small: 8 repositories | 134 | 206 | 204 | 204 | 0 | 0 |
-| Full: 11 repositories (OpenSSL, pyca, Boulder, Keycloak, strongSwan …) | 1,284 | 1,737 | 1,602 | 1,599 | 3, in files listed `malformed` (excused) | 0 |
+| Small: 8 repositories | 134 | 206 | 204 | 203 | 1, in a file listed `malformed` (excused) | 0 |
+| Full: 11 repositories (OpenSSL, pyca, Boulder, Keycloak, strongSwan …) | 1,284 | 1,737 | 1,602 | 1,592 | 10, in files listed `malformed` (excused) | 0 |
+
+- **A-46 lists 8 certificates `malformed` that were read before.** Each one can never verify:
+  - 7 have inner and outer signature algorithms that differ: pyca's `mismatch_inner_outer_sig_algorithm.der` and three `rsa_pss_cert_*` vectors; SSLeay's 1995 `v1_cert.pem` (inner `md5WithRSAEncryption`, outer bare `md5`) and its copy in pyca's `ops.rs`; forge's certificate relabeled PSS "in the outer (unsigned) signatureAlgorithm only". OpenSSL fails them in `ossl_x509_verify_ex` (`X509_ALGOR_cmp`).
+  - 1 has basicConstraints twice: pyca's `two_basic_constraints.pem`. OpenSSL marks it invalid.
+- The other 3 excused certificates were excused before: their validity or PEM padding is refused.
 
 - **Agreement** means the same certificate (SHA-256 fingerprint) in the same file, the same `not_after`, `ca` whenever Node says CA, and the same key family, size or curve. For 18 keys Node cannot name (X9.42 DH, SM2), the key is not compared.
 - **Curves outside the registry stay unresolved, by design.** P-192 (`prime192v1`), `sect283k1` and SM2 name curves the registry does not hold, so the key is unresolved, never guessed (ADR-0009 §2). OpenSSL 3.5.9 confirms each curve. The census counts that as agreement only when Node cannot name a registry curve either, so a registry curve lost to "unresolved" still shows as a disagreement.
 - **Rust reads 3 certificates that Node and OpenSSL 3.5.9 both refuse:** pyca test vectors with malformed names (`invalid_utf8_common_name.pem`, `long-form-name-attribute.pem`, `name_attribute_unsupported_tag.pem`). Their keys (RSA 2048, RSA 2048, ECDSA P-256) and dates are intact, so they stay in the inventory.
 - **45 blocks Node cannot read are not certificates:** encrypted or unusual PKCS#8 keys, DH and DSA parameters, OCSP requests and responses, CMS messages, SCT pre-certificates and PKCS#7 bundles. Keys are B-01b; the certificates inside PKCS#7 bundles (`amazon-roots.der`, `authenticode.der`) are proposed as B-01c.
-- **Mutation:** B-01a: 50 of 52 hand mutants of this crate are caught (not rerun after A-37); the other 2 are equivalent, each with the reason in the tool (an indefinite length is refused by the short-form check at the same byte; no role reads `keyUsage` bit 8, `decipherOnly`). A-37: 20 of 20 hand mutants of the self-signed test, the key identifiers and the OID tables are caught. cargo-mutants has not run on this crate yet.
+- **Mutation:** B-01a: 50 of 52 hand mutants of this crate are caught (not rerun after A-37); the other 2 are equivalent, each with the reason in the tool (an indefinite length is refused by the short-form check at the same byte; no role reads `keyUsage` bit 8, `decipherOnly`). A-37: 20 of 20 hand mutants of the self-signed test, the key identifiers and the OID tables are caught. A-46: 34 of 34 hand mutants of the hostile-certificate checks are caught, and the four new hostile tests fail on the code before A-46. The B-01a and A-37 mutants were not rerun after A-46. cargo-mutants has not run on this crate yet.
 - **On real repositories:** through the pipeline, this crate added 2,416 `certificate` and 7,113 `crypto-use` facts to the 26-repository corpus (17,030 facts before, 26,559 after). No earlier fact was lost, and the outputs were byte-identical at 16 and 5 threads.
 
 ## Not verified

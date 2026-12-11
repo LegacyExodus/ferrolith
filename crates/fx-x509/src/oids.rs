@@ -39,6 +39,11 @@ pub(crate) fn key(oid: &str) -> Option<Key> {
 }
 
 /// Algorithms whose OID alone names them, as keys and as signatures.
+/// Whether the registry lets `id` sign.
+fn signs(id: &str) -> bool {
+    fx_core::AlgorithmId::new(id).is_ok_and(|a| a.info().roles.contains(&fx_core::Role::DigitalSignature))
+}
+
 fn fixed(oid: &str) -> Option<&'static str> {
     Some(match oid {
         "1.3.101.110" => "x25519",
@@ -158,7 +163,9 @@ pub(crate) fn signature(oid: &str) -> Option<Signature> {
         "2.16.840.1.101.3.4.3.15" => s("rsa", Known("sha3-384")),
         "2.16.840.1.101.3.4.3.16" => s("rsa", Known("sha3-512")),
         MTC_PROOF => Signature::MtcProof,
-        other => s(fixed(other)?, Internal),
+        // Only an algorithm that signs: an X25519 or ML-KEM OID here is
+        // unknown, not a signature (audit GA-15).
+        other => s(fixed(other).filter(|id| signs(id))?, Internal),
     })
 }
 
@@ -188,6 +195,26 @@ pub(crate) fn hash(oid: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
     use fx_core::AlgorithmId;
+
+    /// A fixed OID is a signature algorithm only when its algorithm signs:
+    /// X25519, X448 and ML-KEM are not (audit GA-15).
+    #[test]
+    fn only_algorithms_that_sign_are_signatures() {
+        let oids = ["1.3.101.110", "1.3.101.111", "1.3.101.112", "1.3.101.113"]
+            .map(str::to_owned)
+            .into_iter()
+            .chain((17..=31).map(|n| format!("2.16.840.1.101.3.4.3.{n}")))
+            .chain((1..=3).map(|n| format!("2.16.840.1.101.3.4.4.{n}")));
+        let mut signing = Vec::new();
+        for oid in oids {
+            let id = fixed(&oid).expect("mapped");
+            if signature(&oid).is_some() {
+                signing.push(id);
+            }
+            assert_eq!(signature(&oid).is_some(), signs(id), "{oid} {id}");
+        }
+        assert_eq!(signing.len(), 2 + 15, "Ed25519, Ed448, ML-DSA and SLH-DSA");
+    }
 
     /// Every id these tables name is registered (ADR-0008).
     #[test]
