@@ -151,7 +151,7 @@ The corpus run (B-06) widens it.
 
 - **Independent oracle (`ferrolith-workbench/tools/oracle-a53.py`):** Python 3.13 (`tomllib`, `json`, `pip._internal.req.req_file`, `packaging.requirements` and `packaging.version`) compared against `fx scan` across `probes/deps/` (32 non-Go lockfiles, 39 dependencies) and all 26 corpus repositories (120 non-Go lockfiles and requirements files, 10,225 dependencies): **0 mismatches** (1 expected malformed fixture in Poetry, `tests/fixtures/invalid_lock/poetry.lock`, refused by both).
 - **Corpus regression check:** `github-nodejs-node` (57,254 files, 5,321 facts) is byte-identical (`bff04a4d…`); `github-astral-sh-uv` loses 0 facts and gains 384 facts across 9 nested `test/requirements/compiled/*.txt` files, all matching pip's parser.
-- **Mutation proof (`ferrolith-workbench/tools/mutate-deps-a53.mjs`):** 36 of 36 mutants covering every new A-53 branch and condition are caught.
+- **Mutation proof (`ferrolith-workbench/tools/mutate-deps-a53.mjs`):** 37 of 37 mutants covering every new A-53 branch and condition are caught.
 - **Not verified:** one-line non-empty Go blocks (`replace ( example.com/a => ./local )`) are refused as malformed per the `go.dev/ref/mod` EBNF (`"(" newline { ReplaceSpec } ")" newline`); whether Go's `modfile` parser accepts them was not checked because no Go toolchain is installed on this machine.
 
 **Reproduce:**

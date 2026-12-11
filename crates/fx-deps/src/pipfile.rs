@@ -5,7 +5,9 @@
 //! package names to entries; an installed version is written as `==X` (where
 //! `X` is a valid PEP 440 version) or `===X` (PEP 440 arbitrary equality, any
 //! non-empty run without whitespace, `;`, `,` or `)` — <https://peps.python.org/pep-0440/>,
-//! checked 2026-12-11), and the operator is not part of the version.
+//! checked 2026-12-11), and the operator is not part of the version. The two
+//! degenerate forms pip accepts (`====1` with version `=1`, and empty `===`)
+//! are rejected on purpose.
 //!
 //! - An entry with `path` is a local folder: the project's own code (A-9),
 //!   skipped. Pipenv writes `file` for an archive (a local wheel or a URL)

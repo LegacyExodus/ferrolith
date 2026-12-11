@@ -5,7 +5,9 @@
 //! exact pin is a fact: one `==` clause with a valid PEP 440 version or one
 //! `===` arbitrary-equality clause (<https://peps.python.org/pep-0440/>,
 //! checked 2026-12-11) and valid PEP 508 extras
-//! (<https://peps.python.org/pep-0508/>, checked 2026-12-11). Ranges, wildcards, several clauses, URLs (`name @ url`),
+//! (<https://peps.python.org/pep-0508/>, checked 2026-12-11). pip accepts
+//! two degenerate `===` forms (`a====1` with version `=1`, and `a===` with
+//! an empty version) that this extractor skips on purpose. Ranges, wildcards, several clauses, URLs (`name @ url`),
 //! environment variables and options are skipped, not reported as malformed:
 //! a requirements file may hold any of them.
 //!
@@ -305,6 +307,8 @@ mod tests {
         assert_eq!(pinned("a===TBD"), Some(("a", "TBD")));
         assert_eq!(pinned("a===1.0-legacy"), Some(("a", "1.0-legacy")));
         assert_eq!(pinned("a ( === foo ) ; python_version<'3.12'"), Some(("a", "foo")));
+        assert_eq!(pinned("a===1.0;python_version<'3.12'"), Some(("a", "1.0")));
+        assert_eq!(pin("a===1.0;python_version<'3.12'"), None);
         for line in [
             "",
             "# a==1",
