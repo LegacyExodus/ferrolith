@@ -53,7 +53,7 @@ use fx_core::{
     ExtractError, Extractor, ExtractorId, FactDraft, FactSink, FileInput, LimitKind, Limits, ParamName, ParamText,
     ParamValue, Payload, Resolved, Role, StepId, Timestamp, UnresolvedReason, UsageContext, Via,
 };
-use oids::{Hash, Key, Signature};
+use oids::{Hash, Key, RsaUse, Signature};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -371,10 +371,24 @@ fn subject_key(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Res
         None => Resolved::known(default, Via::Structure, Confidence::Inferred)
             .expect("an inferred value is a valid resolution"),
     };
+    // A key whose OID limits it to `may`: keyUsage naming another role is
+    // unresolved, as for a role the algorithm cannot play (audit GA-15).
+    let within = |may: &[Role], default: Role| match stated {
+        Some(Some(r)) if !may.contains(&r) => Resolved::unknown(UnresolvedReason::Ambiguous),
+        Some(_) | None => role_of(default),
+    };
     match kind {
-        Key::Rsa => {
+        Key::Rsa(limit) => {
             let bits = rsa_modulus_bits(der, &c.key);
-            w.used(sink, FIELD, Ok("rsa"), role_of(Role::DigitalSignature), bits)
+            let role = match limit {
+                RsaUse::Any => role_of(Role::DigitalSignature),
+                RsaUse::Sign => within(&[Role::DigitalSignature], Role::DigitalSignature),
+                RsaUse::Transport => within(
+                    &[Role::KeyEstablishment, Role::AsymmetricEncryption],
+                    Role::KeyEstablishment,
+                ),
+            };
+            w.used(sink, FIELD, Ok("rsa"), role, bits)
         }
         Key::Dsa => {
             let bits = c.key_alg.params.as_ref().and_then(|p| first_integer_bits(der, p));
@@ -384,8 +398,9 @@ fn subject_key(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Res
             let bits = c.key_alg.params.as_ref().and_then(|p| first_integer_bits(der, p));
             w.used(sink, FIELD, Ok("dh"), known(Role::KeyEstablishment), bits)
         }
-        Key::Ec => {
-            let agreement = matches!(stated, Some(Some(Role::KeyEstablishment)));
+        Key::Ec | Key::EcDh => {
+            // id-ecDH is for agreement whatever keyUsage says, as dhpublicnumber is.
+            let agreement = kind == Key::EcDh || matches!(stated, Some(Some(Role::KeyEstablishment)));
             let (family, role) = if agreement {
                 ("ecdh", known(Role::KeyEstablishment))
             } else {
@@ -533,7 +548,7 @@ fn own_curve(der: &[u8], c: &Cert, signature: &str) -> Option<String> {
     match (oids::key(&c.key_alg.oid)?, ec_curve(der, c.key_alg.params.as_ref())) {
         (Key::Ec, EcCurve::Registry(curve)) => Some(format!("ecdsa-{curve}")),
         (Key::Ec, EcCurve::Other | EcCurve::UnknownOid(_) | EcCurve::Unreadable)
-        | (Key::Rsa | Key::Dsa | Key::Dh | Key::Fixed(_), _) => None,
+        | (Key::EcDh | Key::Rsa(_) | Key::Dsa | Key::Dh | Key::Fixed(_), _) => None,
     }
 }
 

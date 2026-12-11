@@ -174,41 +174,88 @@ impl<'a, 'b> Reader<'a, 'b> {
 
 /// The dotted form of an OBJECT IDENTIFIER's contents (X.690 §8.19), or
 /// `None` when they are not a canonical encoding (an empty value, a
-/// sub-identifier with a leading 0x80 byte, one that does not end, or one
-/// over 64 bits).
+/// sub-identifier with a leading 0x80 byte, or one that does not end) or are
+/// over 64 bytes. An arc may be any size, as OpenSSL prints it: ITU-T X.667's
+/// `2.25.<UUID>` is 128 bits (audit GA-27).
 pub(crate) fn oid(content: &[u8]) -> Option<String> {
     if content.is_empty() || content.len() > 64 {
         return None;
     }
-    let mut arcs: Vec<u64> = Vec::new();
-    let mut value: u64 = 0;
+    let mut out = String::new();
+    // One arc, in base-10^9 limbs, least significant first.
+    let mut arc: Vec<u64> = vec![0];
     let mut fresh = true;
     for &b in content {
         if fresh && b == 0x80 {
             return None;
         }
-        value = value.checked_mul(128)?.checked_add(u64::from(b & 0x7f))?;
+        let mut carry = u64::from(b & 0x7f);
+        for limb in &mut arc {
+            // A limb is under 10^9, so this stays under 2^37.
+            let v = *limb * 128 + carry;
+            *limb = v % LIMB;
+            carry = v / LIMB;
+        }
+        if carry > 0 {
+            arc.push(carry);
+        }
         fresh = b & 0x80 == 0;
         if fresh {
-            arcs.push(value);
-            value = 0;
+            if out.is_empty() {
+                // The first sub-identifier holds two arcs: 40 * X + Y, X at most 2.
+                match arc.as_slice() {
+                    [0..=39] => out.push_str("0."),
+                    [40..=79] => {
+                        subtract(&mut arc, 40);
+                        out.push_str("1.");
+                    }
+                    _ => {
+                        subtract(&mut arc, 80);
+                        out.push_str("2.");
+                    }
+                }
+            } else {
+                out.push('.');
+            }
+            decimal(&mut out, &arc);
+            arc = vec![0];
         }
     }
-    if !fresh {
-        return None;
+    fresh.then_some(out)
+}
+
+/// The base of [`oid`]'s limbs: nine decimal digits each.
+const LIMB: u64 = 1_000_000_000;
+
+/// `arc -= n`, for an `arc` of at least `n` and `n` under one limb.
+fn subtract(arc: &mut Vec<u64>, n: u64) {
+    let mut borrow = n;
+    for limb in arc.iter_mut() {
+        if *limb >= borrow {
+            *limb -= borrow;
+            break;
+        }
+        *limb = *limb + LIMB - borrow;
+        borrow = 1;
     }
-    let first = *arcs.first()?;
-    let (a, b) = match first {
-        0..=39 => (0, first),
-        40..=79 => (1, first - 40),
-        _ => (2, first - 80),
-    };
-    let mut out = format!("{a}.{b}");
-    for arc in arcs.iter().skip(1) {
-        out.push('.');
-        out.push_str(&arc.to_string());
+    while arc.len() > 1 && arc.last() == Some(&0) {
+        arc.pop();
     }
-    Some(out)
+}
+
+/// Appends `arc` in decimal: the top limb as is, the others as nine digits.
+fn decimal(out: &mut String, arc: &[u64]) {
+    let mut limbs = arc.iter().rev();
+    if let Some(top) = limbs.next() {
+        out.push_str(&top.to_string());
+    }
+    for limb in limbs {
+        let digits = limb.to_string();
+        for _ in digits.len()..9 {
+            out.push('0');
+        }
+        out.push_str(&digits);
+    }
 }
 
 /// The size in bits of a non-negative INTEGER's contents: leading zero
@@ -326,6 +373,41 @@ mod tests {
         assert_eq!(oid(&[0x2a, 0x80, 0x01]), None, "a leading 0x80 byte");
         assert_eq!(oid(&[0x2a, 0x86]), None, "a sub-identifier that does not end");
         assert_eq!(oid(&[]), None);
+        assert_eq!(oid(&[0x2a; 65]), None, "over 64 bytes");
+    }
+
+    /// Arcs at and past one 10^9 limb and past 64 bits (audit GA-27), each
+    /// encoded by X.690 §8.19 from a `u128`.
+    #[test]
+    fn oid_arcs_of_any_size_decode() {
+        let encode = |subs: &[u128]| {
+            let mut out = Vec::new();
+            for &n in subs {
+                let mut groups = vec![u8::try_from(n & 0x7f).expect("seven bits")];
+                let mut v = n >> 7;
+                while v > 0 {
+                    groups.push(u8::try_from(v & 0x7f).expect("seven bits") | 0x80);
+                    v >>= 7;
+                }
+                out.extend(groups.iter().rev());
+            }
+            out
+        };
+        for (subs, want) in [
+            (vec![79], "1.39"),
+            (vec![80], "2.0"),
+            (vec![42, 999_999_999], "1.2.999999999"),
+            (vec![42, 1_000_000_000], "1.2.1000000000"),
+            (vec![42, 1_000_000_001], "1.2.1000000001"),
+            (vec![1_000_000_050], "2.999999970"),
+            (vec![105, u128::from(u64::MAX) + 1], "2.25.18446744073709551616"),
+            (
+                vec![105, 329_800_735_698_586_629_295_641_978_511_506_172_918],
+                "2.25.329800735698586629295641978511506172918",
+            ),
+        ] {
+            assert_eq!(oid(&encode(&subs)).as_deref(), Some(want), "{subs:?}");
+        }
     }
 
     #[test]

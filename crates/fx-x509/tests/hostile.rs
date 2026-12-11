@@ -378,6 +378,104 @@ fn unused_bits_and_a_negative_modulus_are_not_read() {
     );
 }
 
+/// GA-27: OIDs of algorithms the registry holds, each checked in its RFC
+/// (RFC 5480 §2.1.2, RFC 4055 §4.1, RFC 8692 §3, RFC 9802 §4) and read by
+/// OpenSSL 3.5.9 (`gen-x509-oids-a52.mjs` prints its verdicts).
+#[test]
+fn registry_algorithms_are_read_by_every_oid_their_rfcs_give() {
+    // id-ecDH restricts an EC key to key agreement; it cannot sign, so the
+    // certificate's ECDSA signature keeps the generic id.
+    assert_eq!(
+        ok_uses("oid-ecdh.der"),
+        [
+            "signature ecdsa digital-signature",
+            "signature sha-256 hash",
+            "subject-public-key ecdh-p256 key-establishment"
+        ]
+    );
+    // id-ecMQV: the registry names no MQV, so the key is unresolved, kept.
+    assert_eq!(
+        ok_uses("oid-ecmqv.der")[2],
+        "subject-public-key ?unknown-oid ? oid=1.3.132.1.13"
+    );
+    // id-RSAES-OAEP: key transport or encryption only (RFC 4055 §1.2);
+    // id-RSASSA-PSS: signatures only. keyUsage naming another role is
+    // unresolved, as GA-15 has it for Ed25519.
+    for (name, want) in [
+        ("oid-oaep-keyenc.der", "rsa key-establishment key-bits=2048"),
+        ("oid-oaep-bare.der", "rsa key-establishment key-bits=3072"),
+        ("oid-oaep-dataenc.der", "rsa asymmetric-encryption key-bits=2048"),
+        ("oid-oaep-sign.der", "rsa ? key-bits=2048"),
+        ("oid-pss-keyenc.der", "rsa ? key-bits=2048"),
+    ] {
+        assert_eq!(ok_uses(name)[2], format!("subject-public-key {want}"), "{name}");
+    }
+    // id-ecDH is for agreement whatever keyUsage says, as dhpublicnumber is.
+    assert_eq!(
+        ok_uses("oid-ecdh-sign.der")[2],
+        "subject-public-key ecdh-p256 key-establishment"
+    );
+    assert_eq!(
+        ok_uses("oid-pss-shake256.der"),
+        [
+            "signature rsa digital-signature",
+            "signature shake256 hash",
+            "subject-public-key rsa digital-signature key-bits=3072"
+        ]
+    );
+    for (name, hash) in [
+        ("oid-ecdsa-shake128.der", "shake128"),
+        ("oid-ecdsa-shake256.der", "shake256"),
+    ] {
+        assert_eq!(
+            ok_uses(name),
+            [
+                "signature ecdsa-p256 digital-signature".to_owned(),
+                format!("signature {hash} hash"),
+                "subject-public-key ecdsa-p256 digital-signature".to_owned()
+            ],
+            "{name}"
+        );
+    }
+    for (name, id) in [
+        ("oid-hss.der", "hss"),
+        ("oid-xmss.der", "xmss"),
+        ("oid-xmss-mt.der", "xmss-mt"),
+    ] {
+        assert_eq!(
+            ok_uses(name),
+            [
+                format!("signature {id} digital-signature"),
+                format!("subject-public-key {id} digital-signature")
+            ],
+            "{name}"
+        );
+    }
+}
+
+/// GA-27: an OID arc may be any size (ITU-T X.667's `2.25.<UUID>` is 128
+/// bits); OpenSSL prints both of these. An unknown key algorithm is
+/// unresolved and the certificate is read.
+#[test]
+fn an_oid_arc_of_any_size_is_read() {
+    for (name, oid) in [
+        ("oid-uuid-key.der", "2.25.329800735698586629295641978511506172918"),
+        (
+            "oid-arc-200-bits.der",
+            "2.25.1606938044258990275541962092341162602522202993782792835301376",
+        ),
+    ] {
+        assert_eq!(
+            ok_uses(name),
+            [
+                "signature ed25519 digital-signature".to_owned(),
+                format!("subject-public-key ?unknown-oid ? oid={oid}")
+            ],
+            "{name}"
+        );
+    }
+}
+
 proptest! {
     #[test]
     fn arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512), pem in any::<bool>()) {
