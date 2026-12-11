@@ -19,10 +19,11 @@
 //!   with no `key-bits` (the size is the issuer's), generic `ecdsa`, `dsa`,
 //!   or the algorithm the OID fixes; plus its hash as a second `crypto-use`
 //!   (role `hash`), when the algorithm has a separate one. A **likely
-//!   self-signed** certificate (see [`likely_self_signed`]) was signed with
-//!   its own subject key, so its signature is that key's: `rsa` or `dsa` with
-//!   `key-bits`, or `ecdsa-<curve>`, with confidence `inferred`, since the
-//!   signature itself is not verified.
+//!   self-signed** certificate (OpenSSL's test, which verifies no signature:
+//!   equal names, key identifiers that point back at the certificate, a
+//!   signature algorithm of the key's kind) was signed with its own subject
+//!   key, so its ECDSA signature is `ecdsa-<curve>`, that key's curve, with
+//!   confidence `inferred`.
 //!
 //! **Roles.** A subject key's role comes from keyUsage (RFC 5280 §4.2.1.3)
 //! when the certificate has one: signing bits give `digital-signature`,
@@ -441,8 +442,8 @@ fn signature(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Resul
             None,
         ),
         Some(Signature::Known(alg, hash)) => {
-            match own_key(der, c, alg) {
-                Some((id, bits)) => w.used_as(sink, FIELD, Ok(&id), signing(), bits, Confidence::Inferred)?,
+            match own_curve(der, c, alg) {
+                Some(id) => w.used_as(sink, FIELD, Ok(&id), signing(), None, Confidence::Inferred)?,
                 None => w.used(sink, FIELD, Ok(alg), signing(), None)?,
             }
             let hashing = || known(Role::Hash);
@@ -478,7 +479,7 @@ fn signature(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Resul
 /// points back at this certificate (its keyIdentifier at the
 /// subjectKeyIdentifier, when both exist; its serial number at the serial
 /// number; its first directoryName at the issuer). The signature algorithm
-/// must also match the key ([`own_key`]). Stricter than OpenSSL in two ways:
+/// must also match the key ([`own_curve`]). Stricter than OpenSSL in two ways:
 /// names compare byte for byte, not canonically, and a malformed identifier
 /// is never self-signed (OpenSSL marks that certificate invalid).
 fn likely_self_signed(der: &[u8], c: &Cert) -> bool {
@@ -501,25 +502,23 @@ fn likely_self_signed(der: &[u8], c: &Cert) -> bool {
     }
 }
 
-/// The key that signed a likely self-signed certificate, as a signature use:
-/// its subject key, when the signature algorithm is that key's kind. `None`
-/// keeps the generic use: another issuer, a key kind that does not match, or a
-/// size or curve the reader cannot tell.
-fn own_key(der: &[u8], c: &Cert, signature: &str) -> Option<(String, Option<u64>)> {
-    if !likely_self_signed(der, c) {
+/// The curve of a likely self-signed certificate's ECDSA signature: its own
+/// subject key's, when that key is an EC key on a registry curve. `None`
+/// keeps the generic `ecdsa`: another issuer, another kind of key, or a
+/// curve the registry does not name.
+///
+/// Only ECDSA: the pack judges an ECDSA signature by its curve, which a
+/// generic id lacks. An RSA or DSA signature's size is judged at the issuer's
+/// certificate (ADR-0009 §3), here this certificate's own subject key, so
+/// those uses stay as the OID gives them, proven.
+fn own_curve(der: &[u8], c: &Cert, signature: &str) -> Option<String> {
+    if signature != "ecdsa" || !likely_self_signed(der, c) {
         return None;
     }
-    match (signature, oids::key(&c.key_alg.oid)?) {
-        ("rsa", Key::Rsa) => Some(("rsa".to_owned(), Some(rsa_modulus_bits(der, &c.key)?))),
-        ("dsa", Key::Dsa) => {
-            let bits = first_integer_bits(der, c.key_alg.params.as_ref()?)?;
-            Some(("dsa".to_owned(), Some(bits)))
-        }
-        ("ecdsa", Key::Ec) => match ec_curve(der, c.key_alg.params.as_ref()) {
-            EcCurve::Registry(curve) => Some((format!("ecdsa-{curve}"), None)),
-            EcCurve::Other | EcCurve::UnknownOid(_) | EcCurve::Unreadable => None,
-        },
-        _ => None,
+    match (oids::key(&c.key_alg.oid)?, ec_curve(der, c.key_alg.params.as_ref())) {
+        (Key::Ec, EcCurve::Registry(curve)) => Some(format!("ecdsa-{curve}")),
+        (Key::Ec, EcCurve::Other | EcCurve::UnknownOid(_) | EcCurve::Unreadable)
+        | (Key::Rsa | Key::Dsa | Key::Dh | Key::Fixed(_), _) => None,
     }
 }
 
