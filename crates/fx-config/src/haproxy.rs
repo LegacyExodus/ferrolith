@@ -12,7 +12,7 @@
 //! [`NOT_ALGORITHMS`]; see the crate docs.
 
 use crate::common::{Draft, limited_text, offset};
-use crate::values::{Token, bound, groups, reason, selector, suites};
+use crate::values::{Token, bound, charge_values, groups, reason, selector, suites};
 use fx_core::{
     ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, ProtocolVersion, Setting,
     UnresolvedReason,
@@ -114,6 +114,7 @@ impl Extractor for HaproxyCfg {
             budget = budget
                 .checked_sub(1)
                 .ok_or(ExtractError::LimitExceeded(LimitKind::Nodes))?;
+            charge_values(&mut budget, args)?;
             let keyword = first.text.as_ref();
             if is_proxy_line(keyword) {
                 options(sink, keyword, args)?;

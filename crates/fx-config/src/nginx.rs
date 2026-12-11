@@ -17,7 +17,7 @@
 //! scanned itself.
 
 use crate::common::{Draft, limited_text, offset};
-use crate::values::{Token, conf_command, enabled, groups, selector};
+use crate::values::{Token, charge_values, conf_command, enabled, groups, selector};
 use fx_core::{ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, UnresolvedReason};
 use std::borrow::Cow;
 
@@ -120,6 +120,7 @@ impl Extractor for NginxConf {
             budget = budget
                 .checked_sub(1)
                 .ok_or(ExtractError::LimitExceeded(LimitKind::Nodes))?;
+            charge_values(&mut budget, &st.args)?;
             let Some(base) = Self::tls_directive(&st.name.text) else {
                 continue;
             };

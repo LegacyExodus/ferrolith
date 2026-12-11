@@ -19,7 +19,8 @@
 //! and the directive as `symbol` (Q-E31), so nothing is silent (R2).
 //!
 //! **Budgets** (R12): `max_bytes` before parsing, `max_depth` block or
-//! section nesting, `max_nodes` statements or lines. No reader recurses, and
+//! section nesting, `max_nodes` statements or lines (one node per value they
+//! carry, a list element included). No reader recurses, and
 //! includes are never followed (R11).
 
 pub mod apache;
