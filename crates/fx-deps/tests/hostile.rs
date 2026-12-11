@@ -833,11 +833,10 @@ fn a53_pipfile_exact_pep440_only() {
         r#"{"default":{"b":{"version":"==1.2.*"}}}"#,
         r#"{"default":{"c":{"version":"==1.0,!=1.1"}}}"#,
         r#"{"default":{"d":{"version":"==TBD"}}}"#,
-        r#"{"default":{"e":{"version":"===latest"}}}"#,
     ] {
         assert!(matches!(pipfile(raw), Err(ExtractError::Malformed { .. })), "{raw}");
     }
-    let ok = r#"{"default":{"a":{"version":"==v1.2.0rc1.post1.dev2+abc.1"},"b":{"version":"===1!2.0-1"}}}"#;
+    let ok = r#"{"default":{"a":{"version":"==v1.2.0rc1.post1.dev2+abc.1"},"b":{"version":"===1!2.0-1"},"e":{"version":"===latest"}}}"#;
     let got: Vec<_> = seen(ok, &pipfile(ok).unwrap())
         .into_iter()
         .map(|(n, v, _)| (n, v))
@@ -846,17 +845,32 @@ fn a53_pipfile_exact_pep440_only() {
         got,
         [
             ("a".into(), "v1.2.0rc1.post1.dev2+abc.1".into()),
-            ("b".into(), "1!2.0-1".into())
+            ("b".into(), "1!2.0-1".into()),
+            ("e".into(), "latest".into()),
         ]
     );
 }
 
 #[test]
 fn a53_requirements_pep440_extras_and_nested_dirs() {
-    let bad = "cryptography==TBD\npyjwt==latest\nopenssl[bad! @ $]==1.2.3\na[x,]==1.0\nb[,x]==1.0\nc[-x]==1.0\ne[x-]==1.0\nd===TBD\n";
+    let bad =
+        "cryptography==TBD\npyjwt==latest\nopenssl[bad! @ $]==1.2.3\na[x,]==1.0\nb[,x]==1.0\nc[-x]==1.0\ne[x-]==1.0\n";
     assert_eq!(by_name("requirements.txt", bad).unwrap(), []);
-    let good = "a[x, y]==1.0\nb[]==2.0a1\nc[x.y_z-1]==1!2.0.post1.dev0+local.1\n";
-    assert_eq!(by_name("requirements.txt", good).unwrap().len(), 3);
+    let good = "a[x, y]==1.0\nb[]==2.0a1\nc[x.y_z-1]==1!2.0.post1.dev0+local.1\nd===TBD\ne===1.0-legacy\n";
+    let got: Vec<_> = seen(good, &by_name("requirements.txt", good).unwrap())
+        .into_iter()
+        .map(|(n, v, _)| (n, v))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("a".into(), "1.0".into()),
+            ("b".into(), "2.0a1".into()),
+            ("c".into(), "1!2.0.post1.dev0+local.1".into()),
+            ("d".into(), "TBD".into()),
+            ("e".into(), "1.0-legacy".into()),
+        ]
+    );
     // Nested subdirectories under requirements/ are accepted.
     let nested = extract(
         &Requirements,

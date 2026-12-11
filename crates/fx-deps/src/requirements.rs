@@ -2,10 +2,10 @@
 //!
 //! A requirements file is not a lockfile, but a pinned one (as
 //! `pip-compile` and `pip freeze` write it) names exact versions. Only an
-//! exact pin is a fact: one `==` or `===` clause with a valid PEP 440
-//! version (<https://peps.python.org/pep-0440/>, checked 2026-12-11) and
-//! valid PEP 508 extras (<https://peps.python.org/pep-0508/>, checked
-//! 2026-12-11). Ranges, wildcards, several clauses, URLs (`name @ url`),
+//! exact pin is a fact: one `==` clause with a valid PEP 440 version or one
+//! `===` arbitrary-equality clause (<https://peps.python.org/pep-0440/>,
+//! checked 2026-12-11) and valid PEP 508 extras
+//! (<https://peps.python.org/pep-0508/>, checked 2026-12-11). Ranges, wildcards, several clauses, URLs (`name @ url`),
 //! environment variables and options are skipped, not reported as malformed:
 //! a requirements file may hold any of them.
 //!
@@ -236,13 +236,26 @@ fn pin(req: &str) -> Option<(Range<usize>, Range<usize>)> {
         return None;
     };
     let start = run(i + operator, space);
-    // PEP 440 characters only: no `*`, `,`, `$`, `@` or spaces.
-    let end = run(start, |c| {
-        c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'+' | b'!' | b'-')
-    });
-    if !is_pep440_version(req.get(start..end)?) {
-        return None;
-    }
+    let end = if operator == 3 {
+        // PEP 440 arbitrary equality (`===`): any non-empty run up to
+        // whitespace, `;`, `,` or `)` (`packaging`'s `===` pattern `[^\s;)]*`
+        // plus comma clause split), rejecting a leading `=` (`a====1`).
+        let end = run(start, |c| !c.is_ascii_whitespace() && !matches!(c, b';' | b',' | b')'));
+        let v = req.get(start..end)?;
+        if v.is_empty() || v.starts_with('=') {
+            return None;
+        }
+        end
+    } else {
+        // PEP 440 characters only: no `*`, `,`, `$`, `@` or spaces.
+        let end = run(start, |c| {
+            c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'+' | b'!' | b'-')
+        });
+        if !is_pep440_version(req.get(start..end)?) {
+            return None;
+        }
+        end
+    };
     let mut i = run(end, space);
     if paren {
         if b.get(i) != Some(&b')') {
@@ -289,6 +302,9 @@ mod tests {
         assert_eq!(pinned("a == 1 # comment"), Some(("a", "1")));
         assert_eq!(pinned("a==1.0.post1.dev2"), Some(("a", "1.0.post1.dev2")));
         assert_eq!(pinned("a==1!2.0"), Some(("a", "1!2.0")));
+        assert_eq!(pinned("a===TBD"), Some(("a", "TBD")));
+        assert_eq!(pinned("a===1.0-legacy"), Some(("a", "1.0-legacy")));
+        assert_eq!(pinned("a ( === foo ) ; python_version<'3.12'"), Some(("a", "foo")));
         for line in [
             "",
             "# a==1",
@@ -299,6 +315,9 @@ mod tests {
             "a!=1",
             "a==1.*",
             "a==1,!=1.1",
+            "a===1.0,!=1.1",
+            "a===1.0 )",
+            "a===a b",
             "a==",
             "a @ https://x/a-1.whl",
             "a==${V}",

@@ -14,8 +14,8 @@ Readiness data (B-05) is keyed by these facts. A version alone says nothing abou
 | `deps-poetry` | `poetry.lock` | each `[[package]]` except a `directory` source |
 | `deps-uv` | `uv.lock` | each `[[package]]` from a `registry`, `git`, `url` (with optional `subdirectory`) or `path` (archive) source |
 | `deps-pylock` | `pylock.toml`, `pylock.<name>.toml` (PEP 751) | each `[[packages]]` with a `version`, except a `directory` |
-| `deps-pipfile` | `Pipfile.lock` | each entry of every category (`default`, `develop`, custom) with an exact `==` or `===` PEP 440 version, except a `path` |
-| `deps-requirements` | `requirements.txt`, `requirements-*.txt`, `*-requirements.txt` (also `_` and `.`), any `.txt` under a `requirements/` folder (at any depth) | each exact pin: one `==` or `===` clause with a valid PEP 440 version and valid PEP 508 extras |
+| `deps-pipfile` | `Pipfile.lock` | each entry of every category (`default`, `develop`, custom) with an exact `==` (PEP 440) or `===` (arbitrary equality) pin, except a `path` |
+| `deps-requirements` | `requirements.txt`, `requirements-*.txt`, `*-requirements.txt` (also `_` and `.`), any `.txt` under a `requirements/` folder (at any depth) | each exact pin: one `==` (PEP 440) or `===` (arbitrary equality) clause with valid PEP 508 extras |
 
 **The rules**, each with a probe in [`probes/deps/`](../../probes/deps/):
 
@@ -40,8 +40,8 @@ Readiness data (B-05) is keyed by these facts. A version alone says nothing abou
 | Python: a package from a folder is skipped (Poetry `directory`; uv `editable`, `virtual`, `directory`; PEP 751 `directory`; Pipfile `path`) | a local source tree is the project's own code (A-9) | `neg/poetry-directory`, `neg/uv-local-trees`, `neg/pylock-directory`, `neg/pipfile-local-path` |
 | Python: a local archive is read (Poetry `file`, uv `path`) | a wheel or sdist file is someone else's package (A-9) | `pos/poetry-file-archive`, `pos/uv-path-archive` |
 | uv: two versions of one package are both reported; `url` sources may carry `subdirectory` (`uv-lock` `SourceWire::Direct`) | a universal lock forks by environment; direct URLs can build from a subdirectory | `pos/uv-forked-versions`, `pos/uv-url-subdirectory` |
-| Pipfile: every category is read, `==`/`===` require a PEP 440 version, and the operator is not part of the version | custom categories install too; ranges, wildcards and malformed strings are not exact pins | `pos/pipfile-categories` |
-| requirements: only exact PEP 440 pins with valid PEP 508 extras; nested folders under `requirements/` are read; ranges, wildcards, several clauses, URLs, `${VAR}`, options and comments are skipped, never malformed | a requirements file may hold any of them; only a valid pin names what is installed | `pos/requirements-pins`, `pos/requirements-nested-dir`, `neg/requirements-not-pins` |
+| Pipfile: every category is read, `==` requires a PEP 440 version, `===` accepts arbitrary equality (non-empty, no whitespace/`;`/`,`/`)`), and the operator is not part of the version | custom categories install too; ranges, wildcards and malformed strings are not exact pins | `pos/pipfile-categories` |
+| requirements: only exact `==` (PEP 440) or `===` (arbitrary equality) pins with valid PEP 508 extras; nested folders under `requirements/` are read; ranges, wildcards, several clauses, URLs, `${VAR}`, options and comments are skipped, never malformed | a requirements file may hold any of them; only a valid pin names what is installed | `pos/requirements-pins`, `pos/requirements-nested-dir`, `neg/requirements-not-pins` |
 | requirements: lines are read as pip reads them: `\` continues a line unless it is a comment, `#` after whitespace starts a comment, a word starting with `-` ends the requirement, `;` starts markers | pip's `req_file.py` | `pos/requirements-pins` |
 | `requirements.in` is not read | it is pip-compile's input, not what is installed | `neg/requirements-in` |
 
@@ -151,7 +151,7 @@ The corpus run (B-06) widens it.
 
 - **Independent oracle (`ferrolith-workbench/tools/oracle-a53.py`):** Python 3.13 (`tomllib`, `json`, `pip._internal.req.req_file`, `packaging.requirements` and `packaging.version`) compared against `fx scan` across `probes/deps/` (32 non-Go lockfiles, 39 dependencies) and all 26 corpus repositories (120 non-Go lockfiles and requirements files, 10,225 dependencies): **0 mismatches** (1 expected malformed fixture in Poetry, `tests/fixtures/invalid_lock/poetry.lock`, refused by both).
 - **Corpus regression check:** `github-nodejs-node` (57,254 files, 5,321 facts) is byte-identical (`bff04a4d…`); `github-astral-sh-uv` loses 0 facts and gains 384 facts across 9 nested `test/requirements/compiled/*.txt` files, all matching pip's parser.
-- **Mutation proof (`ferrolith-workbench/tools/mutate-deps-a53.mjs`):** 32 of 32 mutants covering every new A-53 branch and condition are caught.
+- **Mutation proof (`ferrolith-workbench/tools/mutate-deps-a53.mjs`):** 36 of 36 mutants covering every new A-53 branch and condition are caught.
 - **Not verified:** one-line non-empty Go blocks (`replace ( example.com/a => ./local )`) are refused as malformed per the `go.dev/ref/mod` EBNF (`"(" newline { ReplaceSpec } ")" newline`); whether Go's `modfile` parser accepts them was not checked because no Go toolchain is installed on this machine.
 
 **Reproduce:**
