@@ -96,26 +96,58 @@ pub(crate) fn enabled(
     }
 }
 
-/// OpenSSL's `Protocol` command (`SSL_CONF_cmd(3)`): every version is on by
-/// default and `-X` turns one off, so `-TLSv1,-TLSv1.1` is
-/// `disabled-versions`; after `-ALL`, the versions named are the enabled set.
-/// Anything else (enabling alone has no effect; an unknown name) is listed.
+/// OpenSSL's `Protocol` command (`SSL_CONF_cmd(3)`, `ssl/ssl_conf.c:163-191,
+/// 281-298` at `fc9cc24`): every version is on by default, `+X` or bare `X`
+/// enables, `-X` disables, and `-ALL` disables every version. After the last
+/// `-ALL` (with no later `ALL`/`+ALL`), the edits give the exact enabled set
+/// (`versions`); otherwise `-X` entries alone (or after `ALL`/`+ALL`) give
+/// `disabled-versions`. Anything else (enabling alone has no effect; an empty
+/// result; an unknown name) is listed.
 fn protocol_command(sink: &mut FactSink<'_>, d: &Draft<'_>, value: &Token<'_>) -> Result<(), ExtractError> {
     let entries: Vec<&str> = value.text.split([',', ' ']).filter(|e| !e.is_empty()).collect();
-    let after_all = entries.iter().rposition(|e| e.eq_ignore_ascii_case("-ALL"));
-    let parsed = match after_all {
-        Some(i) => entries
-            .get(i + 1..)
-            .unwrap_or_default()
-            .iter()
-            .map(|e| tls::version(e))
-            .collect::<Option<Vec<_>>>()
-            .map(|v| (Setting::Versions, v)),
-        None => entries
-            .iter()
-            .map(|e| e.strip_prefix('-').and_then(tls::version))
-            .collect::<Option<Vec<_>>>()
-            .map(|v| (Setting::DisabledVersions, v)),
+    let is_all =
+        |e: &str| e.eq_ignore_ascii_case("all") || e.eq_ignore_ascii_case("+all") || e.eq_ignore_ascii_case("-all");
+    let last_all = entries.iter().rposition(|e| is_all(e));
+    let parsed = match last_all.and_then(|i| entries.get(i).map(|e| (i, *e))) {
+        Some((i, e)) if e.eq_ignore_ascii_case("-all") => {
+            let mut on: Vec<ProtocolVersion> = Vec::new();
+            let mut ok = true;
+            for &entry in entries.get(i + 1..).unwrap_or_default() {
+                if let Some(name) = entry.strip_prefix('-') {
+                    match tls::version(name) {
+                        Some(v) => on.retain(|x| *x != v),
+                        None => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                } else {
+                    let name = entry.strip_prefix('+').unwrap_or(entry);
+                    match tls::version(name) {
+                        Some(v) => {
+                            if !on.contains(&v) {
+                                on.push(v);
+                            }
+                        }
+                        None => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            ok.then_some((Setting::Versions, on))
+        }
+        other => {
+            let rest = match other {
+                Some((i, _)) => entries.get(i + 1..).unwrap_or_default(),
+                None => entries.as_slice(),
+            };
+            rest.iter()
+                .map(|e| e.strip_prefix('-').and_then(tls::version))
+                .collect::<Option<Vec<_>>>()
+                .map(|v| (Setting::DisabledVersions, v))
+        }
     };
     match parsed {
         Some((setting, versions)) if !versions.is_empty() => d.setting(sink, &value.range, setting, versions, &[]),
