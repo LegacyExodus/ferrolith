@@ -39,7 +39,7 @@ Ledger paths are names as they are on disk. Paths in facts are NFC. A name on di
 
 ## Path classes
 
-`classify` uses the path and, for generated code, the first KiB of the file. The precedence is vendor > generated > test > example > docs > prod. Classes are labels, never filters (R2). The rule tables are in `src/class.rs`, with a test for each rule and for its near misses.
+`classify` uses the path and, for generated code, the first KiB of the file. The precedence is vendor > generated > test > example > docs > prod. Vendored code is a directory such as `vendor`, `third_party` or `node_modules` anywhere in the path, or a `deps` directory directly under the scanned root, where Node.js keeps its vendored libraries (Q-E35; a nested `deps` is often first-party code). Classes are labels, never filters (R2). The rule tables are in `src/class.rs`, with a test for each rule and for its near misses.
 
 ## Known limits
 
