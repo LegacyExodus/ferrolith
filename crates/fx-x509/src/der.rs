@@ -114,12 +114,34 @@ impl<'a, 'b> Reader<'a, 'b> {
             .checked_add(len)
             .filter(|&e| e <= self.end)
             .ok_or(bad(start + 1))?;
+        // X.690 §8.2.1, §8.3.1, §8.6.2: a BOOLEAN is one octet, an INTEGER at
+        // least one, and a BIT STRING starts with its count of unused bits,
+        // 0 to 7, and 0 when no bits follow (audit GA-23, GA-28).
+        let content = self.bytes.get(content_start..content_end).unwrap_or_default();
+        let fits = match tag {
+            BOOLEAN => content.len() == 1,
+            INTEGER => !content.is_empty(),
+            BIT_STRING => matches!(content, [0] | [0..=7, _, ..]),
+            _ => true,
+        };
+        if !fits {
+            return Err(bad(content_start));
+        }
         self.pos = content_end;
         Ok(Tlv {
             tag,
             content: content_start..content_end,
             whole: start..content_end,
         })
+    }
+
+    /// Nothing may follow the elements read: a SEQUENCE is read in full.
+    pub(crate) fn finish(&self) -> Result<(), Error> {
+        if self.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::Bad(Bad(self.pos)))
+        }
     }
 
     /// The next element, which must have tag `tag`.
@@ -209,6 +231,41 @@ mod tests {
     fn read(bytes: &[u8]) -> Result<Tlv, Error> {
         let mut budget = 100;
         Reader::new(bytes, 0..bytes.len(), &mut budget).next()
+    }
+
+    /// X.690 §8.2.1, §8.3.1, §8.6.2 (audit GA-23, GA-28).
+    #[test]
+    fn contents_fit_their_type() {
+        for (bytes, ok) in [
+            (&[BOOLEAN, 1, 0xff][..], true),
+            (&[BOOLEAN, 0], false),
+            (&[BOOLEAN, 2, 0, 0], false),
+            (&[INTEGER, 1, 0], true),
+            (&[INTEGER, 0], false),
+            (&[BIT_STRING, 1, 0], true),
+            (&[BIT_STRING, 2, 7, 0x80], true),
+            (&[BIT_STRING, 0], false),
+            (&[BIT_STRING, 1, 1], false),
+            (&[BIT_STRING, 2, 8, 0], false),
+            (&[OCTET_STRING, 0], true),
+        ] {
+            assert_eq!(read(bytes).is_ok(), ok, "{bytes:02x?}");
+        }
+        assert!(
+            matches!(read(&[INTEGER, 0]), Err(Error::Bad(Bad(2)))),
+            "at the contents"
+        );
+    }
+
+    #[test]
+    fn finish_wants_nothing_left() {
+        let bytes = [INTEGER, 1, 0, INTEGER, 1, 0];
+        let mut budget = 10;
+        let mut r = Reader::new(&bytes, 0..bytes.len(), &mut budget);
+        r.next().expect("the first");
+        assert!(matches!(r.finish(), Err(Error::Bad(Bad(3)))));
+        r.next().expect("the second");
+        assert!(r.finish().is_ok());
     }
 
     #[test]

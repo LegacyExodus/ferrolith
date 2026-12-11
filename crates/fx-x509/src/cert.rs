@@ -4,6 +4,7 @@
 use crate::der::{
     self, BIT_STRING, BOOLEAN, Error, GENERALIZED_TIME, INTEGER, OCTET_STRING, OID, Reader, SEQUENCE, Tlv, UTC_TIME,
 };
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 /// An AlgorithmIdentifier (RFC 5280 §4.1.1.2): its OID and its parameters.
@@ -74,23 +75,28 @@ const MTC_AUTHORITY: &str = "1.3.6.1.5.5.7.1.38";
 const SUBJECT_KEY_ID: &str = "2.5.29.14";
 const AUTHORITY_KEY_ID: &str = "2.5.29.35";
 
-/// Reads the certificate at `range` of `bytes`.
+/// Reads the certificate at `range` of `bytes`. Every SEQUENCE is read in
+/// full and in order, as OpenSSL's decoder reads it; OpenSSL refuses one with
+/// more in it. A certificate OpenSSL marks invalid is refused too: a repeated
+/// extension (RFC 5280 §4.2; `ossl_x509v3_cache_extensions`), or inner and
+/// outer signature algorithms that differ (§4.1.1.2; `ossl_x509_verify_ex`).
 pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Result<Cert, Error> {
     let mut top = Reader::new(bytes, range, budget);
     let outer = top.expect(SEQUENCE)?;
     let mut cert = top.inside(&outer);
     let tbs = cert.expect(SEQUENCE)?;
-    let (key_alg, key, not_before, not_after, issuer, serial, subject, ext) = {
+    let (key_alg, key, not_before, not_after, issuer, serial, subject, ext, inner_sig) = {
         let mut t = cert.inside(&tbs);
         t.optional(0xa0)?; // version [0] EXPLICIT
         let serial = t.expect(INTEGER)?.content;
-        t.expect(SEQUENCE)?; // signature (the inner copy)
+        let inner_sig = t.expect(SEQUENCE)?.whole; // signature (the inner copy)
         let issuer = t.expect(SEQUENCE)?;
         let validity = t.expect(SEQUENCE)?;
         let (not_before, not_after) = {
             let mut v = t.inside(&validity);
             let a = v.next()?;
             let b = v.next()?;
+            v.finish()?;
             (time(bytes, &a), time(bytes, &b))
         };
         let subject = t.expect(SEQUENCE)?;
@@ -100,11 +106,14 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
             let alg_tlv = s.expect(SEQUENCE)?;
             let alg = algorithm(&mut s, &alg_tlv, bytes)?;
             let bits = s.expect(BIT_STRING)?;
+            s.finish()?;
             (alg, bits.content.start.saturating_add(1)..bits.content.end)
         };
         t.optional(0x81)?; // issuerUniqueID [1]
         t.optional(0x82)?; // subjectUniqueID [2]
         let ext = t.optional(0xa3)?;
+        // An element out of place would hide the extensions after it (GA-23).
+        t.finish()?;
         (
             key_alg,
             key,
@@ -114,11 +123,16 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
             serial,
             subject.whole,
             ext,
+            inner_sig,
         )
     };
     let sig_tlv = cert.expect(SEQUENCE)?;
+    if bytes.get(inner_sig) != bytes.get(sig_tlv.whole.clone()) {
+        return Err(Error::Bad(der::Bad(sig_tlv.whole.start)));
+    }
     let signature = algorithm(&mut cert, &sig_tlv, bytes)?;
     cert.expect(BIT_STRING)?;
+    cert.finish()?;
 
     let mut out = Cert {
         der: outer.whole,
@@ -139,14 +153,20 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
     if let Some(ext) = ext {
         let mut wrapper = cert.inside(&ext);
         let list = wrapper.expect(SEQUENCE)?;
+        wrapper.finish()?;
         let mut exts = wrapper.inside(&list);
+        let mut seen: BTreeSet<&[u8]> = BTreeSet::new();
         while !exts.is_empty() {
             let e = exts.expect(SEQUENCE)?;
             let mut f = exts.inside(&e);
             let id = f.expect(OID)?;
             f.optional(BOOLEAN)?; // critical
             let value = f.expect(OCTET_STRING)?;
+            f.finish()?;
             let content = bytes.get(id.content.clone()).unwrap_or_default();
+            if !seen.insert(content) {
+                return Err(Error::Bad(der::Bad(e.whole.start)));
+            }
             match der::oid(content).as_deref() {
                 Some(BASIC_CONSTRAINTS) => out.basic_constraints = Some(basic_constraints(&mut f, &value, bytes)?),
                 Some(KEY_USAGE) => out.key_usage = Some(key_usage(&mut f, &value, bytes)?),
@@ -182,6 +202,7 @@ fn algorithm(r: &mut Reader<'_, '_>, t: &Tlv, bytes: &[u8]) -> Result<Alg, Error
     let oid =
         der::oid(bytes.get(id.content.clone()).unwrap_or_default()).ok_or(Error::Bad(der::Bad(id.whole.start)))?;
     let params = if a.is_empty() { None } else { Some(a.next()?) };
+    a.finish()?;
     Ok(Alg { oid, params })
 }
 
@@ -206,6 +227,7 @@ fn basic_constraints(r: &mut Reader<'_, '_>, value: &Tlv, bytes: &[u8]) -> Resul
         }
         None => None,
     };
+    s.finish()?;
     Ok((ca, path_len))
 }
 
@@ -250,14 +272,25 @@ fn authority_key_id(r: &mut Reader<'_, '_>, value: &Tlv) -> Result<AuthorityKeyI
     Ok(AuthorityKeyId::Read { key_id, issuer, serial })
 }
 
-/// `KeyUsage ::= BIT STRING`: the first nine named bits, digitalSignature first.
+/// `KeyUsage ::= BIT STRING`: the first nine named bits, digitalSignature
+/// first. The bits the first octet marks unused are cleared, as OpenSSL
+/// clears them (`ossl_c2i_ASN1_BIT_STRING`); the reader has checked that
+/// count is 0 to 7.
 fn key_usage(r: &mut Reader<'_, '_>, value: &Tlv, bytes: &[u8]) -> Result<u16, Error> {
     let mut v = r.inside(value);
     let bits = v.expect(BIT_STRING)?;
     let c = bytes.get(bits.content.clone()).unwrap_or_default();
-    let first = u16::from(c.get(1).copied().unwrap_or(0));
-    let second = u16::from(c.get(2).copied().unwrap_or(0));
-    Ok((first << 1) | (second >> 7))
+    let unused = u32::from(c.first().copied().unwrap_or(0));
+    let data = c.get(1..).unwrap_or_default();
+    let octet = |i: usize| {
+        let b = data.get(i).copied().unwrap_or(0);
+        if i + 1 == data.len() {
+            b & 0xffu8.checked_shl(unused).unwrap_or(0)
+        } else {
+            b
+        }
+    };
+    Ok((u16::from(octet(0)) << 1) | (u16::from(octet(1)) >> 7))
 }
 
 /// RFC 5280 §4.1.2.5: UTCTime `YYMMDDHHMMSSZ` (years 50-99 are 19xx) or
@@ -336,6 +369,39 @@ mod tests {
         assert!(matches!(got, Err(Error::Bad(_))), "a fourth field");
         let (_, got) = akid(&[tlv(0x82, &[7]), tlv(0x80, &[1])].concat());
         assert!(matches!(got, Err(Error::Bad(_))), "fields out of order");
+    }
+
+    fn usage(bits: &[u8]) -> Result<u16, Error> {
+        let bytes = tlv(OCTET_STRING, &tlv(BIT_STRING, bits));
+        let mut budget = 8;
+        let mut r = Reader::new(&bytes, 0..bytes.len(), &mut budget);
+        let value = r.expect(OCTET_STRING).expect("an OCTET STRING");
+        key_usage(&mut r, &value, &bytes)
+    }
+
+    /// Each of the nine named bits alone, written as short as DER writes it,
+    /// and the bits the first octet marks unused cleared (audit GA-28).
+    #[test]
+    fn every_key_usage_bit_is_its_own() {
+        for bit in 0..9u32 {
+            let want = 1u16 << (8 - bit);
+            let octets: Vec<u8> = if bit < 8 {
+                vec![u8::try_from(7 - bit).expect("fits"), 0x80 >> bit]
+            } else {
+                vec![7, 0, 0x80]
+            };
+            assert_eq!(usage(&octets).ok(), Some(want), "bit {bit}");
+        }
+        assert_eq!(usage(&[0]).ok(), Some(0), "no bits");
+        assert_eq!(usage(&[1, 0xff]).ok(), Some(0xfe << 1), "the last bit unused");
+        assert_eq!(usage(&[7, 0xff]).ok(), Some(0x80 << 1), "only the first bit used");
+        assert_eq!(usage(&[7, 0xff, 0xff]).ok(), Some(0x1ff), "the first octet is whole");
+        assert_eq!(
+            usage(&[0, 0, 0xff]).ok(),
+            Some(1),
+            "only decipherOnly read from the second"
+        );
+        assert!(usage(&[8, 0xff]).is_err(), "more than 7 unused");
     }
 
     fn t(tag: u8, s: &str) -> Option<String> {
