@@ -115,13 +115,14 @@ impl<'a, 'b> Reader<'a, 'b> {
             .filter(|&e| e <= self.end)
             .ok_or(bad(start + 1))?;
         // X.690 §8.2.1, §8.3.1, §8.6.2: a BOOLEAN is one octet, an INTEGER at
-        // least one, and a BIT STRING starts with its count of unused bits,
-        // 0 to 7, and 0 when no bits follow (audit GA-23, GA-28).
+        // least one, and a BIT STRING starts with its count of unused bits, 0
+        // to 7 (audit GA-23, GA-28). As OpenSSL, a count with no bits after it
+        // is read, though X.690 wants 0 there (`ossl_c2i_ASN1_BIT_STRING`).
         let content = self.bytes.get(content_start..content_end).unwrap_or_default();
         let fits = match tag {
             BOOLEAN => content.len() == 1,
             INTEGER => !content.is_empty(),
-            BIT_STRING => matches!(content, [0] | [0..=7, _, ..]),
+            BIT_STRING => matches!(content, [0..=7, ..]),
             _ => true,
         };
         if !fits {
@@ -245,7 +246,7 @@ mod tests {
             (&[BIT_STRING, 1, 0], true),
             (&[BIT_STRING, 2, 7, 0x80], true),
             (&[BIT_STRING, 0], false),
-            (&[BIT_STRING, 1, 1], false),
+            (&[BIT_STRING, 1, 1], true),
             (&[BIT_STRING, 2, 8, 0], false),
             (&[OCTET_STRING, 0], true),
         ] {
