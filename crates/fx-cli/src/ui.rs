@@ -50,11 +50,18 @@ fn tally(style: Style, n: u64, width: usize) -> String {
 
 /// Text from outside the binary (file names from the scanned tree, paths,
 /// error messages) made safe for a terminal: control characters (C0, DEL,
-/// C1) and bidirectional overrides are written as `\u{..}`. A hostile file
-/// name can then neither send escape sequences (retitle the window, hide
-/// lines, write the clipboard) nor reorder what is shown (Trojan Source).
+/// C1), bidirectional overrides, isolates and marks, and the line and
+/// paragraph separators are written as `\u{..}`. A hostile file name can
+/// then neither send escape sequences (retitle the window, hide lines, write
+/// the clipboard) nor reorder or break what is shown (Trojan Source).
 pub fn shown(text: &str) -> Cow<'_, str> {
-    let unsafe_char = |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let unsafe_char = |c: char| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{2028}' | '\u{2029}'
+            )
+    };
     if !text.chars().any(unsafe_char) {
         return Cow::Borrowed(text);
     }
@@ -157,6 +164,21 @@ impl Tally {
     }
 }
 
+/// Every verdict of a tally, in words; not-applicable only when there is one
+/// (audit GA-30: it was counted and never shown).
+fn verdicts(t: &Tally) -> String {
+    let mut s = format!(
+        "{} non-compliant, {} interim, {} compliant",
+        tally(BAD, t.bad, 0),
+        tally(WARN, t.warn, 0),
+        tally(GOOD, t.good, 0)
+    );
+    if t.na > 0 {
+        let _ = write!(s, ", {} not applicable", tally(DIM, t.na, 0));
+    }
+    s
+}
+
 /// The status lines `fx scan` prints to stderr when it is done.
 pub fn scan_status(scan: &Scan, elapsed_ms: u64) -> String {
     let s = &scan.summary;
@@ -222,14 +244,7 @@ pub fn scan_report(scan: &Scan, out: &Path) -> String {
     if all.total() == 0 {
         let _ = writeln!(o, "{}  none", paint(HEAD, "Findings"));
     } else {
-        let _ = writeln!(
-            o,
-            "{}  {} non-compliant, {} interim, {} compliant",
-            paint(HEAD, "Findings"),
-            tally(BAD, all.bad, 0),
-            tally(WARN, all.warn, 0),
-            tally(GOOD, all.good, 0)
-        );
+        let _ = writeln!(o, "{}  {}", paint(HEAD, "Findings"), verdicts(&all));
         let width = by_rule.keys().map(|r| r.as_str().len()).max().unwrap_or(0).max(4);
         let _ = writeln!(
             o,
@@ -395,7 +410,8 @@ pub fn help_styles() -> clap::builder::Styles {
 
 #[cfg(test)]
 mod tests {
-    use super::{grouped, seconds, shown, status};
+    use super::{Tally, grouped, seconds, shown, status, verdicts};
+    use fx_core::Compliance;
 
     #[test]
     fn numbers_and_times() {
@@ -407,6 +423,23 @@ mod tests {
         assert_eq!(seconds(2715), "2.71s");
         assert_eq!(seconds(5), "0.00s");
         assert_eq!(seconds(60_090), "60.09s");
+    }
+
+    #[test]
+    fn every_verdict_is_shown() {
+        let mut t = Tally::default();
+        for c in [
+            Compliance::NonCompliant,
+            Compliance::Interim,
+            Compliance::Interim,
+            Compliance::Compliant,
+        ] {
+            t.add(c);
+        }
+        let plain = |t: &Tally| anstream::adapter::strip_str(&verdicts(t)).to_string();
+        assert_eq!(plain(&t), "1 non-compliant, 2 interim, 1 compliant");
+        t.add(Compliance::NotApplicable);
+        assert_eq!(plain(&t), "1 non-compliant, 2 interim, 1 compliant, 1 not applicable");
     }
 
     #[test]
@@ -423,5 +456,19 @@ mod tests {
         assert_eq!(shown("\u{9b}31m"), "\\u{9b}31m", "C1 CSI");
         assert_eq!(shown("evil\u{202e}gpj.exe"), "evil\\u{202e}gpj.exe", "Trojan Source");
         assert_eq!(shown("tab\there\n"), "tab\\u{9}here\\u{a}");
+        // Marks and separators (GA-30): each reorders or breaks a line.
+        for c in [
+            '\u{200e}', '\u{200f}', '\u{061c}', '\u{2028}', '\u{2029}', '\u{2066}', '\u{2069}', '\u{202a}',
+        ] {
+            assert_eq!(
+                shown(&format!("a{c}b")),
+                format!("a\\u{{{:x}}}b", u32::from(c)),
+                "{c:?}"
+            );
+        }
+        // Their neighbours are left alone.
+        for c in ['\u{200d}', '\u{2027}', '\u{202f}', '\u{2065}', '\u{206a}', '\u{061b}'] {
+            assert_eq!(shown(&format!("a{c}b")), format!("a{c}b"), "{c:?}");
+        }
     }
 }

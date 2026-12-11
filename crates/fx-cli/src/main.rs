@@ -107,8 +107,10 @@ enum FailOn {
 
 /// 1 to 1,024: a typo such as 100000 must not start that many threads.
 fn parse_threads(s: &str) -> Result<NonZeroUsize, String> {
-    s.parse::<usize>()
-        .ok()
+    // Digits only: `usize::from_str` also takes a leading `+` (GA-35).
+    (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| s.parse::<usize>().ok())
+        .flatten()
         .filter(|n| (1..=1024).contains(n))
         .and_then(NonZeroUsize::new)
         .ok_or_else(|| format!("{s:?}: a whole number from 1 to 1024"))
@@ -137,10 +139,19 @@ fn main() -> ExitCode {
         Colour::Never => anstream::ColorChoice::Never,
     }
     .write_global();
-    match run(cli.command, cli.format) {
+    let format = cli.format;
+    match run(cli.command, format) {
         Ok(code) => code,
         Err((e, hint)) => {
-            eprint!("{}", ui::error(&e.to_string(), hint));
+            if format == Format::Json {
+                // stdout holds one JSON document, the error included (GA-30).
+                let doc = serde_json::json!({
+                    "error": { "kind": e.kind(), "message": e.to_string(), "help": hint }
+                });
+                println!("{}", serde_json::to_string_pretty(&doc).unwrap_or_default());
+            } else {
+                eprint!("{}", ui::error(&e.to_string(), hint));
+            }
             ExitCode::from(1)
         }
     }
@@ -238,6 +249,7 @@ fn run(command: Command, format: Format) -> Result<ExitCode, Failed> {
             let s =
                 with_progress(live, &progress, || scan_with_progress(&dir, &out, &opts, &progress)).map_err(|e| {
                     let hint = match &e {
+                        CliError::InputFolder(_) => Some("name an existing folder to scan"),
                         CliError::OutputFolder(_) => Some("choose a folder outside the scanned tree"),
                         CliError::Exists(_) => Some("outputs are never overwritten; choose a new --out folder"),
                         CliError::Run(_) => None,

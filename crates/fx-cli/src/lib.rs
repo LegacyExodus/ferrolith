@@ -26,7 +26,7 @@
 
 use fx_assess::{Assessment, assess};
 use fx_core::{Compliance, Date, Digest256, Extractor, Fact, Limits, PathClass};
-use fx_intake::{Config, plan};
+use fx_intake::{Config, open_regular, plan};
 use fx_packs::Pack;
 use fx_pipeline::{FACTS_FILE, Options, PipelineError, SKIPPED_FILE, Summary, run_with_progress};
 use fx_report::{write_findings_ndjson, write_inventory_csv};
@@ -195,6 +195,8 @@ impl Scan {
 /// Why a command failed.
 #[derive(Debug)]
 pub enum CliError {
+    /// The folder to scan is missing or is not a folder.
+    InputFolder(String),
     /// The output folder is inside the scanned tree, or is a symbolic link.
     OutputFolder(String),
     /// An output of an earlier scan is in the output folder; outputs are
@@ -207,6 +209,7 @@ pub enum CliError {
 impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InputFolder(m) => write!(f, "folder to scan: {m}"),
             Self::OutputFolder(m) => write!(f, "output folder: {m}"),
             Self::Exists(m) => write!(f, "{m} already exists"),
             Self::Run(m) => write!(f, "{m}"),
@@ -216,21 +219,62 @@ impl fmt::Display for CliError {
 
 impl std::error::Error for CliError {}
 
+impl CliError {
+    /// A stable name for the kind of failure, for `--format json`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::InputFolder(_) => "input-folder",
+            Self::OutputFolder(_) => "output-folder",
+            Self::Exists(_) => "exists",
+            Self::Run(_) => "run",
+        }
+    }
+}
+
 fn run_err(what: &str) -> impl Fn(&dyn fmt::Display) -> CliError + '_ {
     move |e| CliError::Run(format!("{what}: {e}"))
+}
+
+/// The folder to scan must exist and be a folder: checked before the output
+/// folder is created (audit GA-30).
+fn check_input(root: &Path) -> Result<PathBuf, CliError> {
+    let bad = |m: String| CliError::InputFolder(m);
+    match std::fs::metadata(root) {
+        Ok(m) if m.is_dir() => root.canonicalize().map_err(|e| bad(format!("{}: {e}", root.display()))),
+        Ok(_) => Err(bad(format!("{} is not a folder", root.display()))),
+        Err(e) => Err(bad(format!("{}: {e}", root.display()))),
+    }
+}
+
+/// `a` is `b` or lies under it, by file identity (device and inode), so a
+/// case-insensitive mount cannot hide it (audit GA-05). Windows paths from
+/// `canonicalize` carry the case stored on disk, so a path test suffices there.
+#[cfg(unix)]
+fn within(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(b) = std::fs::metadata(b) else { return false };
+    a.ancestors()
+        .any(|p| std::fs::metadata(p).is_ok_and(|m| m.dev() == b.dev() && m.ino() == b.ino()))
+}
+
+#[cfg(not(unix))]
+fn within(_: &Path, _: &Path) -> bool {
+    false
 }
 
 /// The output folder must not be a symbolic link and must lie outside the
 /// scanned tree (ARCHITECTURE §2), so a scan never reads its own outputs.
 /// Checked before anything is created; then the folder is created if missing.
+/// A link above the output folder is followed, and where it leads is checked.
 fn check_output(root: &Path, out: &Path) -> Result<PathBuf, CliError> {
     let bad = |m: String| CliError::OutputFolder(m);
+    // Without trailing separators: `link/` names the link's target, so the
+    // test below would follow it (audit GA-05).
+    let out: PathBuf = out.components().collect();
+    let out = out.as_path();
     if std::fs::symlink_metadata(out).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(bad(format!("{} is a symbolic link", out.display())));
     }
-    let root = root
-        .canonicalize()
-        .map_err(|e| bad(format!("{}: {e}", root.display())))?;
     // The nearest folder of `out` that exists, made canonical, plus the rest.
     let absolute = if out.is_absolute() {
         out.to_path_buf()
@@ -246,11 +290,12 @@ fn check_output(root: &Path, out: &Path) -> Result<PathBuf, CliError> {
         rest.push(name.to_owned());
         existing = parent;
     }
-    let mut resolved = existing
+    let base = existing
         .canonicalize()
         .map_err(|e| bad(format!("{}: {e}", existing.display())))?;
+    let mut resolved = base.clone();
     resolved.extend(rest.iter().rev());
-    if resolved.starts_with(&root) {
+    if resolved.starts_with(root) || within(&base, root) {
         return Err(bad(format!(
             "{} is inside the scanned tree {}",
             resolved.display(),
@@ -311,7 +356,7 @@ impl OutDir<'_> {
 /// large the file (ADR-0002).
 fn hex_sha(path: &Path) -> Result<(u64, String), CliError> {
     use sha2::{Digest as _, Sha256};
-    let mut file = File::open(path).map_err(|e| run_err("read back")(&e))?;
+    let (mut file, _) = open_regular(path).map_err(|e| run_err("read back")(&e))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0_u8; 1 << 16];
     let mut bytes: u64 = 0;
@@ -334,8 +379,9 @@ pub fn scan(root: &Path, out: &Path, opts: &ScanOptions) -> Result<Scan, CliErro
 
 /// As [`scan`], updating `progress` as it goes.
 pub fn scan_with_progress(root: &Path, out: &Path, opts: &ScanOptions, progress: &Progress) -> Result<Scan, CliError> {
+    let root_real = check_input(root)?;
     let dir = OutDir {
-        real: check_output(root, out)?,
+        real: check_output(&root_real, out)?,
         shown: out,
     };
     let out = &dir.real;
@@ -441,6 +487,19 @@ pub struct Verification {
 
 /// The manifest is small; a larger file is not one `scan` wrote.
 const MANIFEST_MAX: u64 = 16 << 20;
+/// The keys `scan` writes, sorted: at the top of the manifest, and in
+/// `digested`.
+const MANIFEST_KEYS: [&str; 4] = ["digested", "environment", "manifest_version", "report_digest"];
+const DIGESTED_KEYS: [&str; 8] = [
+    "as_of",
+    "counts",
+    "engine",
+    "extractors",
+    "inputs",
+    "limits",
+    "outputs",
+    "packs",
+];
 /// The only files a manifest may list: a tampered manifest cannot make
 /// `verify` read anything outside the folder.
 const OUTPUTS: [&str; 4] = [FACTS_FILE, SKIPPED_FILE, FINDINGS_FILE, INVENTORY_FILE];
@@ -449,14 +508,17 @@ const OUTPUTS: [&str; 4] = [FACTS_FILE, SKIPPED_FILE, FINDINGS_FILE, INVENTORY_F
 /// `expect`, if given, is the report digest recorded when the scan ran.
 pub fn verify(out: &Path, expect: Option<&str>) -> Result<Verification, CliError> {
     let manifest_path = out.join(MANIFEST_FILE);
-    let file =
-        File::open(&manifest_path).map_err(|e| run_err(MANIFEST_FILE)(&format!("{}: {e}", manifest_path.display())))?;
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut std::io::Read::take(file, MANIFEST_MAX + 1), &mut text)
+    // A regular file, never through a link, and its size checked before it
+    // is decoded (audit GA-03, GA-35).
+    let (file, _) = open_regular(&manifest_path)
+        .map_err(|e| run_err(MANIFEST_FILE)(&format!("{}: {e}", manifest_path.display())))?;
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(file, MANIFEST_MAX + 1), &mut bytes)
         .map_err(|e| run_err(MANIFEST_FILE)(&e))?;
-    if u64::try_from(text.len()).unwrap_or(u64::MAX) > MANIFEST_MAX {
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MANIFEST_MAX {
         return Err(run_err(MANIFEST_FILE)(&"larger than 16 MiB: not a manifest fx wrote"));
     }
+    let text = String::from_utf8(bytes).map_err(|e| run_err(MANIFEST_FILE)(&e))?;
     let manifest: Value = serde_json::from_str(&text).map_err(|e| run_err(MANIFEST_FILE)(&e))?;
     if manifest["manifest_version"] != json!(1) {
         return Err(run_err(MANIFEST_FILE)(&"manifest_version is not 1"));
@@ -467,6 +529,29 @@ pub fn verify(out: &Path, expect: Option<&str>) -> Result<Verification, CliError
         report_digest: Digest256::of(canonical.as_bytes()).to_hex(),
         ..Verification::default()
     };
+    // Only the form `scan` writes, each key once: serde_json keeps the last
+    // of a repeated key, other readers the first, so a repeated key could
+    // show them a manifest this check never saw (audit GA-04).
+    let mut again = serde_json::to_string_pretty(&manifest).map_err(|e| run_err(MANIFEST_FILE)(&e))?;
+    again.push('\n');
+    if again != text {
+        v.problems.push(format!(
+            "{MANIFEST_FILE}: not in the form fx writes (a repeated key, or edited)"
+        ));
+    }
+    for (what, value, want) in [
+        (MANIFEST_FILE, &manifest, &MANIFEST_KEYS[..]),
+        ("digested", digested, &DIGESTED_KEYS[..]),
+    ] {
+        let have: BTreeSet<&str> = value
+            .as_object()
+            .map(|o| o.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        if have != want.iter().copied().collect() {
+            v.problems
+                .push(format!("{what}: holds the keys {have:?}, not {want:?}"));
+        }
+    }
     if manifest["report_digest"].as_str() != Some(v.report_digest.as_str()) {
         v.problems.push(format!(
             "report digest: the manifest says {}, its contents give {}",
@@ -576,4 +661,29 @@ pub fn explain(id: &str) -> Result<Option<String>, CliError> {
 /// `fx schema`: the JSON Schema bundle every record follows (ADR-0007).
 pub fn schema() -> &'static str {
     fx_core::schema::BUNDLE
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::within;
+
+    /// `within` compares identities, not spellings: a folder reached by
+    /// another path (here through a link; on a case-insensitive mount, in
+    /// another case) is the same folder.
+    #[test]
+    fn within_compares_identities_not_spellings() {
+        let t = std::env::temp_dir().join(format!("fx-cli-within-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(t.join("root").join("sub")).expect("create");
+        std::fs::create_dir_all(t.join("other")).expect("create");
+        std::os::unix::fs::symlink(t.join("root"), t.join("alias")).expect("link");
+        assert!(within(&t.join("alias").join("sub"), &t.join("root")));
+        assert!(within(&t.join("root"), &t.join("root")));
+        assert!(
+            !within(&t.join("other"), &t.join("root")),
+            "same device, another folder"
+        );
+        assert!(!within(&t, &t.join("root")), "a parent is not inside");
+        let _ = std::fs::remove_dir_all(t);
+    }
 }

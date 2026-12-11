@@ -293,6 +293,33 @@ fn exit_codes() {
         Some(1)
     );
     assert_eq!(fx(&["explain", "no-such-rule"]).status.code(), Some(1));
+    // In JSON mode an error is a JSON document on stdout too (GA-30).
+    let e = fx(&["--format", "json", "explain", "no-such-rule"]);
+    assert_eq!(e.status.code(), Some(1));
+    let v: Value = serde_json::from_slice(&e.stdout).expect("stdout is one JSON document");
+    assert_eq!(v["error"]["kind"], "run");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("no-such-rule"))
+    );
+    // `--threads` takes digits only (GA-35).
+    for bad in ["+4", "-4", " 4", "4 ", "0", "1025", ""] {
+        let r = fx(&["scan", p, "--out", &out("t"), "--as-of", "2026-12-11", "--threads", bad]);
+        assert_eq!(r.status.code(), Some(1), "--threads {bad:?}");
+    }
+    assert!(!t.join("t").exists());
+    let missing = fx(&[
+        "scan",
+        &out("no-such-folder"),
+        "--out",
+        &out("m"),
+        "--as-of",
+        "2026-12-11",
+    ]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("folder to scan"));
+    assert!(!t.join("m").exists());
     assert_eq!(fx(&["explain", "tls-pq-off"]).status.code(), Some(0));
     assert_eq!(fx(&["schema"]).status.code(), Some(0));
     assert_eq!(fx(&["--version"]).status.code(), Some(0));
@@ -330,7 +357,8 @@ fn verify_finds_every_kind_of_change() {
     m["digested"]["as_of"] = Value::from("2026-12-12");
     m["report_digest"] =
         Value::from(Digest256::of(serde_json::to_string(&m["digested"]).expect("compact").as_bytes()).to_hex());
-    std::fs::write(&path, serde_json::to_string_pretty(&m).expect("pretty")).expect("write");
+    // In the form `scan` writes: pretty, ending in a newline.
+    std::fs::write(&path, serde_json::to_string_pretty(&m).expect("pretty") + "\n").expect("write");
     assert!(verify(&out, None).expect("verify").problems.is_empty());
     let v = verify(&out, Some(&s.report_digest)).expect("verify");
     assert!(
@@ -361,6 +389,160 @@ fn verify_finds_every_kind_of_change() {
         v.problems.iter().any(|p| p.starts_with("skipped.ndjson:")),
         "{:?}",
         v.problems
+    );
+    let _ = std::fs::remove_dir_all(t);
+}
+
+/// A-43 (audit GA-03, GA-04, GA-35): `verify` reads only regular files,
+/// never through a link, and only a manifest in the form `scan` writes.
+#[test]
+fn verify_reads_only_what_scan_wrote() {
+    let t = temp("verify-strict");
+    let out = t.join("out");
+    let digest = scan(&probes(), &out, &opts(1)).expect("scan").report_digest;
+    assert!(verify(&out, Some(&digest)).expect("verify").problems.is_empty());
+    let manifest_path = out.join(MANIFEST_FILE);
+    let text = std::fs::read_to_string(&manifest_path).expect("read");
+    let problems = |text: &str, expect: Option<&str>| {
+        std::fs::write(&manifest_path, text).expect("write");
+        verify(&out, expect).expect("verify").problems
+    };
+
+    // A forged `counts` before the real one: serde_json keeps the last, so
+    // the digest matches, while a first-key reader sees the forgery.
+    let real = "    \"counts\": {";
+    assert_eq!(text.matches(real).count(), 1);
+    let forged = text.replacen(real, &format!("    \"counts\": {{ \"findings\": 0 }},\n{real}"), 1);
+    let p = problems(&forged, Some(&digest));
+    assert_eq!(p.len(), 1, "{p:?}");
+    assert!(p[0].contains("not in the form fx writes"), "{p:?}");
+
+    // A stripped `digested` with its digest recomputed: consistent, but not
+    // what `scan` writes. An extra key at the top likewise.
+    let mut m: Value = serde_json::from_str(&text).expect("JSON");
+    m["digested"].as_object_mut().expect("object").remove("engine");
+    let stripped = serde_json::to_string(&m["digested"]).expect("JSON");
+    m["report_digest"] = Value::from(Digest256::of(stripped.as_bytes()).to_hex());
+    let p = problems(&(serde_json::to_string_pretty(&m).expect("JSON") + "\n"), None);
+    assert!(p.iter().any(|x| x.starts_with("digested: holds the keys")), "{p:?}");
+    let mut m: Value = serde_json::from_str(&text).expect("JSON");
+    m["note"] = Value::from("extra");
+    let p = problems(&(serde_json::to_string_pretty(&m).expect("JSON") + "\n"), None);
+    assert!(
+        p.iter().any(|x| x.starts_with("manifest.json: holds the keys")),
+        "{p:?}"
+    );
+
+    // Too large, cut inside a character: the size error, not a UTF-8 one.
+    let mut big = "a".repeat(16 << 20);
+    big.push('é');
+    std::fs::write(&manifest_path, big).expect("write");
+    let err = verify(&out, None).expect_err("too large");
+    assert!(err.to_string().contains("larger than 16 MiB"), "{err}");
+    std::fs::write(&manifest_path, &text).expect("write");
+    assert!(verify(&out, Some(&digest)).expect("verify").problems.is_empty());
+
+    // The manifest itself swapped for a link: never followed.
+    std::fs::rename(&manifest_path, t.join("manifest-kept")).expect("move");
+    let linked = {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(t.join("manifest-kept"), &manifest_path).is_ok()
+        }
+        #[cfg(windows)]
+        {
+            std::os::windows::fs::symlink_file(t.join("manifest-kept"), &manifest_path).is_ok()
+        }
+    };
+    if linked {
+        let err = verify(&out, None).expect_err("a link");
+        assert!(err.to_string().starts_with("manifest.json: "), "{err}");
+        std::fs::remove_file(&manifest_path).expect("remove the link");
+    }
+    std::fs::rename(t.join("manifest-kept"), &manifest_path).expect("move back");
+
+    // An output swapped for a folder is refused, not read.
+    let findings = out.join("findings.ndjson");
+    std::fs::rename(&findings, t.join("kept")).expect("move");
+    std::fs::create_dir(&findings).expect("folder");
+    let p = verify(&out, None).expect("verify").problems;
+    assert!(p.iter().any(|x| x.starts_with("findings.ndjson: read back:")), "{p:?}");
+    std::fs::remove_dir(&findings).expect("remove");
+    std::fs::rename(t.join("kept"), &findings).expect("move back");
+
+    // An output swapped for a link to a file outside: the open never follows
+    // it, so the file's hash and size are never shown.
+    let secret = t.join("secret.txt");
+    std::fs::write(&secret, b"not for verify").expect("write");
+    let secret_sha = Digest256::of(b"not for verify").to_hex();
+    let facts_file = out.join("facts.ndjson");
+    std::fs::rename(&facts_file, t.join("facts-kept")).expect("move");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&secret, &facts_file).expect("link");
+    #[cfg(windows)]
+    if std::os::windows::fs::symlink_file(&secret, &facts_file).is_err() {
+        eprintln!("skipped: this account cannot create symbolic links");
+        let _ = std::fs::remove_dir_all(t);
+        return;
+    }
+    let p = verify(&out, None).expect("verify").problems;
+    assert!(p.iter().any(|x| x.starts_with("facts.ndjson: read back:")), "{p:?}");
+    assert!(
+        p.iter().all(|x| !x.contains(&secret_sha) && !x.contains("14 bytes")),
+        "{p:?}"
+    );
+    let _ = std::fs::remove_dir_all(t);
+}
+
+/// A-43 (audit GA-05, GA-30): the folder to scan is checked first, and the
+/// output folder is checked without trailing separators and, on Unix, by
+/// file identity.
+#[test]
+fn a_bad_folder_to_scan_or_a_linked_output_folder_is_refused() {
+    let t = temp("out-rules");
+    std::fs::write(t.join("a-file"), b"x").expect("write");
+    for root in [t.join("missing"), t.join("a-file")] {
+        let out = t.join("never");
+        let err = scan(&root, &out, &opts(1)).expect_err("not a folder");
+        assert!(matches!(err, CliError::InputFolder(_)), "{err}");
+        assert!(!out.exists(), "refused before --out is created");
+    }
+
+    // The root spelled in another case: refused where the file system
+    // ignores case, allowed where it does not.
+    let repo = t.join("Repo");
+    std::fs::create_dir_all(&repo).expect("create");
+    std::fs::write(repo.join("nginx.conf"), b"ssl_protocols TLSv1.3;\n").expect("write");
+    let other = t.join("REPO");
+    let r = scan(&repo, &other.join("out"), &opts(1));
+    if std::fs::metadata(&other).is_ok_and(|m| m.is_dir()) && !other.join("out").exists() {
+        assert!(matches!(r, Err(CliError::OutputFolder(_))), "{r:?}");
+    } else {
+        assert!(r.is_ok(), "{r:?}");
+    }
+
+    // `link/`: the trailing separator does not hide the link.
+    let target = t.join("target");
+    std::fs::create_dir_all(&target).expect("create");
+    let link = t.join("link");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&target, &link).expect("link");
+    #[cfg(windows)]
+    if std::os::windows::fs::symlink_dir(&target, &link).is_err() {
+        eprintln!("skipped: this account cannot create symbolic links");
+        let _ = std::fs::remove_dir_all(t);
+        return;
+    }
+    for out in [
+        link.clone(),
+        PathBuf::from(format!("{}{}", link.display(), std::path::MAIN_SEPARATOR)),
+    ] {
+        let err = scan(&repo, &out, &opts(1)).expect_err("a link");
+        assert!(err.to_string().contains("is a symbolic link"), "{err}");
+    }
+    assert!(
+        std::fs::read_dir(&target).expect("list").next().is_none(),
+        "nothing written"
     );
     let _ = std::fs::remove_dir_all(t);
 }

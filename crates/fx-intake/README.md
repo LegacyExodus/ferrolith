@@ -20,6 +20,8 @@ for job in plan.jobs() {
 
 `Plan::read` takes `&self`, so the pipeline (A-06) can read on several threads if measurement says it helps.
 
+`open_regular` opens a file the way `Plan::read` does (no link followed, no FIFO waited on) and refuses anything but a regular file. `fx verify` uses it for files it did not plan.
+
 ## What lands in the ledger
 
 | Reason | When | Outcome |
