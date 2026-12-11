@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/fx-assess", "crates/fx-config", "crates/fx-core", "crates/fx-deps", "crates/fx-intake", "crates/fx-packs", "crates/fx-pipeline", "crates/fx-report", "crates/fx-vocab", "crates/fx-x509"]
+members = ["crates/fx-assess", "crates/fx-cli", "crates/fx-config", "crates/fx-core", "crates/fx-deps", "crates/fx-intake", "crates/fx-packs", "crates/fx-pipeline", "crates/fx-report", "crates/fx-vocab", "crates/fx-x509"]
 
 [workspace.package]
 version = "0.0.0"
@@ -16,8 +16,10 @@ fx-packs = { path = "crates/fx-packs" }
 fx-intake = { path = "crates/fx-intake" }
 fx-assess = { path = "crates/fx-assess" }
 fx-pipeline = { path = "crates/fx-pipeline" }
+fx-report = { path = "crates/fx-report" }
+fx-x509 = { path = "crates/fx-x509" }
 fx-config = { path = "crates/fx-config" }
-# Dev only: the pipeline's tests run the real lockfile extractors.
+# The CLI ships it; the pipeline's tests also run it.
 fx-deps = { path = "crates/fx-deps" }
 aho-corasick = "1.1.5"
 libc = "0.2.191"
@@ -30,6 +32,11 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 sha2 = "0.11.3"
 unicode-normalization = "0.1.25"
+# The fx command line only (ARCHITECTURE §3): arguments, and colour that
+# anstream strips when stdout is not a terminal or NO_COLOR is set.
+clap = { version = "4.6.7", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "color"] }
+anstream = "1.0.0"
+anstyle = "1.0.14"
 # Dev only.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 regex = "1.13.1"
