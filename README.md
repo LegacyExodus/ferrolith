@@ -15,27 +15,27 @@ Same input, same bytes: every report will be reproducible and carry a digest.
 
 ## What works today
 
-Last updated 2026-12-05. Every PR that changes what the engine can do, or where it has run, updates this section ([PR-REVIEW](docs/PR-REVIEW.md) checklist). The `queue` CI job checks that every crate in the workspace has exactly one row here, marked as on `main`.
+Last updated 2026-12-11. Every PR that changes what the engine can do, or where it has run, updates this section ([PR-REVIEW](docs/PR-REVIEW.md) checklist). The `queue` CI job checks that every crate in the workspace has exactly one row here, marked as on `main`.
 
-**First run on real repositories: 2026-12-05 (A-32), and it is thin.** Eight of the NSA pack's ten rules work. All eight ran over the 26-repository corpus (252,358 files). The corpus holds little that they judge: 6 TLS configuration files, giving 14 `crypto-use` and 8 `protocol-setting` facts, and no certificates until B-01a. They gave 10 findings, all in one repository's two nginx TLS policies, and all 10 are correct on a hand check. That shows the chain works end to end on real files. It does not yet show how much the engine finds: recall is not measured, and precision rests on these 10 findings ([fx-report README](crates/fx-report/README.md)).
+**On real repositories: the second corpus run, 2026-12-11 (A-38).** The 26-repository corpus (252,358 files) holds 2,416 certificates, so the certificate rules now judge real files: 4,264 findings. An independent OpenSSL check agrees with all 3,178 certificate verdicts it can judge. Two limits: recall outside certificates is not measured, and the 1,149 production findings are overstated, since 1,011 sit in test-fixture folders intake does not yet know (Q-E36). The first run (A-32, 2026-12-05), before certificates, gave 10 TLS findings, all correct on a hand check ([fx-report README](crates/fx-report/README.md)).
 
 | Part | Crate | On `main` | Run on real repositories |
 |---|---|---|---|
 | The shared contract: ids, facts, findings, schemas | `fx-core` | Yes, schema 1.1 | Does not apply |
-| Intake: walk, path classes, budgets, skip ledger | `fx-intake` | Yes | Yes: the 26-repository corpus, a local run ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)) |
-| Pipeline: workers, sorted runs, merge; the same bytes for any thread count | `fx-pipeline` | Yes | Yes: with the lockfile extractors (A-06), then with every merged extractor (A-32, 2026-12-05) |
+| Intake: walk, path classes, budgets, skip ledger | `fx-intake` | Yes | Yes: the 26-repository corpus, a local run ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)). Test-fixture folders such as `vectors/` and `test-ca/` are classed as production (Q-E36) |
+| Pipeline: workers, sorted runs, merge; the same bytes for any thread count | `fx-pipeline` | Yes | Yes: with the lockfile extractors (A-06), then with every merged extractor (A-32 and A-38) |
 | Lockfiles: npm, Cargo, Go, Poetry, uv, pylock, Pipfile, requirements | `fx-deps` | Yes | Yes, in the same run |
 | TLS settings of nginx, Apache and HAProxy | `fx-config` | Yes | Yes: its own census, then through the pipeline in A-32 (22 facts from 6 files). The corpus holds no Apache `mod_ssl` file ([fx-config README](crates/fx-config/README.md)). A-32 found a miss: HAProxy's `tune.ssl.default-dh-param` is recorded as unresolved |
 | Prefilter: API names, OIDs, PEM headers | `fx-vocab` | Yes | No: no stage calls it yet |
 | Requirement packs and the NSA PP-26-4956 pack | `fx-packs` | Yes | Does not apply |
-| Assessment: 8 of the NSA pack's 10 rules, dated compliance, scores | `fx-assess` | Yes | Yes, thinly: A-32, 2026-12-05. 10 findings, all correct on a hand check; 4 of the 8 rules had nothing in scope (3 need certificates); recall not measured |
-| Reports: `findings.ndjson` and the Action 1 `inventory.csv`; `findings.json` is A-08b | `fx-report` | Yes | Yes: A-32 wrote both reports for each of the 26 repositories |
-| Certificates in PEM and DER: one `certificate` fact each and one `crypto-use` per algorithm (B-01a) | `fx-x509` | Yes | Yes: a recall census against Node and OpenSSL (1,599 of 1,602 certificates agree, 0 disagreements), and 2,416 certificates in the 26-repository corpus ([fx-x509 README](crates/fx-x509/README.md#measurements)) |
+| Assessment: 8 of the NSA pack's 10 rules, dated compliance, scores | `fx-assess` | Yes | Yes: A-38, 2026-12-11. 4,264 findings from 7 rules; every certificate verdict the OpenSSL check can judge agrees; recall outside certificates not measured |
+| Reports: `findings.ndjson` and the Action 1 `inventory.csv`; `findings.json` is A-08b | `fx-report` | Yes | Yes: A-32 and A-38 wrote both reports for each of the 26 repositories |
+| Certificates in PEM and DER: one `certificate` fact each and one `crypto-use` per algorithm (B-01a) | `fx-x509` | Yes | Yes: a recall census against Node and OpenSSL (1,599 of 1,602 certificates agree, 0 disagreements), and 2,416 certificates in the 26-repository corpus, where an OpenSSL check agrees with all 3,178 verdicts it can judge ([fx-x509 README](crates/fx-x509/README.md#measurements)) |
 | The `fx` command: `scan` with a manifest, report and inputs digests and a policy exit code; `verify`, `explain`, `rules`, `packs`, `schema`; JSON output for agents | `fx-cli` | Yes | Yes: a local run on Node.js's 57,254 files with certificates, 2.5 s warm at 16 threads, the same report digest on six runs ([fx-cli README](crates/fx-cli/README.md)) |
 | CBOM, SARIF and HTML; MCP; JS/TS code | — | Not built (A-09, A-10, A-14, B-07) | No |
 
 **The road from here:**
-1. **The A-32 rerun with certificates:** B-01a has merged, so the three certificate rules judge real files.
+1. **A-39:** intake classes test-fixture folders as tests (Q-E36), so the production count means production.
 2. **A-35:** `tls-pq-off` follows Q-E32's answer on OpenSSL group tuples. Until then, only its non-compliant verdict (no quantum-safe group at all) is trusted.
 3. **B-06:** every finding triaged by hand, and the misses A-32 found (HAProxy's DH parameter size) fixed in the readers.
 4. **A-09:** CycloneDX CBOM and SARIF from `fx scan`. Then B-08 (the held-out cases, the first recall numbers) and A-29 (the corpus in CI).
