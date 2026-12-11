@@ -6,7 +6,7 @@ Ferrolith is being built as a single offline binary, written in Rust. It will re
 
 - an inventory of cryptographic use, with evidence and a confidence state for each item;
 - findings against versioned requirement packs (NSA PP-26-4956, CNSA 2.0 and 1.0, NIST IR 8547 dates);
-- a CycloneDX CBOM, SARIF, CSV, JSON and an HTML report for engineers, auditors and CISOs;
+- a CycloneDX CBOM, SARIF, CSV and JSON. The HTML report for engineers, auditors and CISOs is part of the paid edition, not this repository;
 - a read-only MCP server so AI agents can query the results.
 
 Same input, same bytes: every report will be reproducible and carry a digest.
@@ -32,7 +32,7 @@ Last updated 2026-12-11. Every PR that changes what the engine can do, or where 
 | Reports: `findings.ndjson` and the Action 1 `inventory.csv`; `findings.json` is A-08b | `fx-report` | Yes | Yes: A-32 and A-38 wrote both reports for each of the 26 repositories |
 | Certificates in PEM and DER: one `certificate` fact each and one `crypto-use` per algorithm (B-01a) | `fx-x509` | Yes | Yes: a recall census against Node and OpenSSL (1,599 of 1,602 certificates agree, 0 disagreements), and 2,416 certificates in the 26-repository corpus, where an OpenSSL check agrees with all 3,178 verdicts it can judge ([fx-x509 README](crates/fx-x509/README.md#measurements)) |
 | The `fx` command: `scan` with a manifest, report and inputs digests and a policy exit code; `verify`, `explain`, `rules`, `packs`, `schema`; JSON output for agents | `fx-cli` | Yes | Yes: a local run on Node.js's 57,254 files with certificates, 2.5 s warm at 16 threads, the same report digest on six runs ([fx-cli README](crates/fx-cli/README.md)) |
-| CBOM, SARIF and HTML; MCP; JS/TS code | — | Not built (A-09, A-10, A-14, B-07) | No |
+| CBOM and SARIF; MCP; JS/TS code | — | Not built (A-09, A-14, B-07) | No |
 
 **The road from here:**
 1. **A-39:** intake classes test-fixture folders as tests (Q-E36), so the production count means production.
