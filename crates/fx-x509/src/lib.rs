@@ -258,25 +258,38 @@ impl Writer {
         role: Resolved<Role>,
         key_bits: Option<u64>,
     ) -> Result<(), ExtractError> {
-        self.used_as(sink, field, algorithm, role, key_bits, Confidence::Proven)
+        self.used_as(
+            sink,
+            field,
+            algorithm,
+            role,
+            Confidence::Proven,
+            key_bits.map(Extra::KeyBits),
+        )
     }
 
-    /// As [`Writer::used`], with `confidence` for a known algorithm:
-    /// `Inferred` when the reader ties the use to a key it did not see sign.
+    /// As [`Writer::used`], with `confidence` for a known algorithm
+    /// (`Inferred` when the reader ties the use to a key it did not see sign).
     fn used_as(
         &self,
         sink: &mut FactSink<'_>,
         field: &str,
         algorithm: Result<&str, (UnresolvedReason, &str, &str)>,
         role: Resolved<Role>,
-        key_bits: Option<u64>,
         confidence: Confidence,
+        extra: Option<Extra<'_>>,
     ) -> Result<(), ExtractError> {
         let mut params = BTreeMap::new();
         params.insert(param("cert-sha256"), text(&self.hex));
         params.insert(param("cert-field"), text(field));
-        if let Some(bits) = key_bits {
-            params.insert(param("key-bits"), known(ParamValue::Int(bits)));
+        match extra {
+            Some(Extra::KeyBits(bits)) => {
+                params.insert(param("key-bits"), known(ParamValue::Int(bits)));
+            }
+            Some(Extra::Curve(oid)) => {
+                params.insert(param("curve"), text(oid));
+            }
+            None => {}
         }
         let (algorithm, confidence) = match algorithm {
             Ok(id) => (
@@ -409,12 +422,25 @@ fn subject_key(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Res
             match ec_curve(der, c.key_alg.params.as_ref()) {
                 EcCurve::Registry(curve) => w.used(sink, FIELD, Ok(&format!("{family}-{curve}")), role, None),
                 EcCurve::Other => w.used(sink, FIELD, Ok(family), role, None),
-                EcCurve::UnknownOid(oid) => w.used(
+                // An SM2-curve key signs with SM2, not ECDSA (GB/T 32918): unresolved.
+                EcCurve::UnknownOid(oid) if oid == SM2_CURVE => w.used(
                     sink,
                     FIELD,
                     Err((UnresolvedReason::UnknownOid, "oid", &oid)),
                     role,
                     None,
+                ),
+                // Any other named curve the registry lacks (secp224r1, P-192,
+                // the binary curves): the generic id, which a1-flag-curves
+                // judges, never compliant (ADR-0009 §2), with the curve's OID
+                // (audit GA-13).
+                EcCurve::UnknownOid(oid) => w.used_as(
+                    sink,
+                    FIELD,
+                    Ok(family),
+                    role,
+                    Confidence::Proven,
+                    Some(Extra::Curve(&oid)),
                 ),
                 EcCurve::Unreadable => w.used(
                     sink,
@@ -460,7 +486,7 @@ fn signature(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Resul
         ),
         Some(Signature::Known(alg, hash)) => {
             match own_curve(der, c, alg) {
-                Some(id) => w.used_as(sink, FIELD, Ok(&id), signing(), None, Confidence::Inferred)?,
+                Some(id) => w.used_as(sink, FIELD, Ok(&id), signing(), Confidence::Inferred, None)?,
                 None => w.used(sink, FIELD, Ok(alg), signing(), None)?,
             }
             let hashing = || known(Role::Hash);
@@ -551,6 +577,18 @@ fn own_curve(der: &[u8], c: &Cert, signature: &str) -> Option<String> {
         | (Key::EcDh | Key::Rsa(_) | Key::Dsa | Key::Dh | Key::Fixed(_), _) => None,
     }
 }
+
+/// The one parameter a use may carry beyond its certificate and field.
+#[derive(Clone, Copy, Debug)]
+enum Extra<'a> {
+    /// The key's size in bits.
+    KeyBits(u64),
+    /// A generic EC id's namedCurve, by OID (audit GA-13).
+    Curve(&'a str),
+}
+
+/// The SM2 curve (GB/T 32918; OpenSSL's `SM2`, objects.txt).
+const SM2_CURVE: &str = "1.2.156.10197.1.301";
 
 /// An EC key's curve, from its parameters (RFC 5480 §2.1.1).
 #[derive(Debug, PartialEq, Eq)]

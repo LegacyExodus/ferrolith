@@ -21,9 +21,12 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::ops::Range;
 
-/// A group or curve name, in any case, to its registry id. `None` for a name
-/// the registry has no id for (binary curves, SM2, ML-KEM-512 hybrids, small
-/// prime curves): the caller lists it unresolved, never drops it.
+/// A group or curve name, in any case, to its registry id. An EC group the
+/// registry does not name (the small prime and the binary curves) is the
+/// generic `ecdh`, which `a1-flag-curves` judges and never passes (ADR-0009
+/// §2, audit GA-13); the fact keeps the name. `None` for a name with no id at
+/// all (`curveSM2`, ML-KEM-512 hybrids, unknown names): the caller lists it
+/// unresolved, never drops it.
 pub(crate) fn group_id(name: &str) -> Option<&'static str> {
     Some(match name.to_ascii_lowercase().as_str() {
         "x25519" => "x25519",
@@ -43,6 +46,13 @@ pub(crate) fn group_id(name: &str) -> Option<&'static str> {
         "secp256r1mlkem768" => "secp256r1mlkem768",
         "secp384r1mlkem1024" => "secp384r1mlkem1024",
         "x25519kyber768draft00" => "x25519kyber768draft00",
+        // Every other group whose algorithm is "EC" in capabilities.c, with
+        // its aliases (curveSM2's algorithm is "curveSM2", not "EC").
+        "secp160k1" | "secp160r1" | "secp160r2" | "secp192k1" | "secp192r1" | "prime192v1" | "p-192" | "secp224k1"
+        | "secp224r1" | "p-224" | "sect163k1" | "k-163" | "sect163r1" | "sect163r2" | "b-163" | "sect193r1"
+        | "sect193r2" | "sect233k1" | "k-233" | "sect233r1" | "b-233" | "sect239k1" | "sect283k1" | "k-283"
+        | "sect283r1" | "b-283" | "sect409k1" | "k-409" | "sect409r1" | "b-409" | "sect571k1" | "k-571"
+        | "sect571r1" | "b-571" => "ecdh",
         _ => return None,
     })
 }
@@ -427,8 +437,78 @@ mod tests {
         assert_eq!(group_id("x25519mlkem768"), Some("x25519mlkem768"));
         assert_eq!(group_id("PRIME256V1"), Some("ecdh-p256"));
         assert_eq!(group_id("brainpoolP384r1tls13"), Some("ecdh-brainpoolp384r1"));
-        assert_eq!(group_id("sect571r1"), None);
         assert_eq!(group_id("MLKEM512X25519"), None);
+        assert_eq!(
+            group_id("curveSM2"),
+            None,
+            "SM2 key exchange, not an EC group in capabilities.c"
+        );
+        assert_eq!(group_id("SM2"), None);
+        assert_eq!(group_id("secp256r1kyber"), None, "an unknown name");
+    }
+
+    /// Every group whose algorithm is "EC" in OpenSSL's table
+    /// (`providers/common/capabilities.c` at `fc9cc24`, tlsname and realname)
+    /// has an id: its registry curve, or the generic `ecdh` (audit GA-13).
+    #[test]
+    fn every_openssl_ec_group_has_an_id() {
+        let registry = [
+            ("secp256r1", "ecdh-p256"),
+            ("prime256v1", "ecdh-p256"),
+            ("P-256", "ecdh-p256"),
+            ("secp384r1", "ecdh-p384"),
+            ("P-384", "ecdh-p384"),
+            ("secp521r1", "ecdh-p521"),
+            ("P-521", "ecdh-p521"),
+            ("brainpoolP256r1", "ecdh-brainpoolp256r1"),
+            ("brainpoolP384r1", "ecdh-brainpoolp384r1"),
+            ("brainpoolP512r1", "ecdh-brainpoolp512r1"),
+            ("brainpoolP256r1tls13", "ecdh-brainpoolp256r1"),
+            ("brainpoolP384r1tls13", "ecdh-brainpoolp384r1"),
+            ("brainpoolP512r1tls13", "ecdh-brainpoolp512r1"),
+            ("secp256k1", "ecdh-secp256k1"),
+        ];
+        for (name, id) in registry {
+            assert_eq!(group_id(name), Some(id), "{name}");
+        }
+        for name in [
+            "sect163k1",
+            "K-163",
+            "sect163r1",
+            "sect163r2",
+            "B-163",
+            "sect193r1",
+            "sect193r2",
+            "sect233k1",
+            "K-233",
+            "sect233r1",
+            "B-233",
+            "sect239k1",
+            "sect283k1",
+            "K-283",
+            "sect283r1",
+            "B-283",
+            "sect409k1",
+            "K-409",
+            "sect409r1",
+            "B-409",
+            "sect571k1",
+            "K-571",
+            "sect571r1",
+            "B-571",
+            "secp160k1",
+            "secp160r1",
+            "secp160r2",
+            "secp192k1",
+            "secp192r1",
+            "prime192v1",
+            "P-192",
+            "secp224k1",
+            "secp224r1",
+            "P-224",
+        ] {
+            assert_eq!(group_id(name), Some("ecdh"), "{name}");
+        }
         assert_eq!(suite("TLS_AES_256_GCM_SHA384"), Some(("aes-256", "gcm", "sha-384")));
         assert_eq!(suite("tls_aes_256_gcm_sha384"), Some(("aes-256", "gcm", "sha-384")));
         assert_eq!(suite("TLS_SHA256_SHA256"), None);

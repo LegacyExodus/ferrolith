@@ -205,7 +205,7 @@ fn param(params: &std::collections::BTreeMap<ParamName, Resolved<ParamValue>>, k
 }
 
 /// One line per use, sorted: the field, the algorithm or `?reason`, the role or
-/// `?`, then the `oid` and `key-bits` parameters when present.
+/// `?`, then the `oid`, `curve` and `key-bits` parameters when present.
 fn uses(facts: &[Fact]) -> Vec<String> {
     let mut lines: Vec<String> = facts
         .iter()
@@ -225,7 +225,7 @@ fn uses(facts: &[Fact]) -> Vec<String> {
                 algorithm,
                 u.role.value.map_or("?", |r| r.as_str()).to_owned(),
             ];
-            for key in ["oid", "key-bits"] {
+            for key in ["oid", "curve", "key-bits"] {
                 line.extend(param(&u.params, key).map(|v| format!("{key}={v}")));
             }
             Some(line.join(" "))
@@ -474,6 +474,38 @@ fn an_oid_arc_of_any_size_is_read() {
             "{name}"
         );
     }
+}
+
+/// GA-13: an EC key on a named curve the registry does not hold is the
+/// generic `ecdsa` or `ecdh`, with the curve's OID, so `a1-flag-curves`
+/// judges it (ADR-0009 §2: a generic id is never compliant). An SM2 key is
+/// not ECDSA (its signatures are SM2-with-SM3), so it stays unresolved.
+/// OpenSSL 3.5.9 made each certificate (`gen-x509-curves-a50.mjs`).
+#[test]
+fn a_curve_the_registry_lacks_is_a_generic_id_with_its_oid() {
+    assert_eq!(
+        ok_uses("curve-secp224r1.der"),
+        [
+            "signature ecdsa digital-signature",
+            "signature sha-256 hash",
+            "subject-public-key ecdsa digital-signature curve=1.3.132.0.33"
+        ]
+    );
+    assert_eq!(
+        ok_uses("curve-prime192v1-agree.der")[2],
+        "subject-public-key ecdh key-establishment curve=1.2.840.10045.3.1.1"
+    );
+    assert_eq!(
+        ok_uses("curve-sect283k1.der")[2],
+        "subject-public-key ecdsa digital-signature curve=1.3.132.0.16"
+    );
+    assert_eq!(
+        ok_uses("curve-sm2.der"),
+        [
+            "signature ?unknown-oid digital-signature oid=1.2.156.10197.1.501",
+            "subject-public-key ?unknown-oid digital-signature oid=1.2.156.10197.1.301"
+        ]
+    );
 }
 
 proptest! {
