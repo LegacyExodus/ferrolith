@@ -67,10 +67,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[&X509Cert];
 /// File extensions that hold one DER certificate when the file is binary.
 const DER_NAMES: [&str; 4] = [".der", ".cer", ".crt", ".cert"];
 
-fn contains(hay: &[u8], needle: &[u8]) -> bool {
-    hay.windows(needle.len()).any(|w| w == needle)
-}
-
 impl Extractor for X509Cert {
     fn id(&self) -> ExtractorId {
         ExtractorId::new("x509-cert").expect("a valid extractor id")
@@ -85,9 +81,7 @@ impl Extractor for X509Cert {
     /// binary file named like a certificate that starts as DER does.
     fn accepts(&self, file: &FileInput<'_>) -> bool {
         if file.is_text() {
-            return pem::LABELS
-                .iter()
-                .any(|l| contains(file.bytes(), format!("-----BEGIN {l}-----").as_bytes()));
+            return pem::has_certificate(file.bytes());
         }
         let name = file
             .path()
@@ -106,10 +100,11 @@ impl Extractor for X509Cert {
         }
         let mut budget = limits.max_nodes;
         let max = usize::try_from(limits.max_bytes).unwrap_or(usize::MAX);
-        // The first problem, reported once every certificate has been read.
+        // The first problem in the file, reported once every certificate has
+        // been read.
         let mut first_bad: Option<usize> = None;
         let mut note = |at: usize| {
-            first_bad.get_or_insert(at);
+            first_bad = Some(first_bad.map_or(at, |b| b.min(at)));
         };
         if sink.file().is_text() {
             // PEM is ASCII: the file's other bytes, in any encoding, never stop the reader.

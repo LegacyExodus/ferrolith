@@ -121,6 +121,13 @@ fn a_broken_block_is_listed_and_the_others_are_read() {
         run("a.pem", not_der.as_bytes(), &LIMITS),
         Err(ExtractError::Malformed { at: 0 })
     );
+    // A stray BEGIN before a broken block: listed at the first in the file,
+    // though the broken block is found first.
+    let stray = format!("-----BEGIN CERTIFICATE-----\n{broken}{good}");
+    assert_eq!(
+        run("a.pem", stray.as_bytes(), &LIMITS),
+        Err(ExtractError::Malformed { at: 0 })
+    );
     // A BEGIN with no END after a good block.
     let open = format!("{good}-----BEGIN CERTIFICATE-----\nAAAA\n");
     assert_eq!(
