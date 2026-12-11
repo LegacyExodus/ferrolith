@@ -56,6 +56,13 @@ fn byte_depth_and_node_budgets_stop_exactly() {
         Err(ExtractError::LimitExceeded(LimitKind::Depth))
     );
 
+    // Each value is a node: a list of three groups is three (GA-08).
+    let list = b"ssl_ecdh_curve X25519:x448:P-256;";
+    assert_eq!(nginx(list, &Limits { max_nodes: 3, ..LIMITS }).map(|f| f.len()), Ok(3));
+    assert_eq!(
+        nginx(list, &Limits { max_nodes: 2, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
     let statements = "ssl_ecdh_curve X25519;\n".repeat(3);
     let three = Limits { max_nodes: 3, ..LIMITS };
     assert_eq!(nginx(statements.as_bytes(), &three).map(|f| f.len()), Ok(3));
@@ -188,6 +195,12 @@ fn apache_budgets_and_broken_text() {
         apache("<If a>\n".repeat(100_000).as_bytes(), &LIMITS),
         Err(ExtractError::LimitExceeded(LimitKind::Depth))
     );
+    let list = b"SSLOpenSSLConfCmd Groups X25519:x448\n";
+    assert_eq!(apache(list, &Limits { max_nodes: 3, ..LIMITS }).map(|f| f.len()), Ok(2));
+    assert_eq!(
+        apache(list, &Limits { max_nodes: 2, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
     let lines = "SSLProtocol TLSv1.2\n".repeat(3);
     assert_eq!(
         apache(lines.as_bytes(), &Limits { max_nodes: 3, ..LIMITS }).map(|f| f.len()),
@@ -242,6 +255,15 @@ fn haproxy(raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
 
 #[test]
 fn haproxy_budgets_and_broken_text() {
+    let list = b"ssl-default-bind-curves X25519/x448:P-256\n";
+    assert_eq!(
+        haproxy(list, &Limits { max_nodes: 3, ..LIMITS }).map(|f| f.len()),
+        Ok(3)
+    );
+    assert_eq!(
+        haproxy(list, &Limits { max_nodes: 2, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
     let lines = "ssl-default-bind-curves X25519\n".repeat(3);
     assert_eq!(
         haproxy(lines.as_bytes(), &Limits { max_nodes: 3, ..LIMITS }).map(|f| f.len()),

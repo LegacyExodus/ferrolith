@@ -11,7 +11,7 @@
 
 use crate::common::{Draft, limited_text, offset};
 use crate::tls;
-use crate::values::{Token, conf_command, enabled, selector, suites};
+use crate::values::{Token, charge_values, conf_command, enabled, selector, suites};
 use fx_core::{
     ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, ProtocolVersion, Setting,
     UnresolvedReason,
@@ -148,6 +148,7 @@ impl Extractor for ApacheConf {
             let Some((name, args)) = words.split_first() else {
                 continue;
             };
+            charge_values(&mut budget, args)?;
             if !is_ssl_directive(&name.text) {
                 continue;
             }
