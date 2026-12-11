@@ -1,0 +1,11 @@
+# A self-signed P-384 CA whose key identifiers were made malformed (ferrolith-workbench/tools/x509-self-issued-probes.sh): line 1 retags only the authorityKeyIdentifier's keyIdentifier; line 13 is the same certificate with only the subjectKeyIdentifier's OCTET STRING retagged, so its keyIdentifier is well formed and has nothing to compare with. Both certificates are still read: key identifiers only tell a self-signed certificate. A malformed key identifier of either kind makes OpenSSL mark the certificate invalid, so neither is taken as self-signed: the signature stays generic ecdsa. No keyUsage, so the role is inferred.
+facts = [
+  { kind = "certificate", line = 1, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = true, self_issued = true },
+  { kind = "use", line = 1, field = "subject-public-key", algorithm = "ecdsa-p384", role = "digital-signature", inferred = true },
+  { kind = "use", line = 1, field = "signature", algorithm = "ecdsa", role = "digital-signature" },
+  { kind = "use", line = 1, field = "signature", algorithm = "sha-384", role = "hash" },
+  { kind = "certificate", line = 13, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = true, self_issued = true },
+  { kind = "use", line = 13, field = "subject-public-key", algorithm = "ecdsa-p384", role = "digital-signature", inferred = true },
+  { kind = "use", line = 13, field = "signature", algorithm = "ecdsa", role = "digital-signature" },
+  { kind = "use", line = 13, field = "signature", algorithm = "sha-384", role = "hash" },
+]
