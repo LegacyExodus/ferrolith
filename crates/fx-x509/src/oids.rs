@@ -103,6 +103,10 @@ pub(crate) enum Signature {
 
 pub(crate) const MTC_PROOF: &str = "1.3.6.1.5.5.7.6.67";
 
+/// Signature AlgorithmIdentifiers, as OpenSSL names them (crypto/objects/
+/// objects.txt at fc9cc249): PKCS #1 (`pkcs1 2` to `16`), ANSI X9.62 and
+/// X9.57, and NIST's `sigAlgs` arc 2.16.840.1.101.3.4.3 (1 to 16 here; 17 on
+/// are the algorithms [`fixed`] names).
 pub(crate) fn signature(oid: &str) -> Option<Signature> {
     use Hash::{FromPssParams, Internal, Known, Unregistered};
     let s = |alg, hash| Signature::Known(alg, hash);
@@ -114,6 +118,8 @@ pub(crate) fn signature(oid: &str) -> Option<Signature> {
         "1.2.840.113549.1.1.11" => s("rsa", Known("sha-256")),
         "1.2.840.113549.1.1.12" => s("rsa", Known("sha-384")),
         "1.2.840.113549.1.1.13" => s("rsa", Known("sha-512")),
+        "1.2.840.113549.1.1.15" => s("rsa", Known("sha-512/224")),
+        "1.2.840.113549.1.1.16" => s("rsa", Known("sha-512/256")),
         "1.2.840.113549.1.1.10" => s("rsa", FromPssParams),
         "1.2.840.10045.4.1" => s("ecdsa", Known("sha-1")),
         "1.2.840.10045.4.3.1" => s("ecdsa", Known("sha-224")),
@@ -123,12 +129,27 @@ pub(crate) fn signature(oid: &str) -> Option<Signature> {
         "1.2.840.10040.4.3" => s("dsa", Known("sha-1")),
         "2.16.840.1.101.3.4.3.1" => s("dsa", Known("sha-224")),
         "2.16.840.1.101.3.4.3.2" => s("dsa", Known("sha-256")),
+        "2.16.840.1.101.3.4.3.3" => s("dsa", Known("sha-384")),
+        "2.16.840.1.101.3.4.3.4" => s("dsa", Known("sha-512")),
+        "2.16.840.1.101.3.4.3.5" => s("dsa", Known("sha3-224")),
+        "2.16.840.1.101.3.4.3.6" => s("dsa", Known("sha3-256")),
+        "2.16.840.1.101.3.4.3.7" => s("dsa", Known("sha3-384")),
+        "2.16.840.1.101.3.4.3.8" => s("dsa", Known("sha3-512")),
+        "2.16.840.1.101.3.4.3.9" => s("ecdsa", Known("sha3-224")),
+        "2.16.840.1.101.3.4.3.10" => s("ecdsa", Known("sha3-256")),
+        "2.16.840.1.101.3.4.3.11" => s("ecdsa", Known("sha3-384")),
+        "2.16.840.1.101.3.4.3.12" => s("ecdsa", Known("sha3-512")),
+        "2.16.840.1.101.3.4.3.13" => s("rsa", Known("sha3-224")),
+        "2.16.840.1.101.3.4.3.14" => s("rsa", Known("sha3-256")),
+        "2.16.840.1.101.3.4.3.15" => s("rsa", Known("sha3-384")),
+        "2.16.840.1.101.3.4.3.16" => s("rsa", Known("sha3-512")),
         MTC_PROOF => Signature::MtcProof,
         other => s(fixed(other)?, Internal),
     })
 }
 
-/// A hash AlgorithmIdentifier's OID (RFC 4055 §2.1, RFC 3279 §2.2.1).
+/// A hash AlgorithmIdentifier's OID (RFC 4055 §2.1, RFC 3279 §2.2.1, and
+/// NIST's `nist_hashalgs` arc 2.16.840.1.101.3.4.2 to 12 in objects.txt).
 pub(crate) fn hash(oid: &str) -> Option<&'static str> {
     Some(match oid {
         "1.3.14.3.2.26" => "sha-1",
@@ -136,6 +157,14 @@ pub(crate) fn hash(oid: &str) -> Option<&'static str> {
         "2.16.840.1.101.3.4.2.1" => "sha-256",
         "2.16.840.1.101.3.4.2.2" => "sha-384",
         "2.16.840.1.101.3.4.2.3" => "sha-512",
+        "2.16.840.1.101.3.4.2.5" => "sha-512/224",
+        "2.16.840.1.101.3.4.2.6" => "sha-512/256",
+        "2.16.840.1.101.3.4.2.7" => "sha3-224",
+        "2.16.840.1.101.3.4.2.8" => "sha3-256",
+        "2.16.840.1.101.3.4.2.9" => "sha3-384",
+        "2.16.840.1.101.3.4.2.10" => "sha3-512",
+        "2.16.840.1.101.3.4.2.11" => "shake128",
+        "2.16.840.1.101.3.4.2.12" => "shake256",
         "1.2.840.113549.2.5" => "md5",
         _ => return None,
     })
@@ -168,15 +197,35 @@ mod tests {
         {
             ids.push(fixed(&oid).expect("mapped").to_owned());
         }
-        for h in [
-            "1.3.14.3.2.26",
-            "2.16.840.1.101.3.4.2.4",
-            "2.16.840.1.101.3.4.2.1",
-            "2.16.840.1.101.3.4.2.2",
-            "2.16.840.1.101.3.4.2.3",
-            "1.2.840.113549.2.5",
-        ] {
-            ids.push(hash(h).expect("mapped").to_owned());
+        for h in (1..=12)
+            .map(|n| format!("2.16.840.1.101.3.4.2.{n}"))
+            .chain(["1.3.14.3.2.26".to_owned(), "1.2.840.113549.2.5".to_owned()])
+        {
+            ids.push(hash(&h).expect("mapped").to_owned());
+        }
+        for sig in (1..=16)
+            .map(|n| format!("2.16.840.1.101.3.4.3.{n}"))
+            .chain([2, 4, 5, 11, 12, 13, 14, 15, 16].map(|n| format!("1.2.840.113549.1.1.{n}")))
+            .chain(
+                [
+                    "1.2.840.10045.4.1",
+                    "1.2.840.10045.4.3.1",
+                    "1.2.840.10045.4.3.4",
+                    "1.2.840.10040.4.3",
+                ]
+                .map(String::from),
+            )
+        {
+            match signature(&sig) {
+                Some(Signature::Known(alg, hash)) => {
+                    ids.push(alg.to_owned());
+                    match hash {
+                        Hash::Known(h) => ids.push(h.to_owned()),
+                        Hash::Unregistered(_) | Hash::FromPssParams | Hash::Internal => {}
+                    }
+                }
+                Some(Signature::MtcProof) | None => panic!("{sig} is not a signature this table names"),
+            }
         }
         ids.extend(
             [
@@ -186,6 +235,31 @@ mod tests {
         );
         for id in ids {
             assert!(AlgorithmId::new(&id).is_ok(), "{id} is not registered");
+        }
+    }
+
+    /// NIST's signature arc, by family: DSA 1 to 8, ECDSA 9 to 12, RSA 13 to
+    /// 16, each with SHA-2 (224, 256, 384, 512) then SHA-3 in that order
+    /// (objects.txt, `sigAlgs`). The arc has no gaps a certificate can fall into.
+    #[test]
+    fn the_nist_signature_arc_is_whole() {
+        let sizes = ["224", "256", "384", "512"];
+        for n in 1..=16_usize {
+            let (family, hash) = match n {
+                1..=4 => ("dsa", format!("sha-{}", sizes[n - 1])),
+                5..=8 => ("dsa", format!("sha3-{}", sizes[n - 5])),
+                9..=12 => ("ecdsa", format!("sha3-{}", sizes[n - 9])),
+                _ => ("rsa", format!("sha3-{}", sizes[n - 13])),
+            };
+            let oid = format!("2.16.840.1.101.3.4.3.{n}");
+            match signature(&oid) {
+                Some(Signature::Known(alg, Hash::Known(h))) => {
+                    assert_eq!((alg, h), (family, hash.as_str()), "{oid}");
+                }
+                Some(Signature::Known(_, Hash::Unregistered(_) | Hash::FromPssParams | Hash::Internal))
+                | Some(Signature::MtcProof)
+                | None => panic!("{oid} is not {family} with {hash}"),
+            }
         }
     }
 }

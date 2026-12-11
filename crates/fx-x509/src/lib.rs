@@ -18,7 +18,11 @@
 //! - one `crypto-use` for the signature (`cert-field = signature`): `rsa`
 //!   with no `key-bits` (the size is the issuer's), generic `ecdsa`, `dsa`,
 //!   or the algorithm the OID fixes; plus its hash as a second `crypto-use`
-//!   (role `hash`), when the algorithm has a separate one.
+//!   (role `hash`), when the algorithm has a separate one. A **likely
+//!   self-signed** certificate (see [`likely_self_signed`]) was signed with
+//!   its own subject key, so its signature is that key's: `rsa` or `dsa` with
+//!   `key-bits`, or `ecdsa-<curve>`, with confidence `inferred`, since the
+//!   signature itself is not verified.
 //!
 //! **Roles.** A subject key's role comes from keyUsage (RFC 5280 §4.2.1.3)
 //! when the certificate has one: signing bits give `digital-signature`,
@@ -258,6 +262,20 @@ impl Writer {
         role: Resolved<Role>,
         key_bits: Option<u64>,
     ) -> Result<(), ExtractError> {
+        self.used_as(sink, field, algorithm, role, key_bits, Confidence::Proven)
+    }
+
+    /// As [`Writer::used`], with `confidence` for a known algorithm:
+    /// `Inferred` when the reader ties the use to a key it did not see sign.
+    fn used_as(
+        &self,
+        sink: &mut FactSink<'_>,
+        field: &str,
+        algorithm: Result<&str, (UnresolvedReason, &str, &str)>,
+        role: Resolved<Role>,
+        key_bits: Option<u64>,
+        confidence: Confidence,
+    ) -> Result<(), ExtractError> {
         let mut params = BTreeMap::new();
         params.insert(param("cert-sha256"), text(&self.hex));
         params.insert(param("cert-field"), text(field));
@@ -266,8 +284,13 @@ impl Writer {
         }
         let (algorithm, confidence) = match algorithm {
             Ok(id) => (
-                known(AlgorithmId::new(id).map_err(|_| ExtractError::Malformed { at: self.range.start })?),
-                Confidence::Proven,
+                Resolved::known(
+                    AlgorithmId::new(id).map_err(|_| ExtractError::Malformed { at: self.range.start })?,
+                    Via::Structure,
+                    confidence,
+                )
+                .map_err(|_| ExtractError::Malformed { at: self.range.start })?,
+                confidence,
             ),
             Err((reason, key, value)) => {
                 params.insert(param(key), text(value));
@@ -418,7 +441,10 @@ fn signature(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Resul
             None,
         ),
         Some(Signature::Known(alg, hash)) => {
-            w.used(sink, FIELD, Ok(alg), signing(), None)?;
+            match own_key(der, c, alg) {
+                Some((id, bits)) => w.used_as(sink, FIELD, Ok(&id), signing(), bits, Confidence::Inferred)?,
+                None => w.used(sink, FIELD, Ok(alg), signing(), None)?,
+            }
             let hashing = || known(Role::Hash);
             match hash {
                 Hash::Internal => Ok(()),
@@ -442,6 +468,58 @@ fn signature(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Resul
                 },
             }
         }
+    }
+}
+
+/// OpenSSL's test for a likely self-signed certificate, which does not verify
+/// the signature (`EXFLAG_SS` in `ossl_x509v3_cache_extensions` and
+/// `X509_check_akid`, crypto/x509/v3_purp.c at OpenSSL fc9cc249): the subject
+/// and issuer names are equal, and each field the authorityKeyIdentifier has
+/// points back at this certificate (its keyIdentifier at the
+/// subjectKeyIdentifier, when both exist; its serial number at the serial
+/// number; its first directoryName at the issuer). The signature algorithm
+/// must also match the key ([`own_key`]). Stricter than OpenSSL in two ways:
+/// names compare byte for byte, not canonically, and a malformed identifier
+/// is never self-signed (OpenSSL marks that certificate invalid).
+fn likely_self_signed(der: &[u8], c: &Cert) -> bool {
+    let same = |a: &Range<usize>, b: &Range<usize>| der.get(a.clone()) == der.get(b.clone());
+    if !same(&c.issuer, &c.subject) {
+        return false;
+    }
+    match &c.authority_key_id {
+        None => true,
+        Some(cert::AuthorityKeyId::Malformed) => false,
+        Some(cert::AuthorityKeyId::Read { key_id, issuer, serial }) => {
+            let key_id = match (key_id, &c.subject_key_id) {
+                (Some(k), Some(s)) => same(k, s),
+                (Some(_) | None, None) | (None, Some(_)) => true,
+            };
+            key_id
+                && serial.as_ref().is_none_or(|s| same(s, &c.serial))
+                && issuer.as_ref().is_none_or(|n| same(n, &c.issuer))
+        }
+    }
+}
+
+/// The key that signed a likely self-signed certificate, as a signature use:
+/// its subject key, when the signature algorithm is that key's kind. `None`
+/// keeps the generic use: another issuer, a key kind that does not match, or a
+/// size or curve the reader cannot tell.
+fn own_key(der: &[u8], c: &Cert, signature: &str) -> Option<(String, Option<u64>)> {
+    if !likely_self_signed(der, c) {
+        return None;
+    }
+    match (signature, oids::key(&c.key_alg.oid)?) {
+        ("rsa", Key::Rsa) => Some(("rsa".to_owned(), Some(rsa_modulus_bits(der, &c.key)?))),
+        ("dsa", Key::Dsa) => {
+            let bits = first_integer_bits(der, c.key_alg.params.as_ref()?)?;
+            Some(("dsa".to_owned(), Some(bits)))
+        }
+        ("ecdsa", Key::Ec) => match ec_curve(der, c.key_alg.params.as_ref()) {
+            EcCurve::Registry(curve) => Some((format!("ecdsa-{curve}"), None)),
+            EcCurve::Other | EcCurve::UnknownOid(_) | EcCurve::Unreadable => None,
+        },
+        _ => None,
     }
 }
 
@@ -589,6 +667,107 @@ fn first_integer_bits(der: &[u8], params: &der::Tlv) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    use super::cert::{Alg, AuthorityKeyId, Cert};
+    use super::likely_self_signed;
+    use std::ops::Range;
+
+    /// Names, serial numbers and key identifiers as ranges of one buffer:
+    /// equal bytes at different places, so only byte equality can match them.
+    const BYTES: &[u8] = b"NameNameElse12341234999999KeyKeyOther";
+    const SUBJECT: Range<usize> = 0..4;
+    const SAME_NAME: Range<usize> = 4..8;
+    const OTHER_NAME: Range<usize> = 8..12;
+    const SERIAL: Range<usize> = 12..16;
+    const SAME_SERIAL: Range<usize> = 16..20;
+    const OTHER_SERIAL: Range<usize> = 20..24;
+    const SKID: Range<usize> = 26..29;
+    const SAME_KEY_ID: Range<usize> = 29..32;
+    const OTHER_KEY_ID: Range<usize> = 32..35;
+
+    fn cert(issuer: Range<usize>, skid: Option<Range<usize>>, akid: Option<AuthorityKeyId>) -> Cert {
+        let none = || Alg {
+            oid: String::new(),
+            params: None,
+        };
+        Cert {
+            der: 0..BYTES.len(),
+            signature: none(),
+            key_alg: none(),
+            key: 0..0,
+            not_before: None,
+            not_after: None,
+            issuer,
+            serial: SERIAL,
+            subject: SUBJECT,
+            basic_constraints: None,
+            key_usage: None,
+            mtc_authority: false,
+            subject_key_id: skid,
+            authority_key_id: akid,
+        }
+    }
+
+    fn akid(
+        key_id: Option<Range<usize>>,
+        issuer: Option<Range<usize>>,
+        serial: Option<Range<usize>>,
+    ) -> Option<AuthorityKeyId> {
+        Some(AuthorityKeyId::Read { key_id, issuer, serial })
+    }
+
+    /// Each condition of OpenSSL's `EXFLAG_SS` test (v3_purp.c, fc9cc249),
+    /// alone: every `false` here is a certificate another key may have signed.
+    #[test]
+    fn likely_self_signed_follows_openssl() {
+        let ss = |c: &Cert| likely_self_signed(BYTES, c);
+        assert!(ss(&cert(SAME_NAME, None, None)), "same names, no identifiers");
+        assert!(!ss(&cert(OTHER_NAME, None, None)), "another issuer name");
+        assert!(
+            ss(&cert(SAME_NAME, Some(SKID), akid(Some(SAME_KEY_ID), None, None))),
+            "keyid = SKID"
+        );
+        assert!(
+            !ss(&cert(SAME_NAME, Some(SKID), akid(Some(OTHER_KEY_ID), None, None))),
+            "keyid != SKID: re-keyed"
+        );
+        assert!(
+            ss(&cert(SAME_NAME, None, akid(Some(OTHER_KEY_ID), None, None))),
+            "no SKID to compare with"
+        );
+        assert!(
+            ss(&cert(SAME_NAME, Some(SKID), akid(None, None, None))),
+            "an empty identifier"
+        );
+        assert!(
+            ss(&cert(SAME_NAME, None, akid(None, None, Some(SAME_SERIAL)))),
+            "its own serial"
+        );
+        assert!(
+            !ss(&cert(SAME_NAME, None, akid(None, None, Some(OTHER_SERIAL)))),
+            "another serial"
+        );
+        assert!(
+            ss(&cert(SAME_NAME, None, akid(None, Some(SAME_NAME), None))),
+            "its own issuer name"
+        );
+        assert!(
+            !ss(&cert(SAME_NAME, None, akid(None, Some(OTHER_NAME), None))),
+            "another issuer name in the identifier"
+        );
+        assert!(
+            !ss(&cert(
+                SAME_NAME,
+                Some(SKID),
+                akid(Some(SAME_KEY_ID), Some(SAME_NAME), Some(OTHER_SERIAL))
+            )),
+            "every field must point back"
+        );
+        assert!(
+            !ss(&cert(SAME_NAME, None, Some(AuthorityKeyId::Malformed))),
+            "a malformed identifier"
+        );
+    }
+
     use super::starts_like_a_certificate as starts;
     use super::{EcCurve, der, ec_curve};
 
