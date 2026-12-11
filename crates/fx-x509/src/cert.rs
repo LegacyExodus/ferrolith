@@ -37,10 +37,19 @@ pub(crate) struct Cert {
     pub(crate) key_usage: Option<u16>,
     /// `id-pe-mtcCertificationAuthority-SHA256` is present (ADR-0006 §5).
     pub(crate) mtc_authority: bool,
-    /// subjectKeyIdentifier's keyIdentifier octets (RFC 5280 §4.2.1.2).
-    pub(crate) subject_key_id: Option<Range<usize>>,
+    /// subjectKeyIdentifier (RFC 5280 §4.2.1.2).
+    pub(crate) subject_key_id: Option<SubjectKeyId>,
     /// authorityKeyIdentifier (RFC 5280 §4.2.1.1).
     pub(crate) authority_key_id: Option<AuthorityKeyId>,
+}
+
+/// `SubjectKeyIdentifier ::= KeyIdentifier` (RFC 5280 §4.2.1.2), an OCTET STRING.
+#[derive(Clone, Debug)]
+pub(crate) enum SubjectKeyId {
+    /// keyIdentifier's octets.
+    Read(Range<usize>),
+    /// Present but not readable: OpenSSL marks such a certificate invalid.
+    Malformed,
 }
 
 /// `AuthorityKeyIdentifier ::= SEQUENCE { keyIdentifier [0], authorityCertIssuer [1], authorityCertSerialNumber [2] }`
@@ -145,11 +154,13 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
                 // Read only to tell a self-signed certificate (lib.rs): a
                 // malformed key identifier never makes the certificate
                 // unreadable, but a spent budget still stops the read (R12).
-                Some(SUBJECT_KEY_ID) => match octets(&mut f, &value) {
-                    Ok(id) => out.subject_key_id = Some(id),
-                    Err(Error::Bad(_)) => {}
-                    Err(spent @ Error::Spent(_)) => return Err(spent),
-                },
+                Some(SUBJECT_KEY_ID) => {
+                    out.subject_key_id = Some(match octets(&mut f, &value) {
+                        Ok(id) => SubjectKeyId::Read(id),
+                        Err(Error::Bad(_)) => SubjectKeyId::Malformed,
+                        Err(spent @ Error::Spent(_)) => return Err(spent),
+                    });
+                }
                 Some(AUTHORITY_KEY_ID) => {
                     out.authority_key_id = Some(match authority_key_id(&mut f, &value) {
                         Ok(a) => a,

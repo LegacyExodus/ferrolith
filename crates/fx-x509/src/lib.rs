@@ -479,19 +479,25 @@ fn signature(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Resul
 /// points back at this certificate (its keyIdentifier at the
 /// subjectKeyIdentifier, when both exist; its serial number at the serial
 /// number; its first directoryName at the issuer). The signature algorithm
-/// must also match the key ([`own_curve`]). Stricter than OpenSSL in two ways:
-/// names compare byte for byte, not canonically, and a malformed identifier
-/// is never self-signed (OpenSSL marks that certificate invalid).
+/// must also match the key ([`own_curve`]). A malformed key identifier, of
+/// either kind, makes OpenSSL mark the certificate invalid, so it is never
+/// self-signed. Stricter than OpenSSL in one way: names compare byte for
+/// byte, not canonically.
 fn likely_self_signed(der: &[u8], c: &Cert) -> bool {
     let same = |a: &Range<usize>, b: &Range<usize>| der.get(a.clone()) == der.get(b.clone());
     if !same(&c.issuer, &c.subject) {
         return false;
     }
+    let subject_key_id = match &c.subject_key_id {
+        None => None,
+        Some(cert::SubjectKeyId::Read(id)) => Some(id),
+        Some(cert::SubjectKeyId::Malformed) => return false,
+    };
     match &c.authority_key_id {
         None => true,
         Some(cert::AuthorityKeyId::Malformed) => false,
         Some(cert::AuthorityKeyId::Read { key_id, issuer, serial }) => {
-            let key_id = match (key_id, &c.subject_key_id) {
+            let key_id = match (key_id, subject_key_id) {
                 (Some(k), Some(s)) => same(k, s),
                 (Some(_) | None, None) | (None, Some(_)) => true,
             };
@@ -666,7 +672,7 @@ fn first_integer_bits(der: &[u8], params: &der::Tlv) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::cert::{Alg, AuthorityKeyId, Cert};
+    use super::cert::{Alg, AuthorityKeyId, Cert, SubjectKeyId};
     use super::likely_self_signed;
     use std::ops::Range;
 
@@ -701,7 +707,7 @@ mod tests {
             basic_constraints: None,
             key_usage: None,
             mtc_authority: false,
-            subject_key_id: skid,
+            subject_key_id: skid.map(SubjectKeyId::Read),
             authority_key_id: akid,
         }
     }
@@ -763,8 +769,12 @@ mod tests {
         );
         assert!(
             !ss(&cert(SAME_NAME, None, Some(AuthorityKeyId::Malformed))),
-            "a malformed identifier"
+            "a malformed authority key identifier"
         );
+        let mut malformed = cert(SAME_NAME, None, akid(Some(SAME_KEY_ID), None, None));
+        assert!(ss(&malformed), "keyid with no SKID to compare");
+        malformed.subject_key_id = Some(SubjectKeyId::Malformed);
+        assert!(!ss(&malformed), "a malformed subject key identifier");
     }
 
     use super::starts_like_a_certificate as starts;
