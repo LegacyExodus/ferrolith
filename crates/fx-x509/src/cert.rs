@@ -28,6 +28,8 @@ pub(crate) struct Cert {
     pub(crate) not_before: Option<String>,
     pub(crate) not_after: Option<String>,
     pub(crate) issuer: Range<usize>,
+    /// serialNumber's content octets.
+    pub(crate) serial: Range<usize>,
     pub(crate) subject: Range<usize>,
     /// basicConstraints: `cA` and `pathLenConstraint`.
     pub(crate) basic_constraints: Option<(bool, Option<u32>)>,
@@ -35,11 +37,42 @@ pub(crate) struct Cert {
     pub(crate) key_usage: Option<u16>,
     /// `id-pe-mtcCertificationAuthority-SHA256` is present (ADR-0006 §5).
     pub(crate) mtc_authority: bool,
+    /// subjectKeyIdentifier (RFC 5280 §4.2.1.2).
+    pub(crate) subject_key_id: Option<SubjectKeyId>,
+    /// authorityKeyIdentifier (RFC 5280 §4.2.1.1).
+    pub(crate) authority_key_id: Option<AuthorityKeyId>,
+}
+
+/// `SubjectKeyIdentifier ::= KeyIdentifier` (RFC 5280 §4.2.1.2), an OCTET STRING.
+#[derive(Clone, Debug)]
+pub(crate) enum SubjectKeyId {
+    /// keyIdentifier's octets.
+    Read(Range<usize>),
+    /// Present but not readable: OpenSSL marks such a certificate invalid.
+    Malformed,
+}
+
+/// `AuthorityKeyIdentifier ::= SEQUENCE { keyIdentifier [0], authorityCertIssuer [1], authorityCertSerialNumber [2] }`
+/// (RFC 5280 §4.2.1.1), as ranges into the DER.
+#[derive(Clone, Debug)]
+pub(crate) enum AuthorityKeyId {
+    Read {
+        /// keyIdentifier's octets.
+        key_id: Option<Range<usize>>,
+        /// The first directoryName of authorityCertIssuer: the whole Name.
+        issuer: Option<Range<usize>>,
+        /// authorityCertSerialNumber's content octets.
+        serial: Option<Range<usize>>,
+    },
+    /// Present but not readable: OpenSSL marks such a certificate invalid.
+    Malformed,
 }
 
 const BASIC_CONSTRAINTS: &str = "2.5.29.19";
 const KEY_USAGE: &str = "2.5.29.15";
 const MTC_AUTHORITY: &str = "1.3.6.1.5.5.7.1.38";
+const SUBJECT_KEY_ID: &str = "2.5.29.14";
+const AUTHORITY_KEY_ID: &str = "2.5.29.35";
 
 /// Reads the certificate at `range` of `bytes`.
 pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Result<Cert, Error> {
@@ -47,10 +80,10 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
     let outer = top.expect(SEQUENCE)?;
     let mut cert = top.inside(&outer);
     let tbs = cert.expect(SEQUENCE)?;
-    let (key_alg, key, not_before, not_after, issuer, subject, ext) = {
+    let (key_alg, key, not_before, not_after, issuer, serial, subject, ext) = {
         let mut t = cert.inside(&tbs);
         t.optional(0xa0)?; // version [0] EXPLICIT
-        t.expect(INTEGER)?; // serialNumber
+        let serial = t.expect(INTEGER)?.content;
         t.expect(SEQUENCE)?; // signature (the inner copy)
         let issuer = t.expect(SEQUENCE)?;
         let validity = t.expect(SEQUENCE)?;
@@ -72,7 +105,16 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
         t.optional(0x81)?; // issuerUniqueID [1]
         t.optional(0x82)?; // subjectUniqueID [2]
         let ext = t.optional(0xa3)?;
-        (key_alg, key, not_before, not_after, issuer.whole, subject.whole, ext)
+        (
+            key_alg,
+            key,
+            not_before,
+            not_after,
+            issuer.whole,
+            serial,
+            subject.whole,
+            ext,
+        )
     };
     let sig_tlv = cert.expect(SEQUENCE)?;
     let signature = algorithm(&mut cert, &sig_tlv, bytes)?;
@@ -86,10 +128,13 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
         not_before,
         not_after,
         issuer,
+        serial,
         subject,
         basic_constraints: None,
         key_usage: None,
         mtc_authority: false,
+        subject_key_id: None,
+        authority_key_id: None,
     };
     if let Some(ext) = ext {
         let mut wrapper = cert.inside(&ext);
@@ -106,6 +151,23 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
                 Some(BASIC_CONSTRAINTS) => out.basic_constraints = Some(basic_constraints(&mut f, &value, bytes)?),
                 Some(KEY_USAGE) => out.key_usage = Some(key_usage(&mut f, &value, bytes)?),
                 Some(MTC_AUTHORITY) => out.mtc_authority = true,
+                // Read only to tell a self-signed certificate (lib.rs): a
+                // malformed key identifier never makes the certificate
+                // unreadable, but a spent budget still stops the read (R12).
+                Some(SUBJECT_KEY_ID) => {
+                    out.subject_key_id = Some(match octets(&mut f, &value) {
+                        Ok(id) => SubjectKeyId::Read(id),
+                        Err(Error::Bad(_)) => SubjectKeyId::Malformed,
+                        Err(spent @ Error::Spent(_)) => return Err(spent),
+                    });
+                }
+                Some(AUTHORITY_KEY_ID) => {
+                    out.authority_key_id = Some(match authority_key_id(&mut f, &value) {
+                        Ok(a) => a,
+                        Err(Error::Bad(_)) => AuthorityKeyId::Malformed,
+                        Err(spent @ Error::Spent(_)) => return Err(spent),
+                    });
+                }
                 Some(_) | None => {}
             }
         }
@@ -145,6 +207,47 @@ fn basic_constraints(r: &mut Reader<'_, '_>, value: &Tlv, bytes: &[u8]) -> Resul
         None => None,
     };
     Ok((ca, path_len))
+}
+
+/// `SubjectKeyIdentifier ::= KeyIdentifier`, an OCTET STRING inside the extension's value.
+fn octets(r: &mut Reader<'_, '_>, value: &Tlv) -> Result<Range<usize>, Error> {
+    let mut v = r.inside(value);
+    let id = v.expect(OCTET_STRING)?;
+    Ok(id.content)
+}
+
+/// An AuthorityKeyIdentifier's three optional fields. Of the issuer's
+/// GeneralNames only the first directoryName (`[4]`, a Name) counts, as in
+/// OpenSSL's `X509_check_akid`. Anything after the three fields is malformed.
+fn authority_key_id(r: &mut Reader<'_, '_>, value: &Tlv) -> Result<AuthorityKeyId, Error> {
+    const KEY_ID: u8 = 0x80;
+    const ISSUER: u8 = 0xa1;
+    const SERIAL: u8 = 0x82;
+    const DIRECTORY_NAME: u8 = 0xa4;
+    let mut v = r.inside(value);
+    let seq = v.expect(SEQUENCE)?;
+    let mut s = v.inside(&seq);
+    let key_id = s.optional(KEY_ID)?.map(|t| t.content);
+    let issuer = match s.optional(ISSUER)? {
+        Some(names) => {
+            let mut g = s.inside(&names);
+            let mut first = None;
+            while !g.is_empty() {
+                let name = g.next()?;
+                if first.is_none() && name.tag == DIRECTORY_NAME {
+                    let mut d = g.inside(&name);
+                    first = Some(d.expect(SEQUENCE)?.whole);
+                }
+            }
+            first
+        }
+        None => None,
+    };
+    let serial = s.optional(SERIAL)?.map(|t| t.content);
+    if !s.is_empty() {
+        return Err(Error::Bad(der::Bad(seq.content.end)));
+    }
+    Ok(AuthorityKeyId::Read { key_id, issuer, serial })
 }
 
 /// `KeyUsage ::= BIT STRING`: the first nine named bits, digitalSignature first.
@@ -188,6 +291,52 @@ fn time(bytes: &[u8], t: &Tlv) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+        let mut v = vec![tag, u8::try_from(content.len()).expect("short")];
+        v.extend_from_slice(content);
+        v
+    }
+
+    fn akid(content: &[u8]) -> (Vec<u8>, Result<AuthorityKeyId, Error>) {
+        let bytes = tlv(OCTET_STRING, &tlv(SEQUENCE, content));
+        let mut budget = 64;
+        let mut r = Reader::new(&bytes, 0..bytes.len(), &mut budget);
+        let value = r.expect(OCTET_STRING).expect("an OCTET STRING");
+        let got = authority_key_id(&mut r, &value);
+        (bytes, got)
+    }
+
+    /// keyIdentifier, the first directoryName after other GeneralNames, and
+    /// the serial number; anything after them is malformed.
+    #[test]
+    fn authority_key_identifiers_are_read_as_openssl_reads_them() {
+        let name = tlv(SEQUENCE, &tlv(0x31, &[]));
+        let names = [tlv(0x82, b"a.b"), tlv(0xa4, &name), tlv(0xa4, &tlv(SEQUENCE, &[]))].concat();
+        let full = [tlv(0x80, &[0xab, 0xcd]), tlv(0xa1, &names), tlv(0x82, &[7])].concat();
+        let (bytes, got) = akid(&full);
+        let Ok(AuthorityKeyId::Read { key_id, issuer, serial }) = got else {
+            panic!("read")
+        };
+        let at = |r: Option<Range<usize>>| r.and_then(|r| bytes.get(r)).map(<[u8]>::to_vec);
+        assert_eq!(at(key_id), Some(vec![0xab, 0xcd]));
+        assert_eq!(at(issuer), Some(name), "the first directoryName, whole");
+        assert_eq!(at(serial), Some(vec![7]));
+
+        let (_, got) = akid(&[]);
+        assert!(matches!(
+            got,
+            Ok(AuthorityKeyId::Read {
+                key_id: None,
+                issuer: None,
+                serial: None
+            })
+        ));
+        let (_, got) = akid(&[full.as_slice(), &tlv(0x83, &[1])].concat());
+        assert!(matches!(got, Err(Error::Bad(_))), "a fourth field");
+        let (_, got) = akid(&[tlv(0x82, &[7]), tlv(0x80, &[1])].concat());
+        assert!(matches!(got, Err(Error::Bad(_))), "fields out of order");
+    }
 
     fn t(tag: u8, s: &str) -> Option<String> {
         let mut bytes = vec![tag, u8::try_from(s.len()).expect("short")];

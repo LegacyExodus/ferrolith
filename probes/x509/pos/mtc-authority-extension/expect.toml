@@ -2,6 +2,6 @@
 facts = [
   { kind = "certificate", line = 1, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = true, self_issued = true, mtc_authority = true },
   { kind = "use", line = 1, field = "subject-public-key", algorithm = "ecdsa-p384", role = "digital-signature" },
-  { kind = "use", line = 1, field = "signature", algorithm = "ecdsa", role = "digital-signature" },
+  { kind = "use", line = 1, field = "signature", algorithm = "ecdsa-p384", role = "digital-signature", own_key = true },
   { kind = "use", line = 1, field = "signature", algorithm = "sha-384", role = "hash" },
 ]

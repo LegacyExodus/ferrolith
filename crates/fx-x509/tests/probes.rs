@@ -58,6 +58,10 @@ struct Want {
     inferred: bool,
     #[serde(default)]
     key_bits: Option<u64>,
+    /// The algorithm is the certificate's own subject key, inferred because
+    /// the certificate is likely self-signed (confidence `inferred`).
+    #[serde(default)]
+    own_key: bool,
     /// An unresolved use's OID parameter.
     #[serde(default)]
     oid: Option<String>,
@@ -121,6 +125,7 @@ fn want(f: &Fact) -> Want {
             },
             role: u.role.value.map(|r| r.as_str().into()),
             inferred: u.role.confidence == Confidence::Inferred,
+            own_key: f.confidence == Confidence::Inferred,
             key_bits: match param(&u.params, "key-bits") {
                 Some(ParamValue::Int(n)) => Some(*n),
                 Some(ParamValue::Text(_)) | None => None,

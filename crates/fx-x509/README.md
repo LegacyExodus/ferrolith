@@ -17,8 +17,8 @@ All at the certificate's range (its PEM block, or its DER element), joined on `c
 |---|---|
 | `certificate` | `sha256`, `format` (`pem`/`der`), `not_before`, `not_after`, `basic_constraints` (`cA` as written, `pathLenConstraint`), `self_issued`, `mtc_proof`, `mtc_authority`. Never the subject or issuer names |
 | `crypto-use`, `cert-field = subject-public-key` | RSA (rsaEncryption, RSASSA-PSS, or X.500 id-ea-rsa `2.5.8.1.1`) with `key-bits` (the modulus); DSA and DH with `key-bits` (p); EC as `ecdsa-<curve>`, from namedCurve or from explicit parameters equal to that curve's own; generic `ecdsa` for explicit parameters of any other curve; EdDSA, X25519, X448, ML-DSA, SLH-DSA, ML-KEM by OID |
-| `crypto-use`, `cert-field = signature` | `rsa` with no `key-bits` (the size is the issuer's), generic `ecdsa`, `dsa`, or the algorithm the OID fixes (Ed25519, ML-DSA-65, …) |
-| `crypto-use`, `cert-field = signature`, role `hash` | The signature's hash: SHA-1 to SHA-512, MD5; RSASSA-PSS's from its parameters (RFC 4055, SHA-1 when absent) |
+| `crypto-use`, `cert-field = signature` | `rsa` with no `key-bits` (the size is the issuer's), generic `ecdsa`, `dsa`, or the algorithm the OID fixes (Ed25519, ML-DSA-65, …). A likely self-signed certificate's ECDSA signature is `ecdsa-<curve>`, its own subject key's curve, at confidence `inferred` (see below) |
+| `crypto-use`, `cert-field = signature`, role `hash` | The signature's hash: SHA-1, SHA-224 to SHA-512, SHA-512/224, SHA-512/256, SHA3-224 to SHA3-512, MD5; RSASSA-PSS's from its parameters (RFC 4055, SHA-1 when absent; SHAKE128 and SHAKE256 too) |
 
 **Roles.** keyUsage decides (RFC 5280 §4.2.1.3):
 - any signing bit (digitalSignature, nonRepudiation, keyCertSign, cRLSign) → `digital-signature`;
@@ -26,6 +26,14 @@ All at the certificate's range (its PEM block, or its DER element), joined on `c
 - dataEncipherment alone → `asymmetric-encryption`.
 
 Without keyUsage, a signature algorithm's key can sign: `digital-signature`, at confidence `inferred`. X25519, X448, ML-KEM and DH keys are `key-establishment` whatever keyUsage says.
+
+**Self-signed certificates.** A signature's size or curve is its issuer's, which a certificate does not hold, so the signature is usually generic. A self-signed certificate is the exception: its issuer is its own subject key. This matters for ECDSA, which the pack judges by curve: a generic `ecdsa` signature is flagged as possibly off P-384, so before this rule every self-signed P-384 root was flagged on its own signature. Like OpenSSL, the crate takes a certificate as *likely* self-signed without verifying the signature (`EXFLAG_SS` in `ossl_x509v3_cache_extensions` and `X509_check_akid`, `crypto/x509/v3_purp.c` at OpenSSL fc9cc249):
+- the issuer and subject names are equal;
+- each field the authorityKeyIdentifier has points back at the certificate: its keyIdentifier equals the subjectKeyIdentifier (when both exist), its serial number equals the serial number, its first directoryName equals the issuer;
+- the signature algorithm is the key's kind (an `ecdsa` signature under an EC key, `rsa` under RSA, `dsa` under DSA);
+- neither key identifier is malformed (OpenSSL marks such a certificate invalid).
+
+An ECDSA signature then carries the subject key's curve, `ecdsa-<curve>` for a registry curve, at confidence `inferred`, since the signature is not verified. RSA and DSA signatures stay as the OID gives them (`rsa` with no `key-bits`, `dsa`), proven: their size is judged at the issuer's certificate (ADR-0009 §3), here the certificate's own subject key, and an inferred size would only weaken a proven DSA finding. A re-keyed CA (same name, new key, AKID naming the old key) and a certificate signed with another algorithm keep the generic signature. This crate is stricter than OpenSSL twice: names compare byte for byte, not canonically, and a malformed key identifier never makes a certificate self-signed (OpenSSL marks that certificate invalid). A malformed key identifier never makes the certificate unreadable.
 
 **Unresolved, never dropped:**
 - an OID with no registry id is `unknown-oid`, with the OID as a parameter. That includes an EC key whose namedCurve the registry does not name (SM2, secp224r1): never a guessed `ecdsa`;
@@ -35,7 +43,7 @@ Without keyUsage, a signature algorithm's key can sign: `digital-signature`, at 
 
 ## Sources (checked 2026-12-04)
 
-- **OIDs:** every one was checked against OpenSSL 3.5.9's own registry. `openssl list -public-key-algorithms` and `-signature-algorithms` give the dotted ids, and `openssl asn1parse -genstr OID:<oid>` names each number it knows. The output is saved in `ferrolith-workbench/evidence/2026-12-04-b01/`.
+- **OIDs:** every one was checked against OpenSSL 3.5.9's own registry, and the signature and hash arcs against `crypto/objects/objects.txt` at OpenSSL fc9cc249: NIST `sigAlgs` 2.16.840.1.101.3.4.3.1 to 16 (DSA, ECDSA and RSA with SHA-2 and SHA-3), PKCS #1 `pkcs1 15` and `16` (SHA-512/224, SHA-512/256), NIST `nist_hashalgs` 2.16.840.1.101.3.4.2.1 to 12. Every signature OpenSSL's `crypto/objects/obj_xref.txt` pairs with an RSA, DSA or ECDSA key is named, including the OIW ones (`sha1WithRSA` 1.3.14.3.2.29 and others), MD4, RIPEMD-160 and MDC-2 with RSA, and OIW's `dsaEncryption-old` key (1.3.14.3.2.12, which OpenSSL aliases to DSA). A hash with no registry id (SHA-0, MDC-2, ECDSA's `with-Recommended` and `with-Specified`) is `unsupported-syntax` with its name, like MD2. GOST and SM2 signatures stay `unknown-oid`: the registry names neither. OpenSSL names no RFC 8692 SHAKE signature, so those stay `unknown-oid` too. `openssl list -public-key-algorithms` and `-signature-algorithms` give the dotted ids, and `openssl asn1parse -genstr OID:<oid>` names each number it knows. The output is saved in `ferrolith-workbench/evidence/2026-12-04-b01/`.
 - **RFCs:** RFC 8017 App. C and RFC 4055 (RSA, PSS); RFC 3279 and RFC 5758 (DSA, ECDSA); RFC 5480 (curves); RFC 5639 (Brainpool); RFC 8410 (EdDSA, X25519). FIPS 203, 204 and 205 through NIST's CSOR arcs.
 - **MTC:** `id-alg-mtcProof` (1.3.6.1.5.5.7.6.67) and `id-pe-mtcCertificationAuthority-SHA256` (1.3.6.1.5.5.7.1.38), from draft-ietf-plants-merkle-tree-certs-09 (ADR-0006 §5, assumption A-6). OpenSSL does not know them.
 - **Times:** RFC 5280 §4.1.2.5: UTCTime years 50-99 are 19xx.
@@ -68,11 +76,12 @@ A broken block is `malformed` at its BEGIN line, after every other certificate i
 - **Curves outside the registry stay unresolved, by design.** P-192 (`prime192v1`), `sect283k1` and SM2 name curves the registry does not hold, so the key is unresolved, never guessed (ADR-0009 §2). OpenSSL 3.5.9 confirms each curve. The census counts that as agreement only when Node cannot name a registry curve either, so a registry curve lost to "unresolved" still shows as a disagreement.
 - **Rust reads 3 certificates that Node and OpenSSL 3.5.9 both refuse:** pyca test vectors with malformed names (`invalid_utf8_common_name.pem`, `long-form-name-attribute.pem`, `name_attribute_unsupported_tag.pem`). Their keys (RSA 2048, RSA 2048, ECDSA P-256) and dates are intact, so they stay in the inventory.
 - **45 blocks Node cannot read are not certificates:** encrypted or unusual PKCS#8 keys, DH and DSA parameters, OCSP requests and responses, CMS messages, SCT pre-certificates and PKCS#7 bundles. Keys are B-01b; the certificates inside PKCS#7 bundles (`amazon-roots.der`, `authenticode.der`) are proposed as B-01c.
-- **Mutation:** 50 of 52 mutants of this crate are caught; the other 2 are equivalent, each with the reason in the tool (an indefinite length is refused by the short-form check at the same byte; no role reads `keyUsage` bit 8, `decipherOnly`).
+- **Mutation:** B-01a: 50 of 52 hand mutants of this crate are caught (not rerun after A-37); the other 2 are equivalent, each with the reason in the tool (an indefinite length is refused by the short-form check at the same byte; no role reads `keyUsage` bit 8, `decipherOnly`). A-37: 20 of 20 hand mutants of the self-signed test, the key identifiers and the OID tables are caught. cargo-mutants has not run on this crate yet.
 - **On real repositories:** through the pipeline, this crate added 2,416 `certificate` and 7,113 `crypto-use` facts to the 26-repository corpus (17,030 facts before, 26,559 after). No earlier fact was lost, and the outputs were byte-identical at 16 and 5 threads.
 
 ## Not verified
 
+- No signature is verified. A certificate that passes the likely-self-signed test but was signed by another key of the same kind (a broken or forged signature) is still taken as self-signed, as OpenSSL's test takes it; that is why such a signature use is `inferred`, never `proven`.
 - `self_issued` compares the issuer and subject names byte for byte. RFC 5280 §7.1 also matches names that differ only in encoding, so such a root reads as not self-issued.
 - Certificates inside PKCS#7 (`.p7b`), PKCS#12 (`.p12`, `.pfx`) and Java keystores: not read yet.
 - Strings joined in other ways (a comment inside the seam, `concat()`, `join`, template interpolation) do not decode as one block. They are listed `malformed`, never silent.
