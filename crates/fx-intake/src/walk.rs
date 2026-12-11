@@ -19,6 +19,10 @@ struct Dir {
     /// The path as named on disk; empty for the root.
     raw: String,
     depth: u32,
+    /// Whether a sibling in its parent directory differed only by case (D13).
+    /// Emitted as a notice only once the directory is actually listed, never
+    /// beside an `unreadable` skip (audit GA-29).
+    case_collision: bool,
 }
 
 /// An entry whose name can be a [`RelPath`] segment.
@@ -27,6 +31,7 @@ struct Entry {
     nfc: String,
     rel: RelPath,
     raw: String,
+    case_collision: bool,
 }
 
 /// Walks `root` and returns the sorted plan. `root` itself may be a link (the
@@ -40,6 +45,7 @@ pub fn plan(root: &Path, config: &Config) -> Result<Plan, IntakeError> {
         rel: String::new(),
         raw: String::new(),
         depth: 0,
+        case_collision: false,
     }];
     // An explicit stack, not recursion: a deep tree cannot overflow it.
     while let Some(dir) = stack.pop() {
@@ -51,6 +57,9 @@ pub fn plan(root: &Path, config: &Config) -> Result<Plan, IntakeError> {
                 continue;
             }
         };
+        if dir.case_collision {
+            skipped.push(record(&dir.raw, SkipReason::CaseCollision));
+        }
         for e in entries {
             visit(e, &dir, config, &mut files, &mut skipped, &mut stack);
         }
@@ -91,7 +100,13 @@ fn list(dir: &Dir, skipped: &mut Vec<SkipRecord>) -> io::Result<Vec<Entry>> {
         let raw = join(&dir.raw, name);
         let nfc: String = name.nfc().collect();
         match RelPath::new(&join(&dir.rel, &nfc)) {
-            Ok(rel) => entries.push(Entry { entry, nfc, rel, raw }),
+            Ok(rel) => entries.push(Entry {
+                entry,
+                nfc,
+                rel,
+                raw,
+                case_collision: false,
+            }),
             Err(_) => skipped.push(record(&raw, SkipReason::UnrepresentablePath)),
         }
     }
@@ -112,25 +127,36 @@ fn list(dir: &Dir, skipped: &mut Vec<SkipRecord>) -> io::Result<Vec<Entry>> {
         }
     }
 
-    // D13: names equal but for case are both scanned, and both noted.
-    let mut folded: Vec<(String, usize)> = kept
-        .iter()
+    // D13: mark names equal but for case; notices are emitted only for
+    // entries that are actually scanned or entered, never beside a skip
+    // (audit GA-29).
+    let noted = case_collision_flags(&kept);
+    for (e, collided) in kept.iter_mut().zip(noted) {
+        e.case_collision = collided;
+    }
+    Ok(kept)
+}
+
+/// Which NFC names collide when Unicode case-folded (D13).
+fn case_collision_flags(entries: &[Entry]) -> Vec<bool> {
+    case_collision_names(entries.iter().map(|e| e.nfc.as_str()))
+}
+
+fn case_collision_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<bool> {
+    let mut folded: Vec<(String, usize)> = names
+        .into_iter()
         .enumerate()
-        .map(|(i, e)| (e.nfc.to_lowercase(), i))
+        .map(|(i, n)| (n.to_lowercase(), i))
         .collect();
+    let mut noted = vec![false; folded.len()];
     folded.sort();
-    let mut noted = vec![false; kept.len()];
     for w in folded.windows(2) {
         if w[0].0 == w[1].0 {
             noted[w[0].1] = true;
             noted[w[1].1] = true;
         }
     }
-    for (e, _) in kept.iter().zip(noted).filter(|(_, noted)| *noted) {
-        // Every ledger path is the name on disk (SkipRecord::path), notices too.
-        skipped.push(record(&e.raw, SkipReason::CaseCollision));
-    }
-    Ok(kept)
+    noted
 }
 
 /// Decides one entry: plan it, enter it, or list why not.
@@ -161,6 +187,7 @@ fn visit(
                 rel: e.rel.as_str().to_owned(),
                 raw: e.raw,
                 depth: dir.depth + 1,
+                case_collision: e.case_collision,
             });
         }
     } else if ft.is_file() {
@@ -169,12 +196,18 @@ fn visit(
             Err(err) => skipped.push(record(&e.raw, gone_or_unreadable(&err))),
             Ok(md) if !md.is_file() => skipped.push(record(&e.raw, SkipReason::ChangedDuringScan)),
             Ok(md) if md.len() > config.max_file_bytes => skipped.push(record(&e.raw, SkipReason::TooLarge)),
-            Ok(md) => files.push(PlannedFile {
-                raw: (e.raw != e.rel.as_str()).then_some(e.raw),
-                path: e.rel,
-                size: md.len(),
-                identity: identity(&md),
-            }),
+            Ok(md) => {
+                if e.case_collision {
+                    // Every ledger path is the name on disk (SkipRecord::path), notices too.
+                    skipped.push(record(&e.raw, SkipReason::CaseCollision));
+                }
+                files.push(PlannedFile {
+                    raw: (e.raw != e.rel.as_str()).then_some(e.raw),
+                    path: e.rel,
+                    size: md.len(),
+                    identity: identity(&md),
+                });
+            }
         }
     } else {
         skipped.push(record(&e.raw, SkipReason::NotRegularFile));
@@ -201,4 +234,17 @@ pub(crate) fn identity(md: &Metadata) -> Option<(u64, u64)> {
 #[cfg(not(unix))]
 pub(crate) fn identity(_: &Metadata) -> Option<(u64, u64)> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn case_collision_names_marks_only_colliding_siblings() {
+        assert_eq!(
+            case_collision_names(["BIG.bin", "big.bin", "other.bin", "Caf\u{e9}.pem", "caf\u{e9}.pem"]),
+            [true, true, false, true, true]
+        );
+    }
 }
