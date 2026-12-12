@@ -27,7 +27,7 @@
 
 use fx_assess::{Assessment, assess};
 use fx_core::{Compliance, Date, Digest256, Extractor, Fact, Limits, PathClass};
-use fx_intake::{Config, open_regular, plan};
+use fx_intake::{Config, open_regular, plan_with_threads};
 use fx_packs::Pack;
 use fx_pipeline::{FACTS_FILE, Options, PipelineError, SKIPPED_FILE, Summary, run_with_progress};
 use fx_report::{write_findings_json, write_findings_ndjson, write_inventory_csv};
@@ -404,7 +404,7 @@ pub fn scan_with_progress(root: &Path, out: &Path, opts: &ScanOptions, progress:
     }
     let packs = fx_packs::builtin().map_err(|e| run_err("packs")(&e))?;
     let extractors = extractors();
-    let p = plan(root, &Config::default()).map_err(|e| run_err("intake")(&e))?;
+    let p = plan_with_threads(root, &Config::default(), opts.threads).map_err(|e| run_err("intake")(&e))?;
     progress
         .planned
         .store(u64::try_from(p.files().len()).unwrap_or(u64::MAX), Ordering::Relaxed);
