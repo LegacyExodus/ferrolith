@@ -1,6 +1,6 @@
 # X.500's id-ea-rsa (2.5.8.1.1) as the key's algorithm: OpenSSL reads it as RSA ("rsa", 2048 bits). The OID was rewritten by ferrolith-workbench/tools/rsa-x500-oid.mjs, so the signature no longer verifies; fx-x509 never verifies signatures. No keyUsage, so the role is inferred.
 facts = [
-  { kind = "certificate", line = 0, format = "der", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = true, self_issued = true },
+  { kind = "certificate", line = 0, format = "der", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = true, self_issued = true, version = 3, self_signed = true },
   { kind = "use", line = 0, field = "subject-public-key", algorithm = "rsa", role = "digital-signature", inferred = true, key_bits = 2048 },
   { kind = "use", line = 0, field = "signature", algorithm = "rsa", role = "digital-signature" },
   { kind = "use", line = 0, field = "signature", algorithm = "sha-256", role = "hash" },

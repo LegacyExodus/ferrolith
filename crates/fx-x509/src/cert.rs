@@ -42,6 +42,8 @@ pub(crate) struct Cert {
     pub(crate) subject_key_id: Option<SubjectKeyId>,
     /// authorityKeyIdentifier (RFC 5280 §4.2.1.1).
     pub(crate) authority_key_id: Option<AuthorityKeyId>,
+    /// The X.509 version, 1 to 3; `None` for another value (RFC 5280 §4.1.2.1).
+    pub(crate) version: Option<u8>,
 }
 
 /// `SubjectKeyIdentifier ::= KeyIdentifier` (RFC 5280 §4.2.1.2), an OCTET STRING.
@@ -85,9 +87,25 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
     let outer = top.expect(SEQUENCE)?;
     let mut cert = top.inside(&outer);
     let tbs = cert.expect(SEQUENCE)?;
-    let (key_alg, key, not_before, not_after, issuer, serial, subject, ext, inner_sig) = {
+    let (key_alg, key, not_before, not_after, issuer, serial, subject, ext, inner_sig, version) = {
         let mut t = cert.inside(&tbs);
-        t.optional(0xa0)?; // version [0] EXPLICIT
+        // version [0] EXPLICIT Version DEFAULT v1, where v1(0), v2(1), v3(2)
+        // (RFC 5280 §4.1.2.1). OpenSSL reads any INTEGER here; `t_x509.c`
+        // names only these three.
+        let version = match t.optional(0xa0)? {
+            None => Some(1),
+            Some(v) => {
+                let mut inner = t.inside(&v);
+                let n = inner.expect(INTEGER)?;
+                inner.finish()?;
+                match bytes.get(n.content.clone()) {
+                    Some([0]) => Some(1),
+                    Some([1]) => Some(2),
+                    Some([2]) => Some(3),
+                    _ => None,
+                }
+            }
+        };
         let serial = t.expect(INTEGER)?.content;
         let inner_sig = t.expect(SEQUENCE)?.whole; // signature (the inner copy)
         let issuer = t.expect(SEQUENCE)?;
@@ -124,6 +142,7 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
             subject.whole,
             ext,
             inner_sig,
+            version,
         )
     };
     let sig_tlv = cert.expect(SEQUENCE)?;
@@ -149,6 +168,7 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
         mtc_authority: false,
         subject_key_id: None,
         authority_key_id: None,
+        version,
     };
     if let Some(ext) = ext {
         let mut wrapper = cert.inside(&ext);

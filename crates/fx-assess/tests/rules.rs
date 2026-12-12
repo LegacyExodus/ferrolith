@@ -79,8 +79,22 @@ fn group_after_default(alg: &str) -> D {
     g
 }
 
-/// A certificate's fact and its fingerprint in hex.
+/// A version 3 certificate's fact and its fingerprint in hex. A self-issued
+/// one is self-signed here; [`cert_as`] separates the two.
 fn cert(seed: &str, ca: bool, self_issued: bool, not_after: &str) -> (D, String) {
+    cert_as(seed, Some(ca), Some(3), self_issued, Some(self_issued), not_after)
+}
+
+/// Any certificate fact: `ca` is `None` without basicConstraints, and
+/// `version` and `self_signed` are `None` in a 1.1 record.
+fn cert_as(
+    seed: &str,
+    ca: Option<bool>,
+    version: Option<u8>,
+    self_issued: bool,
+    self_signed: Option<bool>,
+    not_after: &str,
+) -> (D, String) {
     let sha256 = Digest256::of(seed.as_bytes());
     let hex = sha256.to_hex();
     let payload = Payload::Certificate(Certificate {
@@ -88,10 +102,12 @@ fn cert(seed: &str, ca: bool, self_issued: bool, not_after: &str) -> (D, String)
         format: CertFormat::Pem,
         not_before: Timestamp::new("2020-01-01T00:00:00Z").expect("time"),
         not_after: Timestamp::new(not_after).expect("time"),
-        basic_constraints: Some(BasicConstraints { ca, path_len: None }),
+        basic_constraints: ca.map(|ca| BasicConstraints { ca, path_len: None }),
         self_issued,
         mtc_proof: false,
         mtc_authority: false,
+        version,
+        self_signed,
     });
     (d(payload, UsageContext::X509Pki), hex)
 }
@@ -597,6 +613,54 @@ fn an_expired_ca_is_a_stale_anchor_and_the_day_is_the_boundary() {
         &run(&file("certs/leaf.pem", PathClass::Prod, vec![leaf])),
         "trust-anchor-stale",
     );
+}
+
+/// GA-14 and GA-24, as OpenSSL's `check_ca` reads a certificate (v3_purp.c
+/// at fc9cc249): basicConstraints decides when present; without it, only a
+/// self-signed version 1 certificate is a CA (`V1_ROOT`). A root is a CA
+/// that is self-signed, not merely self-issued (a new key that an old key of
+/// the same CA signed: key rollover).
+#[test]
+fn v1_roots_are_roots_and_a_rolled_over_key_is_not() {
+    let expired = "2020-06-30T00:00:00Z";
+    let judge = |seed: &str, ca, version, self_issued, self_signed| {
+        let (c, hex) = cert_as(seed, ca, version, self_issued, self_signed, expired);
+        run(&file(
+            "certs/a.pem",
+            PathClass::Prod,
+            vec![c, cert_use(&hex, "subject-public-key", "rsa", Some(1024))],
+        ))
+    };
+    // A self-signed v1 root: both root rules.
+    let a = judge("v1-root", None, Some(1), true, Some(true));
+    one(&a, "root-base-below-3k-p384");
+    one(&a, "trust-anchor-stale");
+    // v1 but another issuer's: no CA, no root.
+    let a = judge("v1-leaf", None, Some(1), false, Some(false));
+    none(&a, "root-base-below-3k-p384");
+    none(&a, "trust-anchor-stale");
+    // v1, self-issued, yet not self-signed (the key identifiers differ): no CA.
+    let a = judge("v1-other-key", None, Some(1), true, Some(false));
+    none(&a, "root-base-below-3k-p384");
+    none(&a, "trust-anchor-stale");
+    // v3 without basicConstraints, self-signed: no CA (not V1_ROOT).
+    let a = judge("v3-no-bc", None, Some(3), true, Some(true));
+    none(&a, "root-base-below-3k-p384");
+    none(&a, "trust-anchor-stale");
+    // Key rollover: a self-issued CA signed by the old key is a CA, stale
+    // when expired, but no root.
+    let a = judge("rollover", Some(true), Some(3), true, Some(false));
+    none(&a, "root-base-below-3k-p384");
+    one(&a, "trust-anchor-stale");
+    // basicConstraints cA false wins over v1 (a v1 certificate has none, so
+    // this one is malformed, and OpenSSL reads basicConstraints first).
+    let a = judge("v1-bc-false", Some(false), Some(1), true, Some(true));
+    none(&a, "root-base-below-3k-p384");
+    none(&a, "trust-anchor-stale");
+    // A 1.1 record has no self_signed: self-issued stands in, as in 1.1.
+    let a = judge("old-record", Some(true), None, true, None);
+    one(&a, "root-base-below-3k-p384");
+    one(&a, "trust-anchor-stale");
 }
 
 // ---- tls-version-below-1.3 ----

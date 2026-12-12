@@ -107,7 +107,8 @@ pub struct PlannedFile {
     /// The path as named on disk, when its NFC form differs (D14).
     raw: Option<String>,
     size: u64,
-    /// Device and inode on Unix; `None` elsewhere.
+    /// Device and inode on Unix; volume serial number and file index on Windows;
+    /// `None` elsewhere.
     identity: Option<(u64, u64)>,
 }
 

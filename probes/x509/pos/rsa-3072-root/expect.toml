@@ -1,6 +1,6 @@
 # A self-signed RSA 3072 root: keyCertSign states the signing role; the signature is RSA with SHA-256, its size the issuer's.
 facts = [
-  { kind = "certificate", line = 1, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = true, path_len = 1, self_issued = true },
+  { kind = "certificate", line = 1, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = true, path_len = 1, self_issued = true, version = 3, self_signed = true },
   { kind = "use", line = 1, field = "subject-public-key", algorithm = "rsa", role = "digital-signature", key_bits = 3072 },
   { kind = "use", line = 1, field = "signature", algorithm = "rsa", role = "digital-signature" },
   { kind = "use", line = 1, field = "signature", algorithm = "sha-256", role = "hash" },
