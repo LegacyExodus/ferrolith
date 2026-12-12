@@ -124,6 +124,24 @@ const CRYPTO: &[(&str, &str)] = &[
         "ruby securerandom",
         "require 'securerandom'\nid = SecureRandom.hex(16)\n",
     ),
+    // A-60 (audit GA-34): acronym/digit boundaries and missing terms.
+    ("acronym boundary tls", "struct HTTPTlsConfig { port: u16 }"),
+    ("acronym boundary rsa", "fn load(k: EVPRsaKey) {}"),
+    ("digit boundary tls", "const cfg = http2Tls(opts);"),
+    ("rsa2048", "const mode = RSA2048;"),
+    ("getrsakey", "let k = getRSAKey(slot);"),
+    ("ecdhe", "let suite = ECDHE_MODE;"),
+    ("ml_kem underscore", "const alg = \"ML_KEM_768\";"),
+    ("hpke", "let ctx = hpke_setup_sender(pk);"),
+    ("ikev1", "proposal = ikev1_default"),
+    ("saml", "let assertion = parseSAMLResponse(xml);"),
+    ("libssh", "#include <libssh/libssh.h>"),
+    ("ssh2", "const conn = new ssh2.Client();"),
+    ("evp_pkey", "EVP_PKEY_sign(ctx, sig, &siglen, tbs, tbslen);"),
+    ("rand_bytes", "RAND_bytes(buf, sizeof(buf));"),
+    ("der hex x448", "const oid = \"06032b656f\";"),
+    ("der hex ed448", "const oid = \"06032b6571\";"),
+    ("oid mtc ca", "const MTC_CA = \"1.3.6.1.5.5.7.1.38\";"),
 ];
 
 /// Ordinary code: none of these may pass.
