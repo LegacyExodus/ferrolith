@@ -205,7 +205,7 @@ fn param(params: &std::collections::BTreeMap<ParamName, Resolved<ParamValue>>, k
 }
 
 /// One line per use, sorted: the field, the algorithm or `?reason`, the role or
-/// `?`, then the `oid` and `key-bits` parameters when present.
+/// `?`, then the `oid`, `curve` and `key-bits` parameters when present.
 fn uses(facts: &[Fact]) -> Vec<String> {
     let mut lines: Vec<String> = facts
         .iter()
@@ -225,7 +225,7 @@ fn uses(facts: &[Fact]) -> Vec<String> {
                 algorithm,
                 u.role.value.map_or("?", |r| r.as_str()).to_owned(),
             ];
-            for key in ["oid", "key-bits"] {
+            for key in ["oid", "curve", "key-bits"] {
                 line.extend(param(&u.params, key).map(|v| format!("{key}={v}")));
             }
             Some(line.join(" "))
@@ -474,6 +474,73 @@ fn an_oid_arc_of_any_size_is_read() {
             "{name}"
         );
     }
+}
+
+/// GA-14, GA-24 (schema 1.2): the version and OpenSSL's likely-self-signed
+/// test, as OpenSSL 3.5.9 decides them (`oracle-x509-a49.mjs`: `x509 -text`,
+/// and `verify` with an empty store, where error 18 means EXFLAG_SS). The
+/// rollover CA is self-issued but signed by its old key, and the mismatch
+/// certificate's signature cannot be its own key's: neither is self-signed.
+/// OpenSSL made both (`gen-x509-roots-a49.mjs`).
+#[test]
+fn self_signed_is_openssls_test_not_equal_names() {
+    let cert = |name: &str| {
+        let facts = hostile(name).expect("reads");
+        let mut certs = facts.iter().filter_map(|f| match &f.payload {
+            Payload::Certificate(c) => Some((
+                c.self_issued,
+                c.version,
+                c.self_signed,
+                c.basic_constraints.map(|b| b.ca),
+            )),
+            Payload::CryptoUse(_) | Payload::Dependency(_) | Payload::ProtocolSetting(_) => None,
+        });
+        let one = certs.next().expect("a certificate");
+        assert!(certs.next().is_none(), "{name}: one certificate");
+        one
+    };
+    assert_eq!(cert("root-rollover.der"), (true, Some(3), Some(false), Some(true)));
+    assert_eq!(cert("root-v3-no-bc.der"), (true, Some(3), Some(true), None));
+    // Equal names, no key identifiers, but an RSA signature over an EC key.
+    assert_eq!(cert("root-sig-mismatch.der"), (true, Some(3), Some(false), None));
+    // OpenSSL's SM2 key signs SM2-with-SM3, and nothing else does.
+    assert_eq!(cert("root-sm2.der"), (true, Some(3), Some(true), Some(true)));
+    assert_eq!(cert("root-sm2-under-ecdsa.der"), (true, Some(3), Some(false), None));
+    assert_eq!(cert("root-p256-under-sm2.der"), (true, Some(3), Some(false), None));
+    // "MY Company" issued "My  company": equal as OpenSSL compares names.
+    assert_eq!(cert("root-name-case.der"), (true, Some(3), Some(true), Some(true)));
+}
+
+/// GA-13: an EC key on a named curve the registry does not hold is the
+/// generic `ecdsa` or `ecdh`, with the curve's OID, so `a1-flag-curves`
+/// judges it (ADR-0009 §2: a generic id is never compliant). An SM2 key is
+/// not ECDSA (its signatures are SM2-with-SM3), so it stays unresolved.
+/// OpenSSL 3.5.9 made each certificate (`gen-x509-curves-a50.mjs`).
+#[test]
+fn a_curve_the_registry_lacks_is_a_generic_id_with_its_oid() {
+    assert_eq!(
+        ok_uses("curve-secp224r1.der"),
+        [
+            "signature ecdsa digital-signature",
+            "signature sha-256 hash",
+            "subject-public-key ecdsa digital-signature curve=1.3.132.0.33"
+        ]
+    );
+    assert_eq!(
+        ok_uses("curve-prime192v1-agree.der")[2],
+        "subject-public-key ecdh key-establishment curve=1.2.840.10045.3.1.1"
+    );
+    assert_eq!(
+        ok_uses("curve-sect283k1.der")[2],
+        "subject-public-key ecdsa digital-signature curve=1.3.132.0.16"
+    );
+    assert_eq!(
+        ok_uses("curve-sm2.der"),
+        [
+            "signature ?unknown-oid digital-signature oid=1.2.156.10197.1.501",
+            "subject-public-key ?unknown-oid digital-signature oid=1.2.156.10197.1.301"
+        ]
+    );
 }
 
 proptest! {

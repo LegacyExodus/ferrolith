@@ -142,6 +142,8 @@ pub fn payload(rng: &mut Rng) -> Payload {
             self_issued: rng.chance(2),
             mtc_proof: rng.chance(4),
             mtc_authority: rng.chance(4),
+            version: (!rng.chance(4)).then(|| *rng.pick(&[1u8, 2, 3])),
+            self_signed: (!rng.chance(4)).then(|| rng.chance(2)),
         });
     }
     if rng.chance(4) {
@@ -505,6 +507,10 @@ pub fn fixed_certificate_fact() -> Fact {
             // which (a swap survived mutation while both were false).
             mtc_proof: false,
             mtc_authority: true,
+            // A 1.1 record: the 1.2 fields are absent, so its golden id is
+            // the one 1.1 pinned (ADR-0007 §2).
+            version: None,
+            self_signed: None,
         }),
         context: Resolved::known(UsageContext::X509Pki, Via::Structure, Confidence::Proven).expect("known"),
         confidence: Confidence::Proven,
@@ -515,6 +521,21 @@ pub fn fixed_certificate_fact() -> Fact {
     };
     let mut facts = run(&path, FIXED_CERT_TEXT, false, vec![draft]).expect("one fact");
     facts.pop().expect("one fact")
+}
+
+/// One hand-built schema 1.2 certificate fact: a version 1 root, which has no
+/// extensions, so no basic constraints (audit GA-14). For golden ids.
+pub fn fixed_v1_root_fact() -> Fact {
+    let mut fact = fixed_certificate_fact();
+    let Payload::Certificate(c) = &mut fact.payload else {
+        panic!("a certificate")
+    };
+    c.basic_constraints = None;
+    c.mtc_authority = false;
+    c.version = Some(1);
+    c.self_signed = Some(true);
+    fact.id = Fact::compute_id(&fact.file, &fact.span.digest, fact.occurrence, &fact.payload);
+    fact
 }
 
 /// One hand-built finding over [`fixed_fact`].

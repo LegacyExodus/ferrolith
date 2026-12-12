@@ -16,8 +16,8 @@ Every TLS directive ends in exactly one of three places, so none is silent (R2):
 
 | Kind | When | Fields |
 |---|---|---|
-| `crypto-use`, confidence `proven` | a group or curve (`X25519MLKEM768`), a TLS 1.3 suite | registry id; role key-establishment, or the suite's AEAD (symmetric-encryption, `mode`) and key-schedule hash (hash); `position` in the list (X20: the first is preferred, the rest only advertised); `tuple` for OpenSSL group tuples; `name` as written; `key-bits` when the name fixes a size the id does not (`ffdhe2048` to `ffdhe8192`, RFC 7919 Appendix A) |
-| `crypto-use`, role `key-establishment` known, algorithm unresolved | a member of a group list that cannot be named: `DEFAULT`, nginx's `auto`, a variable (`config-indirection`), a group with no registry id (`unsupported-syntax`) | `position` (unresolved from `DEFAULT` on, and for `auto` or a variable); `tuple`; `name`. ADR-0009 §3 reads such a member as making the list open |
+| `crypto-use`, confidence `proven` | a group or curve (`X25519MLKEM768`), a TLS 1.3 suite | registry id, or the generic `ecdh` for an EC group the registry does not name (P-192, P-224, the binary curves: A-50, flagged by `a1-flag-curves`); role key-establishment, or the suite's AEAD (symmetric-encryption, `mode`) and key-schedule hash (hash); `position` in the list (X20: the first is preferred, the rest only advertised); `tuple` for OpenSSL group tuples; `name` as written; `key-bits` when the name fixes a size the id does not (`ffdhe2048` to `ffdhe8192`, RFC 7919 Appendix A) |
+| `crypto-use`, role `key-establishment` known, algorithm unresolved | a member of a group list that cannot be named: `DEFAULT`, nginx's `auto`, a variable (`config-indirection`), a group with no id at all (`curveSM2`, `MLKEM512X25519`, an unknown name: `unsupported-syntax`) | `position` (unresolved from `DEFAULT` on, and for `auto` or a variable); `tuple`; `name`. ADR-0009 §3 reads such a member as making the list open |
 | `protocol-setting`, confidence `proven` (Q-E30) | versions, a version bound, a version turned off, a cipher string | `versions`, `disabled-versions` (relative to the build's default), `min-version`, `max-version`, `cipher-selector` with its tokens in order |
 | `crypto-use` with an unresolved algorithm and role (Q-E31) | a variable in another directive (`config-indirection`); a suite with no registry id, an unknown directive, keyword or command, DH parameters, signature algorithms, SRP, providers, the security level, a form whose meaning depends on the build, an empty group or suite list, a group list left empty by `-` (`unsupported-syntax`); a list OpenSSL refuses (`parse-error`) | the directive as `symbol`; `name` when there is one |
 
@@ -48,7 +48,7 @@ The rest are named in each module's `NOT_ALGORITHMS`: directives that name files
   - `src/tools.c:5925-6009` (`parse_line`): double-quote `\` escapes vs literal single quotes;
   - `src/cfgparse-listen.c:2572-2652, 3085` and `src/server.c:4426-4483`: `bind`, `server`, `default-server`, `server-template` positional arguments, plus `bind_kw_list` (8 `.c` files) and `srv_kw_list` (7 `.c` files) for non-TLS 1-argument option skips.
 - OpenSSL at `fc9cc24` (corpus):
-  - `providers/common/capabilities.c`: group names;
+  - `providers/common/capabilities.c`: group names, and which groups are `EC` (every one has an id, tested);
   - `ssl/t1_lib.c:749-750` and `ssl/s3_lib.c:4746`: group and suite names matched without case;
   - `ssl/t1_lib.c` (`gid_cb`, `tls1_set_groups_list`): repeats, removal by group and the syntax errors of a group list;
   - `crypto/conf/conf_mod.c` (`CONF_parse_list`): spaces trimmed around each element, and empty elements passed on;
@@ -84,7 +84,7 @@ FX_CONFIG_ROOT=<tree> FX_CONFIG_OUT=<file> cargo test -p fx-config --release --t
 node ferrolith-workbench/tools/census-config-b.mjs <tree> <file>
 ```
 
-**Mutation run:** 97 of 97 mutants fail the suite, one per rule, 27 of them added with A-51 (`ferrolith-workbench/tools/mutate-config-b.mjs`).
+**Mutation run:** 97 of 97 mutants fail the suite, one per rule, 27 of them added with A-51 (`ferrolith-workbench/tools/mutate-config-b.mjs`). A-50: 5 of 5 hand mutants of the generic `ecdh` groups (an alias, a realname, a binary curve, a registry id, SM2) are caught (`mutate-a50.mjs`).
 
 ## Not verified
 

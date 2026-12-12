@@ -257,9 +257,22 @@ pub struct Certificate {
     /// (version 1 certificates never have one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub basic_constraints: Option<BasicConstraints>,
-    /// The subject and issuer names are equal: "self-issued" (RFC 5280 §6.1).
-    /// A self-issued CA is a root; its signature is not verified here.
+    /// The subject and issuer names are equal: "self-issued" (RFC 5280 §6.1),
+    /// compared as OpenSSL's `X509_NAME_cmp` compares them since schema 1.2.
+    /// A self-issued CA may be a new key signed by an old one (key rollover),
+    /// so a root is judged on [`Certificate::self_signed`].
     pub self_issued: bool,
+    /// The X.509 version, 1 to 3 (a missing `version` field is version 1).
+    /// Absent when the field holds another value, and in 1.1 records
+    /// (schema 1.2, audit GA-14).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u8>,
+    /// OpenSSL's likely-self-signed test (`EXFLAG_SS`): self-issued, the
+    /// authority key identifier points back at this certificate, and the
+    /// signature algorithm fits the key. The signature is not verified.
+    /// Absent in 1.1 records (schema 1.2, audit GA-24).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_signed: Option<bool>,
     /// Signed with `id-alg-mtcProof` (1.3.6.1.5.5.7.6.67): a Merkle Tree
     /// Certificate (draft-ietf-plants-merkle-tree-certs-09, assumption A-6).
     pub mtc_proof: bool,
@@ -427,6 +440,14 @@ impl Payload {
         if let Payload::ProtocolSetting(s) = self {
             s.check()?;
         }
+        if let Payload::Certificate(c) = self
+            && c.version.is_some_and(|v| !(1..=3).contains(&v))
+        {
+            return Err(ContractError::new(
+                "Certificate.version",
+                "X.509 versions are 1, 2 and 3",
+            ));
+        }
         if let Payload::CryptoUse(c) = self {
             c.algorithm.check("CryptoUse.algorithm")?;
             c.role.check("CryptoUse.role")?;
@@ -487,6 +508,9 @@ impl Payload {
                 p.field(6, &[u8::from(c.self_issued)]);
                 p.field(7, &[u8::from(c.mtc_proof)]);
                 p.field(8, &[u8::from(c.mtc_authority)]);
+                // Schema 1.2: absent in a 1.1 record, so its id is unchanged.
+                p.opt(9, c.version.as_ref().map(core::slice::from_ref));
+                p.opt(10, c.self_signed.map(u8::from).as_ref().map(core::slice::from_ref));
             }
             Payload::ProtocolSetting(s) => {
                 p.field(1, s.protocol.as_str().as_bytes());
