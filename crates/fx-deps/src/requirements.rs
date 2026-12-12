@@ -2,10 +2,14 @@
 //!
 //! A requirements file is not a lockfile, but a pinned one (as
 //! `pip-compile` and `pip freeze` write it) names exact versions. Only an
-//! exact pin is a fact: one `==` or `===` clause with a literal version.
-//! Ranges, wildcards, several clauses, URLs (`name @ url`), environment
-//! variables and options are skipped, not reported as malformed: a
-//! requirements file may hold any of them.
+//! exact pin is a fact: one `==` clause with a valid PEP 440 version or one
+//! `===` arbitrary-equality clause (<https://peps.python.org/pep-0440/>,
+//! checked 2026-12-11) and valid PEP 508 extras
+//! (<https://peps.python.org/pep-0508/>, checked 2026-12-11). pip accepts
+//! two degenerate `===` forms (`a====1` with version `=1`, and `a===` with
+//! an empty version) that this extractor skips on purpose. Ranges, wildcards, several clauses, URLs (`name @ url`),
+//! environment variables and options are skipped, not reported as malformed:
+//! a requirements file may hold any of them.
 //!
 //! Lines are read as pip reads them (pip's `req_file.py`): a line ending in
 //! `\` continues on the next unless it is a comment; a `#` at the start or
@@ -16,7 +20,7 @@
 //! Names are kept as written; PEP 503 normalization belongs to whoever
 //! joins on them.
 
-use crate::common::{Budget, dependency, offset_in, text, to_u64};
+use crate::common::{Budget, dependency, is_pep440_version, offset_in, text, to_u64};
 use fx_core::{
     ByteRange, DraftStep, Ecosystem, ExtractError, Extractor, ExtractorId, FactSink, FileInput, Limits, StepId,
 };
@@ -91,9 +95,7 @@ fn is_requirements_path(path: &str) -> bool {
         || stem
             .strip_suffix("requirements")
             .is_some_and(|rest| separator(rest.chars().last()))
-        || segments
-            .next()
-            .is_some_and(|parent| parent.eq_ignore_ascii_case("requirements"))
+        || segments.any(|dir| dir.eq_ignore_ascii_case("requirements"))
 }
 
 /// One logical line: physical lines joined, with where each piece came from.
@@ -217,7 +219,11 @@ fn pin(req: &str) -> Option<(Range<usize>, Range<usize>)> {
     }
     let mut i = run(name.end, space);
     if b.get(i) == Some(&b'[') {
-        i = run(i + req.get(i..)?.find(']')? + 1, space);
+        let close = i + req.get(i..)?.find(']')?;
+        if !valid_extras(req.get(i + 1..close)?) {
+            return None;
+        }
+        i = run(close + 1, space);
     }
     let paren = b.get(i) == Some(&b'(');
     if paren {
@@ -232,13 +238,26 @@ fn pin(req: &str) -> Option<(Range<usize>, Range<usize>)> {
         return None;
     };
     let start = run(i + operator, space);
-    // PEP 440 characters only: no `*`, `,`, `$`, `@` or spaces.
-    let end = run(start, |c| {
-        c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'+' | b'!' | b'-')
-    });
-    if end == start {
-        return None;
-    }
+    let end = if operator == 3 {
+        // PEP 440 arbitrary equality (`===`): any non-empty run up to
+        // whitespace, `;`, `,` or `)` (`packaging`'s `===` pattern `[^\s;)]*`
+        // plus comma clause split), rejecting a leading `=` (`a====1`).
+        let end = run(start, |c| !c.is_ascii_whitespace() && !matches!(c, b';' | b',' | b')'));
+        let v = req.get(start..end)?;
+        if v.is_empty() || v.starts_with('=') {
+            return None;
+        }
+        end
+    } else {
+        // PEP 440 characters only: no `*`, `,`, `$`, `@` or spaces.
+        let end = run(start, |c| {
+            c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'+' | b'!' | b'-')
+        });
+        if !is_pep440_version(req.get(start..end)?) {
+            return None;
+        }
+        end
+    };
     let mut i = run(end, space);
     if paren {
         if b.get(i) != Some(&b')') {
@@ -247,6 +266,21 @@ fn pin(req: &str) -> Option<(Range<usize>, Range<usize>)> {
         i = run(i + 1, space);
     }
     (i == b.len()).then_some((name, start..end))
+}
+
+/// PEP 508 `extras_list`: empty, or comma-separated PEP 508 identifiers.
+fn valid_extras(inside: &str) -> bool {
+    let trimmed = inside.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    trimmed.split(',').all(|item| {
+        let b = item.trim().as_bytes();
+        b.first().is_some_and(u8::is_ascii_alphanumeric)
+            && b.last().is_some_and(u8::is_ascii_alphanumeric)
+            && b.iter()
+                .all(|&c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+    })
 }
 
 #[cfg(test)]
@@ -270,6 +304,11 @@ mod tests {
         assert_eq!(pinned("a == 1 # comment"), Some(("a", "1")));
         assert_eq!(pinned("a==1.0.post1.dev2"), Some(("a", "1.0.post1.dev2")));
         assert_eq!(pinned("a==1!2.0"), Some(("a", "1!2.0")));
+        assert_eq!(pinned("a===TBD"), Some(("a", "TBD")));
+        assert_eq!(pinned("a===1.0-legacy"), Some(("a", "1.0-legacy")));
+        assert_eq!(pinned("a ( === foo ) ; python_version<'3.12'"), Some(("a", "foo")));
+        assert_eq!(pinned("a===1.0;python_version<'3.12'"), Some(("a", "1.0")));
+        assert_eq!(pin("a===1.0;python_version<'3.12'"), None);
         for line in [
             "",
             "# a==1",
@@ -280,6 +319,9 @@ mod tests {
             "a!=1",
             "a==1.*",
             "a==1,!=1.1",
+            "a===1.0,!=1.1",
+            "a===1.0 )",
+            "a===a b",
             "a==",
             "a @ https://x/a-1.whl",
             "a==${V}",
@@ -309,6 +351,8 @@ mod tests {
             "dev.requirements.txt",
             "requirements/dev.txt",
             "x/requirements/base.txt",
+            "requirements/prod/base.txt",
+            "a/requirements/prod/linux.txt",
         ] {
             assert!(is_requirements_path(p), "{p}");
         }

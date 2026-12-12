@@ -114,9 +114,13 @@ fn cert_as(
 
 /// One algorithm of a certificate (Q-E8): `field` is `subject-public-key` or `signature`.
 fn cert_use(hex: &str, field: &str, alg: &str, bits: Option<u64>) -> D {
+    cert_use_as(hex, field, alg, Role::DigitalSignature, bits)
+}
+
+fn cert_use_as(hex: &str, field: &str, alg: &str, role: Role, bits: Option<u64>) -> D {
     let mut params = vec![("cert-sha256", text(hex)), ("cert-field", text(field))];
     params.extend(bits.map(|b| ("key-bits", int(b))));
-    d(use_(alg, Role::DigitalSignature, &params), UsageContext::X509Pki)
+    d(use_(alg, role, &params), UsageContext::X509Pki)
 }
 
 fn setting(setting: Setting, versions: &[ProtocolVersion]) -> D {
@@ -464,6 +468,62 @@ fn a_certificate_key_is_judged_joined_to_its_certificate() {
     assert_eq!(f.span, facts[1].span, "the finding points at the algorithm");
     assert!(f.evidence.facts.contains(&use_id));
     none(&a, "root-base-below-3k-p384");
+}
+
+/// GA-11 and GA-12 (A-48): an RSA key below 3072 bits is flagged whatever it
+/// does, and MD5 and SHA-1 signature hashes are flagged under Actions 1 and 4.
+#[test]
+fn rsa_in_every_role_and_md5_and_sha1_hashes_are_flagged() {
+    for role in [
+        Role::KeyEstablishment,
+        Role::DigitalSignature,
+        Role::AsymmetricEncryption,
+    ] {
+        let (c, hex) = cert("rsa", false, false, "2030-01-01T00:00:00Z");
+        let a = run(&file(
+            "certs/a.pem",
+            PathClass::Prod,
+            vec![c, cert_use_as(&hex, "subject-public-key", "rsa", role, Some(2048))],
+        ));
+        assert_eq!(
+            requirement(&one(&a, "cert-alg-not-approved")),
+            ["nsa-pp-26-4956/a4-reissue-rsa"],
+            "{}",
+            role.as_str()
+        );
+    }
+    for hash in ["md5", "sha-1"] {
+        let (c, hex) = cert("hash", false, false, "2030-01-01T00:00:00Z");
+        let a = run(&file(
+            "certs/a.pem",
+            PathClass::Prod,
+            vec![c, cert_use_as(&hex, "signature", hash, Role::Hash, None)],
+        ));
+        assert_eq!(
+            requirement(&one(&a, "cert-alg-not-approved")),
+            ["nsa-pp-26-4956/a4-reissue-weak-hash"],
+            "{hash}"
+        );
+        assert_eq!(
+            requirement(&one(&a, "cnsa-alg-not-approved")),
+            ["nsa-pp-26-4956/a1-flag-weak-hashes"],
+            "{hash}"
+        );
+    }
+    // SHA-256 stays unflagged (Q-E37 is open), and an MD5 checksum outside the
+    // protocols Action 1 names is no CNSA finding.
+    let (c, hex) = cert("sha256", false, false, "2030-01-01T00:00:00Z");
+    let a = run(&file(
+        "certs/a.pem",
+        PathClass::Prod,
+        vec![c, cert_use_as(&hex, "signature", "sha-256", Role::Hash, None)],
+    ));
+    none(&a, "cert-alg-not-approved");
+    none(&a, "cnsa-alg-not-approved");
+    none(
+        &run(&prod(vec![d(use_("md5", Role::Hash, &[]), UsageContext::Custom)])),
+        "cnsa-alg-not-approved",
+    );
 }
 
 #[test]

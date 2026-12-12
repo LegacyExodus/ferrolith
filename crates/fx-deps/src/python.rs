@@ -242,7 +242,10 @@ fn poetry(package: &DeTable<'_>, malformed: &dyn Fn(&Range<usize>) -> ExtractErr
     }
 }
 
-/// uv: `source` is an inline table with exactly one key, the kind of source.
+/// uv: `source` is an inline table matching `SourceWire` (`astral-sh/uv` at
+/// `6923f6f`, `crates/uv-lock/src/lock/mod.rs:8730-8755`): one key naming the
+/// source kind, except `Direct` (`url`), which also permits an optional string
+/// `subdirectory`.
 fn uv(
     package: &DeTable<'_>,
     item: &Range<usize>,
@@ -253,9 +256,17 @@ fn uv(
     let DeValue::Table(table) = source.get_ref() else {
         return Err(malformed(&source.span()));
     };
-    let mut keys = table.iter().map(|(k, _)| k);
-    let (Some(kind), None) = (keys.next(), keys.next()) else {
-        return Err(malformed(&source.span()));
+    let kind = match table.len() {
+        1 => table
+            .iter()
+            .next()
+            .map(|(k, _)| k)
+            .ok_or_else(|| malformed(&source.span()))?,
+        2 => match fields(table, ["url", "subdirectory"]) {
+            [Some((url, _)), Some((_, sub))] if sub.get_ref().as_str().is_some() => url,
+            _ => return Err(malformed(&source.span())),
+        },
+        _ => return Err(malformed(&source.span())),
     };
     let dependency = |needs_version| Verdict::Dependency {
         source: Some(kind.span()),

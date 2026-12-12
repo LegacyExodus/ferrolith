@@ -34,7 +34,7 @@ The thread count is a `NonZeroUsize`: rayon reads `RAYON_NUM_THREADS` from the e
 
 ## The ledger
 
-`skipped.ndjson` holds the plan's own records, files that could not be read, and one `partial` record for each extractor that stopped on a file, naming the extractor. Like intake's records, it names the file as it is named on disk, through `fx_intake::ledger_path` (a name over 4,096 characters is cut and marked); facts use the NFC path (D14).
+`skipped.ndjson` holds the plan's own records, files that could not be read, and one `partial` record for each extractor that stopped on a file, naming the extractor. A `case-collision` notice is dropped if the same path is skipped during `Plan::read`. Serializer I/O errors fail as `PipelineError::Output`, not `Contract`, and `.run` record lengths are capped at 16 MiB before allocation. Like intake's records, it names the file as it is named on disk, through `fx_intake::ledger_path` (a name over 4,096 characters is cut and marked); facts use the NFC path (D14).
 
 | The extractor returned | Reason | Its facts |
 |---|---|---|
