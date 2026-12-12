@@ -92,6 +92,6 @@ What the Node.js findings show: its own Mozilla root store (`src/node_root_certs
 
 ## Not done yet
 
-- `findings.json` (A-08b), CycloneDX CBOM and SARIF (A-09), the HTML report (A-10): `fx scan` writes them when they land.
+- `findings.json` (A-08b), CycloneDX CBOM and SARIF (A-09): `fx scan` writes them when they land. The HTML report is part of the paid edition, not this repository.
 - A list of the files read beside the inputs digest, so `verify --tree` can check the inputs too.
 - The digest across the CI matrix (Linux, macOS, Windows; LF and CRLF checkouts) is the A-11 gate; today the tests check it across thread counts, runs and input changes on each OS's CI runner.

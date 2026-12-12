@@ -7,16 +7,23 @@
 //! their RFCs: RFC 8017 App. C and RFC 4055 (RSA), RFC 3279 and RFC 5758
 //! (DSA, ECDSA), RFC 5480 (curves), RFC 5639 (Brainpool), RFC 8410 (EdDSA,
 //! X25519), FIPS 204, 205 and 203 via NIST's CSOR arcs (ML-DSA, SLH-DSA,
-//! ML-KEM). The two MTC OIDs are from draft-ietf-plants-merkle-tree-certs-09
+//! ML-KEM). Added for audit GA-27 (A-52), checked against their RFCs and
+//! `openssl x509 -text`: id-RSAES-OAEP (RFC 4055 §1.2), id-ecDH and
+//! id-ecMQV (RFC 5480 §2.1.2), RSASSA-PSS and ECDSA with SHAKE (RFC 8692 §3),
+//! HSS, XMSS and XMSS^MT (RFC 9802 §4), MD4 and RIPEMD-160 (objects.txt).
+//! The two MTC OIDs are from draft-ietf-plants-merkle-tree-certs-09
 //! (ADR-0006 §5, assumption A-6); OpenSSL does not know them.
 
 /// What a subjectPublicKeyInfo algorithm OID names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Key {
-    /// rsaEncryption, id-RSASSA-PSS or id-ea-rsa: the size is the modulus.
-    Rsa,
+    /// An RSAPublicKey: the size is the modulus. The OID may limit what the
+    /// key does (RFC 4055 §1.2, RFC 8692 §4.2).
+    Rsa(RsaUse),
     /// id-ecPublicKey: the curve is in the parameters.
     Ec,
+    /// id-ecDH: an EC key for key agreement only (RFC 5480 §2.1.2).
+    EcDh,
     /// id-dsa: the size is p, in the parameters.
     Dsa,
     /// dhpublicnumber: the size is p, in the parameters.
@@ -25,11 +32,27 @@ pub(crate) enum Key {
     Fixed(&'static str),
 }
 
+/// What an RSA key's OID lets it do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RsaUse {
+    /// rsaEncryption and id-ea-rsa: anything keyUsage says.
+    Any,
+    /// id-RSASSA-PSS and the RSASSA-PSS SHAKE OIDs: signatures only.
+    Sign,
+    /// id-RSAES-OAEP: key transport (keyEncipherment) or encryption
+    /// (dataEncipherment) only.
+    Transport,
+}
+
 pub(crate) fn key(oid: &str) -> Option<Key> {
     Some(match oid {
         // X.500's id-ea-rsa (2.5.8.1.1) holds an RSAPublicKey too: OpenSSL
         // names it "rsa" (objects.txt) and reads the key as RSA.
-        "1.2.840.113549.1.1.1" | "1.2.840.113549.1.1.10" | "2.5.8.1.1" => Key::Rsa,
+        "1.2.840.113549.1.1.1" | "2.5.8.1.1" => Key::Rsa(RsaUse::Any),
+        "1.2.840.113549.1.1.10" | "1.3.6.1.5.5.7.6.30" | "1.3.6.1.5.5.7.6.31" => Key::Rsa(RsaUse::Sign),
+        "1.2.840.113549.1.1.7" => Key::Rsa(RsaUse::Transport),
+        // id-ecMQV (1.3.132.1.13) stays unknown: the registry names no MQV.
+        "1.3.132.1.12" => Key::EcDh,
         // OIW's dsaEncryption-old: OpenSSL aliases it to DSA (crypto/dsa/dsa_ameth.c).
         "1.2.840.10040.4.1" | "1.3.14.3.2.12" => Key::Dsa,
         "1.2.840.10045.2.1" => Key::Ec,
@@ -68,6 +91,11 @@ fn fixed(oid: &str) -> Option<&'static str> {
         "2.16.840.1.101.3.4.4.1" => "ml-kem-512",
         "2.16.840.1.101.3.4.4.2" => "ml-kem-768",
         "2.16.840.1.101.3.4.4.3" => "ml-kem-1024",
+        // RFC 9802 §4: one OID for the key and the signature, which is over
+        // the whole message. A single-tree LMS key is HSS with one level.
+        "1.2.840.113549.1.9.16.3.17" => "hss",
+        "1.3.6.1.5.5.7.6.34" => "xmss",
+        "1.3.6.1.5.5.7.6.35" => "xmss-mt",
         _ => return None,
     })
 }
@@ -162,6 +190,11 @@ pub(crate) fn signature(oid: &str) -> Option<Signature> {
         "2.16.840.1.101.3.4.3.14" => s("rsa", Known("sha3-256")),
         "2.16.840.1.101.3.4.3.15" => s("rsa", Known("sha3-384")),
         "2.16.840.1.101.3.4.3.16" => s("rsa", Known("sha3-512")),
+        // RFC 8692 §3: the hash and the PSS parameters are fixed by the OID.
+        "1.3.6.1.5.5.7.6.30" => s("rsa", Known("shake128")),
+        "1.3.6.1.5.5.7.6.31" => s("rsa", Known("shake256")),
+        "1.3.6.1.5.5.7.6.32" => s("ecdsa", Known("shake128")),
+        "1.3.6.1.5.5.7.6.33" => s("ecdsa", Known("shake256")),
         MTC_PROOF => Signature::MtcProof,
         // Only an algorithm that signs: an X25519 or ML-KEM OID here is
         // unknown, not a signature (audit GA-15).
@@ -187,6 +220,8 @@ pub(crate) fn hash(oid: &str) -> Option<&'static str> {
         "2.16.840.1.101.3.4.2.11" => "shake128",
         "2.16.840.1.101.3.4.2.12" => "shake256",
         "1.2.840.113549.2.5" => "md5",
+        "1.2.840.113549.2.4" => "md4",
+        "1.3.36.3.2.1" => "ripemd-160",
         _ => return None,
     })
 }
@@ -204,7 +239,8 @@ mod tests {
             .map(str::to_owned)
             .into_iter()
             .chain((17..=31).map(|n| format!("2.16.840.1.101.3.4.3.{n}")))
-            .chain((1..=3).map(|n| format!("2.16.840.1.101.3.4.4.{n}")));
+            .chain((1..=3).map(|n| format!("2.16.840.1.101.3.4.4.{n}")))
+            .chain(["1.2.840.113549.1.9.16.3.17", "1.3.6.1.5.5.7.6.34", "1.3.6.1.5.5.7.6.35"].map(str::to_owned));
         let mut signing = Vec::new();
         for oid in oids {
             let id = fixed(&oid).expect("mapped");
@@ -213,7 +249,11 @@ mod tests {
             }
             assert_eq!(signature(&oid).is_some(), signs(id), "{oid} {id}");
         }
-        assert_eq!(signing.len(), 2 + 15, "Ed25519, Ed448, ML-DSA and SLH-DSA");
+        assert_eq!(
+            signing.len(),
+            2 + 15 + 3,
+            "Ed25519, Ed448, ML-DSA, SLH-DSA, HSS, XMSS and XMSS^MT"
+        );
     }
 
     /// Every id these tables name is registered (ADR-0008).
@@ -238,10 +278,15 @@ mod tests {
         {
             ids.push(fixed(&oid).expect("mapped").to_owned());
         }
-        for h in (1..=12)
-            .map(|n| format!("2.16.840.1.101.3.4.2.{n}"))
-            .chain(["1.3.14.3.2.26".to_owned(), "1.2.840.113549.2.5".to_owned()])
-        {
+        for h in (1..=12).map(|n| format!("2.16.840.1.101.3.4.2.{n}")).chain(
+            [
+                "1.3.14.3.2.26",
+                "1.2.840.113549.2.5",
+                "1.2.840.113549.2.4",
+                "1.3.36.3.2.1",
+            ]
+            .map(String::from),
+        ) {
             ids.push(hash(&h).expect("mapped").to_owned());
         }
         for sig in (1..=16)
@@ -267,6 +312,10 @@ mod tests {
                     "1.2.840.10045.4.3.1",
                     "1.2.840.10045.4.3.4",
                     "1.2.840.10040.4.3",
+                    "1.3.6.1.5.5.7.6.30",
+                    "1.3.6.1.5.5.7.6.31",
+                    "1.3.6.1.5.5.7.6.32",
+                    "1.3.6.1.5.5.7.6.33",
                 ]
                 .map(String::from),
             )
@@ -324,6 +373,49 @@ mod tests {
             }
         }
         assert!(matches!(key("1.3.14.3.2.12"), Some(Key::Dsa)), "OIW dsaEncryption-old");
+    }
+
+    /// RFC 8692 §3's four SHAKE signatures, and the hash OIDs added for
+    /// GA-27 (objects.txt: md4 `rsadsi 2 4`, ripemd160 `1 3 36 3 2 1`; md2
+    /// has no registry id).
+    #[test]
+    fn shake_signatures_and_older_hashes_follow_their_sources() {
+        for (n, family, shake) in [
+            (30, "rsa", "shake128"),
+            (31, "rsa", "shake256"),
+            (32, "ecdsa", "shake128"),
+            (33, "ecdsa", "shake256"),
+        ] {
+            let oid = format!("1.3.6.1.5.5.7.6.{n}");
+            assert_eq!(
+                signature(&oid),
+                Some(Signature::Known(family, Hash::Known(shake))),
+                "{oid}"
+            );
+        }
+        assert_eq!(hash("1.2.840.113549.2.4"), Some("md4"));
+        assert_eq!(hash("1.3.36.3.2.1"), Some("ripemd-160"));
+        assert_eq!(hash("1.2.840.113549.2.2"), None, "md2");
+    }
+
+    /// RSA key OIDs and what each lets the key do (RFC 4055 §1.2, RFC 8692
+    /// §4.2); id-ecDH is an EC key for agreement, id-ecMQV is not named
+    /// (RFC 5480 §2.1.2).
+    #[test]
+    fn key_oids_say_what_the_key_may_do() {
+        for (oid, want) in [
+            ("1.2.840.113549.1.1.1", Some(Key::Rsa(RsaUse::Any))),
+            ("2.5.8.1.1", Some(Key::Rsa(RsaUse::Any))),
+            ("1.2.840.113549.1.1.10", Some(Key::Rsa(RsaUse::Sign))),
+            ("1.3.6.1.5.5.7.6.30", Some(Key::Rsa(RsaUse::Sign))),
+            ("1.3.6.1.5.5.7.6.31", Some(Key::Rsa(RsaUse::Sign))),
+            ("1.2.840.113549.1.1.7", Some(Key::Rsa(RsaUse::Transport))),
+            ("1.3.132.1.12", Some(Key::EcDh)),
+            ("1.3.132.1.13", None),
+            ("1.3.6.1.5.5.7.6.32", None),
+        ] {
+            assert_eq!(key(oid), want, "{oid}");
+        }
     }
 
     /// NIST's signature arc, by family: DSA 1 to 8, ECDSA 9 to 12, RSA 13 to

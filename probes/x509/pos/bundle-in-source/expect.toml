@@ -1,10 +1,10 @@
 # Source code: one certificate inside a string with \n escapes (line 2), one plain PEM block (line 3).
 facts = [
-  { kind = "certificate", line = 2, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = false, self_issued = true },
+  { kind = "certificate", line = 2, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = false, self_issued = true, version = 3, self_signed = true },
   { kind = "use", line = 2, field = "subject-public-key", algorithm = "ecdsa-p384", role = "digital-signature" },
   { kind = "use", line = 2, field = "signature", algorithm = "ecdsa-p384", role = "digital-signature", own_key = true },
   { kind = "use", line = 2, field = "signature", algorithm = "sha-384", role = "hash" },
-  { kind = "certificate", line = 3, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = true, self_issued = true },
+  { kind = "certificate", line = 3, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = true, self_issued = true, version = 3, self_signed = true },
   { kind = "use", line = 3, field = "subject-public-key", algorithm = "ml-dsa-65", role = "digital-signature" },
   { kind = "use", line = 3, field = "signature", algorithm = "ml-dsa-65", role = "digital-signature" },
 ]
