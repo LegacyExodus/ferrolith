@@ -11,7 +11,7 @@ Ferrolith is being built as a single offline binary, written in Rust. It will re
 
 Same input, same bytes: every report will be reproducible and carry a digest.
 
-> **Status:** pre-alpha. Nothing here is released. `fx scan` runs from a source build ([below](#try-it)). Measured numbers will appear only from CI (`docs/numbers.json`).
+> **Status:** pre-alpha. Nothing here is released. `fx scan` runs from a source build ([below](#try-it)). Numbers in these docs are measured by hand on the date each one gives; CI does not produce them yet (the `docs-numbers` job is not built).
 
 ## What works today
 

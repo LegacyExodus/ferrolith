@@ -6,7 +6,7 @@
 //! Changing this crate changes the contract. That needs its own PR, reviewed
 //! by both tracks (R25). [ADR-0007] covers ids, spans and the schema policy.
 //!
-//! [ADR-0007]: https://github.com/raitaskeen/ferrolith/blob/main/docs/adr/0007-ids-spans-and-schemas.md
+//! [ADR-0007]: https://github.com/LegacyExodus/ferrolith/blob/main/docs/adr/0007-ids-spans-and-schemas.md
 #![deny(clippy::float_arithmetic)]
 
 #[macro_use]
