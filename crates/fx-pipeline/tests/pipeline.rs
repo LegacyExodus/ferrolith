@@ -559,3 +559,52 @@ fn progress_counts_every_planned_file_once() {
     assert_eq!(done.into_inner(), summary.planned);
     assert_eq!(summary.planned, 40);
 }
+
+/// A-54 (audit GA-17): UTF-16 BOM files land in `skipped.ndjson` with
+/// `reason = unsupported-encoding` and `outcome = skipped`, are not counted as
+/// read, and produce no facts.
+#[test]
+fn a54_utf16_bom_files_land_in_skipped_ndjson() {
+    let s = Scratch::new("a54-utf16");
+    let le: Vec<u8> = [0xFFu8, 0xFE]
+        .into_iter()
+        .chain("cryptography==42.0.0\n".encode_utf16().flat_map(u16::to_le_bytes))
+        .collect();
+    let be: Vec<u8> = [0xFEu8, 0xFF]
+        .into_iter()
+        .chain(
+            "-----BEGIN CERTIFICATE-----\n"
+                .encode_utf16()
+                .flat_map(u16::to_be_bytes),
+        )
+        .collect();
+    s.write("requirements.txt", &le);
+    s.write("cert.pem", &be);
+    s.write("ok.lines", b"one\n");
+
+    let p = s.plan();
+    let (summary, facts, skipped) = scan(&s, &p, &[&LINES], &options(2, 1, 1, 2));
+    assert_eq!(summary.planned, 3);
+    assert_eq!(summary.read, 1);
+    assert_eq!(summary.facts, 1);
+    assert_eq!(summary.skipped, 2);
+    assert_eq!(summary.ledger.skipped, 2);
+    assert!(!facts.is_empty());
+    let ledger = records(&skipped);
+    let got: Vec<(&str, Outcome, SkipReason, bool)> = ledger
+        .iter()
+        .map(|r| (r.path.as_str(), r.outcome, r.reason, r.extractor.is_none()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("cert.pem", Outcome::Skipped, SkipReason::UnsupportedEncoding, true),
+            (
+                "requirements.txt",
+                Outcome::Skipped,
+                SkipReason::UnsupportedEncoding,
+                true
+            ),
+        ]
+    );
+}
