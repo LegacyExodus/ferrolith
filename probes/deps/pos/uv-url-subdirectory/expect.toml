@@ -1,0 +1,4 @@
+# uv direct URL source with subdirectory (astral-sh/uv SourceWire::Direct).
+facts = [
+  { ecosystem = "pypi", name = "subpkg", version = "1.0.0", line = 5 },
+]
