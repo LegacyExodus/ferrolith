@@ -445,6 +445,23 @@ fn a_long_nfd_tree_gives_valid_ledger_records() {
     assert!(read.path().as_str().chars().count() < 2_200);
 }
 
+/// A-55 (audit GA-29): a skipped file or folder must not also carry a
+/// `case-collision` (outcome `scanned`) notice for the same path.
+#[test]
+fn a55_no_case_collision_notice_beside_skip() {
+    let s = Scratch::new("a55-case-skip");
+    s.write("BIG.bin", &[1; 11]); // over small()'s 10-byte cap -> TooLarge
+    s.write("big.bin", b"ok");
+    let p = plan_of(&s, small());
+    if s.entries() == 1 {
+        // Case-insensitive filesystem (Windows/macOS): skip filesystem half;
+        // Linux CI runs this and unit tests cover the logic on every OS.
+        return;
+    }
+    assert_eq!(paths(&p), ["big.bin"]);
+    assert_eq!(skips(&p), [("BIG.bin", TooLarge), ("big.bin", CaseCollision)]);
+}
+
 /// Creates a directory link: a symlink on Unix, an NTFS junction on Windows
 /// (junctions need no Administrator or Developer Mode privileges).
 #[cfg(any(unix, windows))]

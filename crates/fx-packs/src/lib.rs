@@ -7,8 +7,8 @@
 //! can only name registered algorithms (ADR-0008) and valid enum values.
 
 use fx_core::{
-    AppliesTo, ClauseId, Digest256, Milestone, PackRecord, PackVersion, ProfileId, Reviewer, RuleId, SchemaVersion,
-    SourceRef, Text,
+    AppliesTo, ClauseId, Digest256, Milestone, PackRecord, PackVersion, ProfileId, Reviewer, Role, RuleId,
+    SchemaVersion, SourceRef, Text,
 };
 use serde::Deserialize;
 use std::fmt;
@@ -159,6 +159,13 @@ pub fn load(file: &str, text: &str) -> Result<Pack, PackError> {
             pack_version: r.pack_version,
         };
         record.check().map_err(|e| err(e.to_string()))?;
+        if let Some(role) = unplayable_role(&record.applies_to) {
+            return Err(err(format!(
+                "{}: no listed algorithm plays the role {}",
+                record.id,
+                role.as_str()
+            )));
+        }
         if !record.id.as_str().starts_with(&prefix) {
             return Err(err(format!("{} does not start with {prefix}", record.id)));
         }
@@ -185,6 +192,20 @@ pub fn load(file: &str, text: &str) -> Result<Pack, PackError> {
         records,
         digest,
     })
+}
+
+/// A listed role that none of the listed algorithms plays in the registry
+/// (ADR-0008): such a pairing could never match a use, so the record would
+/// stay silent where its summary promises a finding (audit GA-26). Records
+/// without algorithms name roles alone and are not checked.
+fn unplayable_role(a: &AppliesTo) -> Option<Role> {
+    if a.algorithms.is_empty() {
+        return None;
+    }
+    a.roles
+        .iter()
+        .copied()
+        .find(|role| !a.algorithms.iter().any(|alg| alg.info().roles.contains(role)))
 }
 
 fn digest(id: &str, version: &PackVersion, records: &[PackRecord]) -> Digest256 {
@@ -317,6 +338,14 @@ contexts = []
                 "pack id with a slash",
                 with("id = \"demo\"", "id = \"de/mo\""),
                 "without '/'",
+            ),
+            (
+                "a role no listed algorithm plays",
+                with(
+                    "algorithms = [\"dsa\"]\nroles = []",
+                    "algorithms = [\"dsa\"]\nroles = [\"hash\"]",
+                ),
+                "no listed algorithm plays the role hash",
             ),
             (
                 "unknown role",

@@ -17,7 +17,7 @@ A false pass costs time; a false skip is a silent miss (R2).
   | `Prefix` | it starts a word | `rsa`, `tls`, `jwt`, `md5` | `rsassa`, `sslmode`, `md5sum` | `universal`, `hassle` |
   | `Word` | it starts and ends a word | `des`, `dh`, `aes`, `cert` | `DES`, `dh_params`, `aes256`, `isRsa` | `description`, `width`, `aesthetic`, `certain` |
 
-  - **Where a word starts:** after a character that is neither a letter nor a digit, or at a camelCase hump (`getRSA`, `isRsa`). A digit before a term means it sits inside a number, so `0x5c` is not the JOSE `x5c`.
+  - **Where a word starts:** after a character that is neither a letter nor a digit, at a camelCase hump (`getRSA`, `isRsa`), at an acronym-to-TitleCase boundary (`HTTPTlsConfig`, `EVPRsaKey`), or at a digit-to-uppercase boundary (`http2Tls`). A digit before a lowercase letter still sits inside a number, so `0x5c` is not the JOSE `x5c`.
   - **Where a word ends:** before a non-letter, or before a hump (`rsaKey`). Digits may follow (`aes256`).
   - **Not recognized:** lowercase run-ons such as `getrsakey` (assumption A-8).
   - **Accepted false passes:** all-caps words such as `DESIGN` or `CSRF_DESC`, where `DES` is followed by a capital. Treating them as misses would also lose all-caps run-ons such as `AESKW`. Others measured on real code: minified identifiers named `dh` or `Dh`, the HTML `<keygen>` element in renderer tag lists, and CSS class names containing `subtle`. Narrowing `dh` to upper case would cut about 0.7% of files but could miss `generateKeyPair('dh', …)`.
