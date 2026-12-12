@@ -45,6 +45,12 @@ struct Want {
     path_len: Option<u32>,
     #[serde(default)]
     self_issued: Option<bool>,
+    /// Schema 1.2: the X.509 version and OpenSSL's likely-self-signed test,
+    /// both from OpenSSL itself (`oracle-x509-a49.mjs`).
+    #[serde(default)]
+    version: Option<u8>,
+    #[serde(default)]
+    self_signed: Option<bool>,
     #[serde(default)]
     field: Option<String>,
     #[serde(default)]
@@ -110,6 +116,8 @@ fn want(f: &Fact) -> Want {
             ca: c.basic_constraints.map(|b| b.ca),
             path_len: c.basic_constraints.and_then(|b| b.path_len),
             self_issued: Some(c.self_issued),
+            version: c.version,
+            self_signed: c.self_signed,
             mtc_authority: c.mtc_authority.then_some(true),
             mtc_proof: c.mtc_proof.then_some(true),
             ..Want::default()

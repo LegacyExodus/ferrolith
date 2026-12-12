@@ -83,7 +83,7 @@ jobs:
           out=$(node crates/fx-core/tests/golden/check-ids.js)
           echo "$out"
           values=$(echo "$out" | grep -oE '[0-9a-f]{32,64}')
-          [ "$(echo "$values" | wc -l)" -eq 6 ] || { echo "expected 6 values"; exit 1; }
+          [ "$(echo "$values" | wc -l)" -eq 7 ] || { echo "expected 7 values"; exit 1; }
           for v in $values; do
             grep -q "\"$v\"" crates/fx-core/tests/determinism.rs || { echo "not pinned: $v"; exit 1; }
           done

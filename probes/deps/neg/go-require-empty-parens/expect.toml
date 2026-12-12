@@ -1,0 +1,2 @@
+# An empty one-line require () block produces no dependency.
+facts = []

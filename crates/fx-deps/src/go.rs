@@ -1,11 +1,14 @@
 //! Go modules: `go.mod`.
 //!
-//! Format (go.dev/ref/mod, "go.mod files"): one directive per line, or a
+//! Format (<https://go.dev/ref/mod>, "go.mod files", checked 2026-12-11): one
+//! directive per line, an empty one-line block `verb ()`, or a multi-line
 //! block `verb (` … `)` with one entry per line; `//` starts a comment.
 //! An argument is a bare word or a double-quoted Go string with Go's escapes.
 //! Go refuses a raw string (`` `…` ``) or a quote inside a bare word as an
-//! argument, and so does this reader. Each rule here was checked against
-//! `go mod edit -json` and `go list -m` (Go 1.27).
+//! argument, and so does this reader. The `go` version follows `GoVersionRE`
+//! from `golang.org/x/mod/modfile/rule.go` (`^([1-9][0-9]*)\.(0|[1-9][0-9]*)
+//! (\.(0|[1-9][0-9]*))?([a-z]+[0-9]+)?$`). Each other rule here was checked
+//! against `go mod edit -json` and `go list -m` (Go 1.27).
 //!
 //! - `require path version` names a module the build needs. From `go 1.17`
 //!   the file lists every module that provides a package to the build, at its
@@ -118,9 +121,9 @@ impl Token<'_> {
     }
 
     /// Whether Go reads the token as an argument: a double-quoted string,
-    /// or a bare word without quote characters.
+    /// or a bare word without quote characters or block parentheses.
     fn is_arg(&self) -> bool {
-        self.raw.starts_with('"') || !self.raw.contains(['"', '\'', '`'])
+        self.raw.starts_with('"') || (!matches!(self.raw, "(" | ")") && !self.raw.contains(['"', '\'', '`']))
     }
 }
 
@@ -177,9 +180,13 @@ fn parse<'a>(whole: &'a str, body: &'a str, budget: &mut Budget) -> Result<Modul
             }
             Some((verb, _)) => (*verb, tokens.as_slice()),
             // A verb is a bare word: Go reads `"require"` as an unknown directive.
-            None if rest.len() == 1 && rest[0].raw == "(" => {
+            None if !matches!(first.raw, "(" | ")") && rest.len() == 1 && rest[0].raw == "(" => {
                 block = Some((first.raw, at));
                 continue;
+            }
+            None if !matches!(first.raw, "(" | ")") && rest.len() == 2 && rest[0].raw == "(" && rest[1].raw == ")" => {
+                budget.take()?;
+                continue; // An empty one-line block (`require ()`, `replace ()`, …).
             }
             None => (first.raw, rest),
         };
@@ -351,13 +358,62 @@ fn is_local_dir(path: &str) -> bool {
         || drive
 }
 
-/// `1.21`, `1.21.0` or `1.22rc1` as (major, minor).
+/// Strict Go version (`GoVersionRE` in `golang.org/x/mod/modfile/rule.go`,
+/// <https://go.dev/ref/mod>, checked 2026-12-11):
+/// `^([1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?([a-z]+[0-9]+)?$`.
 fn go_version(v: &str) -> Option<(u32, u32)> {
-    let mut parts = v.split('.');
-    let major = parts.next()?.parse().ok()?;
-    let minor = parts.next()?;
-    let digits = minor.bytes().take_while(u8::is_ascii_digit).count();
-    Some((major, minor.get(..digits)?.parse().ok()?))
+    let b = v.as_bytes();
+    let mut i = 0;
+    let positive_num = |i: &mut usize| -> Option<u32> {
+        let start = *i;
+        if !matches!(b.get(*i), Some(b'1'..=b'9')) {
+            return None;
+        }
+        while b.get(*i).is_some_and(u8::is_ascii_digit) {
+            *i += 1;
+        }
+        v.get(start..*i)?.parse().ok()
+    };
+    let nonneg_num = |i: &mut usize| -> Option<u32> {
+        let start = *i;
+        match b.get(*i)? {
+            b'0' => {
+                *i += 1;
+                Some(0)
+            }
+            b'1'..=b'9' => {
+                while b.get(*i).is_some_and(u8::is_ascii_digit) {
+                    *i += 1;
+                }
+                v.get(start..*i)?.parse().ok()
+            }
+            _ => None,
+        }
+    };
+    let major = positive_num(&mut i)?;
+    if b.get(i) != Some(&b'.') {
+        return None;
+    }
+    i += 1;
+    let minor = nonneg_num(&mut i)?;
+    if b.get(i) == Some(&b'.') {
+        i += 1;
+        nonneg_num(&mut i)?;
+    }
+    if i < b.len() {
+        let letters_start = i;
+        while b.get(i).is_some_and(u8::is_ascii_lowercase) {
+            i += 1;
+        }
+        let digits_start = i;
+        while b.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if letters_start == digits_start || digits_start == i || i != b.len() {
+            return None;
+        }
+    }
+    Some((major, minor))
 }
 
 #[cfg(test)]

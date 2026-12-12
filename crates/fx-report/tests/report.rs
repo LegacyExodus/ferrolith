@@ -120,6 +120,8 @@ fn root() -> D {
             self_issued: true,
             mtc_proof: false,
             mtc_authority: false,
+            version: Some(3),
+            self_signed: Some(true),
         }),
         UsageContext::X509Pki,
     )

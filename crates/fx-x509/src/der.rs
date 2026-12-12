@@ -281,6 +281,62 @@ mod tests {
         Reader::new(bytes, 0..bytes.len(), &mut budget).next()
     }
 
+    fn bad_at(r: Result<Tlv, Error>) -> Option<usize> {
+        match r {
+            Err(Error::Bad(Bad(at))) => Some(at),
+            Ok(_) | Err(Error::Spent(_)) => None,
+        }
+    }
+
+    /// X.690 §8.1.3 lengths and the reader's window (GA-31: each boundary
+    /// below let a mutant live). The offsets name the first bad byte.
+    #[test]
+    fn lengths_and_windows_follow_x690() {
+        let mut budget = 100;
+        let in_window = |bytes: &[u8], end: usize, budget: &mut u64| bad_at(Reader::new(bytes, 0..end, budget).next());
+        // A window that ends before the tag, or right after it.
+        assert_eq!(in_window(&[OCTET_STRING, 0], 0, &mut budget), Some(0));
+        assert_eq!(in_window(&[OCTET_STRING, 0x81, 0x80], 1, &mut budget), Some(1));
+        // 0x80 is the indefinite length, refused at the length octet.
+        let mut indefinite = vec![OCTET_STRING, 0x80];
+        indefinite.resize(2 + 0x80, 0);
+        assert_eq!(bad_at(read(&indefinite)), Some(1));
+        // More than four length octets is refused there, before any is read.
+        assert_eq!(bad_at(read(&[OCTET_STRING, 0x85, 1, 0, 0, 0, 0])), Some(1));
+        assert_eq!(bad_at(read(&[OCTET_STRING, 0x85, 1])), Some(1));
+        // A length octet missing, at the end of the bytes or of the window.
+        assert_eq!(bad_at(read(&[OCTET_STRING, 0x81])), Some(2));
+        let mut past = vec![OCTET_STRING, 0x81, 0x80];
+        past.resize(3 + 0x80, 0);
+        assert_eq!(in_window(&past, 2, &mut budget), Some(2));
+        // A long form after another element: offsets count from its own tag.
+        let mut two = vec![0x05, 0x00, OCTET_STRING, 0x81, 0x80];
+        two.resize(5 + 0x80, 0xaa);
+        let mut r = Reader::new(&two, 0..two.len(), &mut budget);
+        assert_eq!(r.next().map(|t| t.whole), Ok(0..2));
+        assert_eq!(r.next().map(|t| (t.content, t.whole)), Ok((5..133, 2..133)));
+        // Four length octets: the longest, and minimal only from 16 MiB.
+        let mut big = vec![OCTET_STRING, 0x84, 1, 0, 0, 0];
+        big.resize(6 + (1 << 24), 0);
+        assert_eq!(read(&big).map(|t| t.content), Ok(6..6 + (1 << 24)));
+        // `optional` sees nothing past its window, whatever follows it.
+        let pair = [0x05, 0x00, 0x05, 0x00];
+        let mut r = Reader::new(&pair, 0..2, &mut budget);
+        assert!(r.next().is_ok());
+        assert_eq!(r.optional(0x05), Ok(None));
+    }
+
+    /// An OBJECT IDENTIFIER's contents up to 64 bytes are read (GA-31).
+    #[test]
+    fn oids_up_to_64_bytes_are_read() {
+        let mut content = vec![0x2a];
+        content.resize(64, 0x01);
+        let dotted = oid(&content).expect("64 bytes");
+        assert_eq!(dotted, format!("1.2{}", ".1".repeat(63)));
+        content.push(0x01);
+        assert_eq!(oid(&content), None, "65 bytes");
+    }
+
     /// X.690 §8.2.1, §8.3.1, §8.6.2 (audit GA-23, GA-28).
     #[test]
     fn contents_fit_their_type() {

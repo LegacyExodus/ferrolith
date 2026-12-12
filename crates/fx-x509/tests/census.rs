@@ -81,7 +81,14 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
                 });
                 let (alg, bits) = key.unwrap_or_default();
                 let ca = c.basic_constraints.is_some_and(|b| b.ca);
-                out.push(format!("{rel}\t{hex}\t{}\t{ca}\t{alg}\t{bits}", c.not_after));
+                // Schema 1.2 (A-49): the version and OpenSSL's likely-self-signed
+                // test, last, so earlier readers of these lines are unchanged.
+                let version = c.version.map_or_else(|| "?".to_owned(), |v| v.to_string());
+                let self_signed = c.self_signed.map_or("?", |s| if s { "true" } else { "false" });
+                out.push(format!(
+                    "{rel}\t{hex}\t{}\t{ca}\t{alg}\t{bits}\t{version}\t{self_signed}",
+                    c.not_after
+                ));
             }
         }
     }

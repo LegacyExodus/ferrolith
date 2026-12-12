@@ -443,3 +443,112 @@ fn a_long_nfd_tree_gives_valid_ledger_records() {
     let read = p.read(&p.files()[0]).expect("x.lock is read");
     assert!(read.path().as_str().chars().count() < 2_200);
 }
+
+/// A-55 (audit GA-29): a skipped file or folder must not also carry a
+/// `case-collision` (outcome `scanned`) notice for the same path.
+#[test]
+fn a55_no_case_collision_notice_beside_skip() {
+    let s = Scratch::new("a55-case-skip");
+    s.write("BIG.bin", &[1; 11]); // over small()'s 10-byte cap -> TooLarge
+    s.write("big.bin", b"ok");
+    let p = plan_of(&s, small());
+    if s.entries() == 1 {
+        // Case-insensitive filesystem (Windows/macOS): skip filesystem half;
+        // Linux CI runs this and unit tests cover the logic on every OS.
+        return;
+    }
+    assert_eq!(paths(&p), ["big.bin"]);
+    assert_eq!(skips(&p), [("BIG.bin", TooLarge), ("big.bin", CaseCollision)]);
+}
+
+/// A-55's folder half (GA-29, made real by A-59): folders equal but for case
+/// are both entered and each noted once listed; one that cannot be listed
+/// carries its skip and no notice. Case-sensitive Unix file systems only.
+#[cfg(unix)]
+#[test]
+fn case_colliding_folders_are_noted_only_once_listed() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new("a59-case-dirs");
+    s.write("Keys/a.pem", b"a");
+    s.write("keys/b.pem", b"b");
+    if s.entries() == 1 {
+        return; // a case-insensitive file system holds one folder
+    }
+    let p = plan_of(&s, Config::default());
+    assert_eq!(paths(&p), ["Keys/a.pem", "keys/b.pem"]);
+    assert_eq!(skips(&p), [("Keys", CaseCollision), ("keys", CaseCollision)]);
+
+    fs::set_permissions(s.path("keys"), fs::Permissions::from_mode(0o000)).expect("chmod");
+    let root_user = fs::read_dir(s.path("keys")).is_ok();
+    let p = plan_of(&s, Config::default());
+    fs::set_permissions(s.path("keys"), fs::Permissions::from_mode(0o755)).expect("chmod back");
+    if root_user {
+        return; // root reads anything; CI runners are not root
+    }
+    assert_eq!(paths(&p), ["Keys/a.pem"]);
+    assert_eq!(skips(&p), [("Keys", CaseCollision), ("keys", Unreadable)]);
+}
+
+/// Creates a directory link: a symlink on Unix, an NTFS junction on Windows
+/// (junctions need no Administrator or Developer Mode privileges).
+#[cfg(any(unix, windows))]
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::disallowed_types,
+        reason = "test fixture only: creates an NTFS junction via mklink /J without Administrator privileges (R11)"
+    )
+)]
+fn link_dir(target: &std::path::Path, link: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).expect("symlink dir");
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .expect("run mklink /J");
+        assert!(out.status.success(), "mklink /J failed: {out:?}");
+    }
+}
+
+/// A-57 (audit GA-06): swapping a directory above a planned file for a link
+/// (symlink on Unix, NTFS junction on Windows) after planning is caught by
+/// file identity (`(dev, ino)` on Unix, `(volume_serial_number, file_index)`
+/// on Windows).
+#[cfg(any(unix, windows))]
+#[test]
+fn a57_dir_swapped_for_link_after_planning_is_caught() {
+    let s = Scratch::new("a57-post-plan-dir-swap");
+    let outside = Scratch::new("a57-post-plan-outside");
+    outside.write("d/a.rs", b"secret");
+    s.write("d/a.rs", b"x");
+    let p = plan_of(&s, Config::default());
+    assert_eq!(paths(&p), ["d/a.rs"]);
+
+    fs::rename(s.path("d"), s.path("d-old")).expect("rename dir");
+    link_dir(&outside.path("d"), &s.path("d"));
+
+    let r = p
+        .read(&p.files()[0])
+        .expect_err("directory swap after planning must be caught");
+    assert_eq!(r.reason, ChangedDuringScan);
+}
+
+/// `plan` documents that `root` itself may be a link (the user named it),
+/// while nothing inside it is followed.
+#[cfg(any(unix, windows))]
+#[test]
+fn a57_root_itself_may_be_a_link() {
+    let target = Scratch::new("a57-link-root-target");
+    let holder = Scratch::new("a57-link-root-holder");
+    target.write("sub/a.rs", b"x");
+    let root_link = holder.path("linked-root");
+    link_dir(&target.0, &root_link);
+
+    let p = plan(&root_link, &Config::default()).expect("link root succeeds");
+    assert_eq!(paths(&p), ["sub/a.rs"]);
+    assert!(p.skipped().is_empty());
+}

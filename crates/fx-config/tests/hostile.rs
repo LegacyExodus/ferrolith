@@ -16,8 +16,17 @@ fn nginx(raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
     let path = RelPath::new("nginx.conf").expect("a valid path");
     let file = FileInput::text(&path, PathClass::Prod, raw);
     let mut sink = FactSink::new(&file);
-    NginxConf.extract(&mut sink, limits)?;
-    Ok(sink.finish()?)
+    let out = NginxConf
+        .extract(&mut sink, limits)
+        .and_then(|()| sink.finish().map_err(ExtractError::from));
+    checked("nginx.conf", out)
+}
+
+/// A contract error is an extractor bug, never an answer a test may accept:
+/// every helper refuses it, so every test and proptest fails on one (GA-31).
+fn checked(rel: &str, out: Result<Vec<Fact>, ExtractError>) -> Result<Vec<Fact>, ExtractError> {
+    assert!(!matches!(out, Err(ExtractError::Contract(_))), "{rel}: {out:?}");
+    out
 }
 
 #[test]
@@ -169,8 +178,10 @@ fn apache(raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
     let path = RelPath::new("httpd.conf").expect("a valid path");
     let file = FileInput::text(&path, PathClass::Prod, raw);
     let mut sink = FactSink::new(&file);
-    fx_config::ApacheConf.extract(&mut sink, limits)?;
-    Ok(sink.finish()?)
+    let out = fx_config::ApacheConf
+        .extract(&mut sink, limits)
+        .and_then(|()| sink.finish().map_err(ExtractError::from));
+    checked("httpd.conf", out)
 }
 
 #[test]
@@ -237,7 +248,7 @@ proptest! {
     }
 
     #[test]
-    fn apache_structural_noise_never_panics(raw in "[<>/\"'\\$ {}\nSLa-z:#]{0,200}") {
+    fn apache_structural_noise_never_panics(raw in "[<>/\"'\\\\$ {}\nSLa-z:#]{0,200}") {
         let first = apache(raw.as_bytes(), &LIMITS);
         prop_assert_eq!(apache(raw.as_bytes(), &LIMITS), first);
     }
@@ -249,8 +260,10 @@ fn haproxy(raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
     let path = RelPath::new("haproxy.cfg").expect("a valid path");
     let file = FileInput::text(&path, PathClass::Prod, raw);
     let mut sink = FactSink::new(&file);
-    fx_config::HaproxyCfg.extract(&mut sink, limits)?;
-    Ok(sink.finish()?)
+    let out = fx_config::HaproxyCfg
+        .extract(&mut sink, limits)
+        .and_then(|()| sink.finish().map_err(ExtractError::from));
+    checked("haproxy.cfg", out)
 }
 
 #[test]

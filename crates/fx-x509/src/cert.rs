@@ -42,6 +42,8 @@ pub(crate) struct Cert {
     pub(crate) subject_key_id: Option<SubjectKeyId>,
     /// authorityKeyIdentifier (RFC 5280 §4.2.1.1).
     pub(crate) authority_key_id: Option<AuthorityKeyId>,
+    /// The X.509 version, 1 to 3; `None` for another value (RFC 5280 §4.1.2.1).
+    pub(crate) version: Option<u8>,
 }
 
 /// `SubjectKeyIdentifier ::= KeyIdentifier` (RFC 5280 §4.2.1.2), an OCTET STRING.
@@ -85,9 +87,25 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
     let outer = top.expect(SEQUENCE)?;
     let mut cert = top.inside(&outer);
     let tbs = cert.expect(SEQUENCE)?;
-    let (key_alg, key, not_before, not_after, issuer, serial, subject, ext, inner_sig) = {
+    let (key_alg, key, not_before, not_after, issuer, serial, subject, ext, inner_sig, version) = {
         let mut t = cert.inside(&tbs);
-        t.optional(0xa0)?; // version [0] EXPLICIT
+        // version [0] EXPLICIT Version DEFAULT v1, where v1(0), v2(1), v3(2)
+        // (RFC 5280 §4.1.2.1). OpenSSL reads any INTEGER here; `t_x509.c`
+        // names only these three.
+        let version = match t.optional(0xa0)? {
+            None => Some(1),
+            Some(v) => {
+                let mut inner = t.inside(&v);
+                let n = inner.expect(INTEGER)?;
+                inner.finish()?;
+                match bytes.get(n.content.clone()) {
+                    Some([0]) => Some(1),
+                    Some([1]) => Some(2),
+                    Some([2]) => Some(3),
+                    _ => None,
+                }
+            }
+        };
         let serial = t.expect(INTEGER)?.content;
         let inner_sig = t.expect(SEQUENCE)?.whole; // signature (the inner copy)
         let issuer = t.expect(SEQUENCE)?;
@@ -124,6 +142,7 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
             subject.whole,
             ext,
             inner_sig,
+            version,
         )
     };
     let sig_tlv = cert.expect(SEQUENCE)?;
@@ -149,6 +168,7 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
         mtc_authority: false,
         subject_key_id: None,
         authority_key_id: None,
+        version,
     };
     if let Some(ext) = ext {
         let mut wrapper = cert.inside(&ext);
@@ -338,6 +358,58 @@ mod tests {
         let value = r.expect(OCTET_STRING).expect("an OCTET STRING");
         let got = authority_key_id(&mut r, &value);
         (bytes, got)
+    }
+
+    fn path_len(n: &[u8]) -> Option<u32> {
+        let bytes = tlv(
+            OCTET_STRING,
+            &tlv(SEQUENCE, &[tlv(BOOLEAN, &[0xff]), tlv(INTEGER, n)].concat()),
+        );
+        let mut budget = 64;
+        let mut r = Reader::new(&bytes, 0..bytes.len(), &mut budget);
+        let value = r.expect(OCTET_STRING).expect("an OCTET STRING");
+        let (ca, len) = basic_constraints(&mut r, &value, &bytes).expect("well formed");
+        assert!(ca);
+        len
+    }
+
+    /// pathLenConstraint as an unsigned bound: negative, over five bytes, or
+    /// over `u32` is no bound (GA-31).
+    #[test]
+    fn path_lengths_are_bounds_only_when_they_fit() {
+        assert_eq!(path_len(&[0]), Some(0));
+        assert_eq!(path_len(&[0x80]), None, "negative");
+        assert_eq!(
+            path_len(&[0, 0xff, 0xff, 0xff, 0xff]),
+            Some(u32::MAX),
+            "five bytes, a sign byte first"
+        );
+        assert_eq!(path_len(&[1, 0, 0, 0, 0]), None, "over u32");
+        assert_eq!(path_len(&[0, 0, 0, 0, 0, 1]), None, "six bytes");
+    }
+
+    /// UTCTime and GeneralizedTime: digits, then `Z` (GA-31).
+    #[test]
+    fn times_are_digits_then_z() {
+        let at = |tag: u8, text: &str| {
+            let bytes = tlv(tag, text.as_bytes());
+            time(
+                &bytes,
+                &Tlv {
+                    tag,
+                    content: 2..bytes.len(),
+                    whole: 0..bytes.len(),
+                },
+            )
+        };
+        assert_eq!(at(UTC_TIME, "240101000000Z").as_deref(), Some("2024-01-01T00:00:00Z"));
+        assert_eq!(at(UTC_TIME, "990101000000Z").as_deref(), Some("1999-01-01T00:00:00Z"));
+        assert_eq!(
+            at(GENERALIZED_TIME, "20500101000000Z").as_deref(),
+            Some("2050-01-01T00:00:00Z")
+        );
+        assert_eq!(at(UTC_TIME, "2401010000a0Z"), None, "a letter, then Z");
+        assert_eq!(at(UTC_TIME, "240101000000+"), None, "no Z");
     }
 
     /// keyIdentifier, the first directoryName after other GeneralNames, and

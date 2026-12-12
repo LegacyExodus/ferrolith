@@ -1,6 +1,6 @@
 # A Latin-1 text file (its comments hold 0xE9 bytes, which are not UTF-8) with the P-384 leaf of pos/ec-p384-leaf on line 2. PEM is ASCII: the other bytes never stop the reader.
 facts = [
-  { kind = "certificate", line = 2, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = false, self_issued = true },
+  { kind = "certificate", line = 2, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = false, self_issued = true, version = 3, self_signed = true },
   { kind = "use", line = 2, field = "subject-public-key", algorithm = "ecdsa-p384", role = "digital-signature" },
   { kind = "use", line = 2, field = "signature", algorithm = "ecdsa-p384", role = "digital-signature", own_key = true },
   { kind = "use", line = 2, field = "signature", algorithm = "sha-384", role = "hash" },

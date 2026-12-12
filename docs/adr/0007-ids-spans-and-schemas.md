@@ -21,7 +21,7 @@
    **Payload values**, in the same field format:
    - `crypto-use`: 1 algorithm; 2 role; 3 one nested field per parameter, in name order (1 name; 2 integer as u64, or 3 text); 4 provider; 5 symbol.
    - `dependency`: 1 ecosystem; 2 name; 3 version.
-   - `certificate` (1.1, Q-E8): 1 fingerprint (the 32 digest bytes, not hex); 2 format; 3 `not_before` and 4 `not_after` (the `YYYY-MM-DDTHH:MM:SSZ` text); 5 basic constraints, when present, as one nested field (1 `ca` as one byte, 0 or 1; 2 path length as u32, when present); 6 `self_issued`, 7 `mtc_proof` and 8 `mtc_authority`, one byte each, 0 or 1.
+   - `certificate` (1.1, Q-E8): 1 fingerprint (the 32 digest bytes, not hex); 2 format; 3 `not_before` and 4 `not_after` (the `YYYY-MM-DDTHH:MM:SSZ` text); 5 basic constraints, when present, as one nested field (1 `ca` as one byte, 0 or 1; 2 path length as u32, when present); 6 `self_issued`, 7 `mtc_proof` and 8 `mtc_authority`, one byte each, 0 or 1; 9 `version` (one byte, 1 to 3) and 10 `self_signed` (one byte, 0 or 1), each only when present (1.2).
    - `protocol-setting` (1.1, Q-E30): 1 protocol; 2 setting; 3 one field per version, in the order written; 4 one field per item, in the order written; 5 symbol.
 
    **Left out on purpose:**
@@ -37,6 +37,7 @@
    - Offsets are bytes in that view (u64). Lines and columns start at 1, and columns count characters (SARIF `unicodeCodePoints`).
    - Every span carries the SHA-256 of the bytes it covers, so a reviewer can check a span against the file. A fact's id can be recomputed from its own record (`Fact::check`).
    - Binary files (DER, PKCS#12) use raw bytes and have no lines.
+   - **Secret material (Q-T5, decided 2026-12-12).** When a fact's span covers a secret (a hard-coded password, key or token literal), the extractor also gives the secret's byte range inside the span. The span digest, and so the id, is then the SHA-256 of the covered bytes with that range replaced by the 16 ASCII bytes `<ferrolith:mask>`, whatever its length. The record says the digest is masked and where the mask sits, so a reviewer recomputes it with stock tools. No record ever holds the secret's bytes or a digest of them. Golden values arrive with the first extractor that emits secret facts (`fx-lang-js`).
    - Extractors give byte ranges only. `FactSink` adds the file, span, lines, path class, occurrence and id, so no extractor computes them differently.
 
 4. **One encoding of "unknown".** Every resolved field is `{value, via, confidence}`. The value and `via` are `null` exactly when the confidence is `unresolved{reason}`.
@@ -50,7 +51,7 @@
 
 6. **Schema policy.**
    - One bundle (`crates/fx-core/schemas/ferrolith.schema.json`, JSON Schema 2020-12) defines `Fact`, `Finding`, `PackRecord` and `SkipRecord`. `fx schema` will print it.
-   - One `schema_version` (`"1.1"` since the `certificate` and `protocol-setting` kinds; `"1.0"` before) is written into every record.
+   - One `schema_version` is written into every record: `"1.2"` since A-49, `"1.1"` since the `certificate` and `protocol-setting` kinds, `"1.0"` before.
    - Readers are strict: unknown fields are refused.
    - **Versions a reader takes (Q-E13, A-31):** every minor version of its own major, up to its own. It writes its own.
      - Old records read: a minor version only adds, so a `1.0` record is a valid `1.1` record. A fact keeps its id when a newer build rewrites it, because the id hashes the domain `ferrolith/fact-id/v1`, which names the major only.
@@ -71,6 +72,11 @@
    - **1.1 adds the `certificate` kind (Q-E8, decided 2026-12-04).** A certificate gives one `certificate` fact (fingerprint, format, validity, basic constraints, self-issued, MTC marks) and one `crypto-use` fact per algorithm in it (the subject's public key and the issuer's signature), each with the parameters `cert-sha256` (the fingerprint in hex) and `cert-field` (`subject-public-key` or `signature`). Algorithm rules read the `crypto-use` facts as they read any other; rules about roots and validity join them to the `certificate` fact on the fingerprint. Subject and issuer names are left out: no rule needs them, and they can hold personal data.
    - **1.1 also adds the `protocol-setting` kind (Q-E30, decided 2026-12-04)** for what a configuration states that is not one algorithm: the TLS or IPsec versions it enables, a minimum or maximum version, and a cipher selector such as `HIGH:!aNULL`, which only an OpenSSL build expands. Versions are the set after the configuration's own rules are applied, or, for `disabled-versions`, the versions turned off relative to a default the configuration does not state; a selector keeps its tokens in order. Lists of single algorithms (groups, curves, TLS 1.3 suites, SSH algorithms) stay `crypto-use` facts with a `position` parameter. A directive that is recognized but cannot be resolved is a `crypto-use` with an unresolved algorithm and the directive as `symbol` (Q-E31).
    - `SkipRecord` is the line format of `skipped.ndjson` (R12). Each reason has exactly one outcome: `skipped`, `partial` (an extractor stopped, and its earlier facts are kept) or `scanned` (a notice, such as a case collision).
+   - **1.2 (A-49, blind audit GA-14, GA-24, GA-17):**
+     - a `certificate` fact may carry `version` (1 to 3; absent for any other value) and `self_signed` (OpenSSL's likely-self-signed test, `EXFLAG_SS`), so rules tell a root from a key rollover and see version 1 roots;
+     - the skip reason `unsupported-encoding` (outcome `skipped`) and the algorithm id `null-cipher` exist;
+     - `self_issued` compares names as OpenSSL's `X509_NAME_cmp` does (case-folded ASCII, whitespace collapsed), not byte for byte.
+     - Both fields are optional, so a 1.1 record reads and keeps its id. fx-x509 writes both, so a certificate scanned by a 1.2 build gets a new id, once. No release had published 1.1 ids.
    - The v0.2 finding fields (`waived`, `compensated`, `prerequisites`, `obstacle`) are deliberately absent until their features exist (R9). They will arrive as additive fields.
 
 ## Consequences
@@ -78,7 +84,7 @@
 - One SHA-256 per fact and per derivation span: negligible next to parsing.
 - Span digests add about 80 bytes per fact before compression.
 - The merge stage, the MCP server and the v0.2 derivation checker can verify ids without the repository.
-- **Open risk (Q-T5):** a digest, and so an id, over a short secret can be brute-forced. Facts about secret material may need an omitted or keyed digest. This must be decided before any extractor emits them (R13).
+- **Q-T5, decided:** a digest over a short secret could be brute-forced, so secret facts use the masked digest of §3. Until an extractor emits secret facts, no record covers one.
 - Building the contract found a serde limitation: unit variants of an internally tagged enum accept unknown fields even with `deny_unknown_fields`. `Confidence` and `Route` are read through strict wire structs, and regression tests cover both.
 - **Rejected:**
   - BLAKE3, for the reasons in decision 1.

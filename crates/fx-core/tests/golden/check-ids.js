@@ -45,6 +45,20 @@ const certIdentity = Buffer.concat([
 const certPre = Buffer.concat([field(1, s('certificate')), field(2, s('certs/root.pem')), field(3, certDigest), field(4, certIdentity), field(5, u32(0))]);
 console.log(`NODE cert-span=${certDigest.toString('hex')} cert-fact=${id('ferrolith/fact-id/v1', certPre).toString('hex')}`);
 
+// Schema 1.2 (GA-14, GA-24): a version 1 root, the same certificate with no
+// basic constraints and no MTC authority, and with 9 version (one byte) and
+// 10 self_signed (one byte, 0 or 1). The 1.1 record above omits both.
+const v1Identity = Buffer.concat([
+  field(1, sha(s('ferrolith/golden-certificate'))),
+  field(2, s('pem')),
+  field(3, s('2024-02-29T00:00:00Z')),
+  field(4, s('2049-12-31T23:59:59Z')),
+  field(6, byte(true)), field(7, byte(false)), field(8, byte(false)),
+  field(9, Buffer.from([1])), field(10, byte(true)),
+]);
+const v1Pre = Buffer.concat([field(1, s('certificate')), field(2, s('certs/root.pem')), field(3, certDigest), field(4, v1Identity), field(5, u32(0))]);
+console.log(`NODE v1-root-fact=${id('ferrolith/fact-id/v1', v1Pre).toString('hex')}`);
+
 // The protocol-setting kind (schema 1.1, Q-E30), from ADR-0007's field list.
 const conf = 'server {\n    ssl_protocols TLSv1 TLSv1.2;\n}\n';
 const directive = 'ssl_protocols TLSv1 TLSv1.2;';

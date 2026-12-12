@@ -5,7 +5,6 @@ use fx_core::{
     ByteRange, Confidence, Dependency, DraftStep, Ecosystem, ExtractError, FactDraft, LimitKind, Limits, PackageName,
     PackageVersion, Payload, Resolved, UnresolvedReason,
 };
-use serde::de::DeserializeOwned;
 use std::ops::Range;
 use toml::Spanned;
 use toml::de::DeTable;
@@ -30,17 +29,6 @@ pub(crate) fn text<'a>(bytes: &'a [u8], limits: &Limits) -> Result<(&'a str, &'a
 /// The last `/`-separated part of a path.
 pub(crate) fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
-}
-
-/// A TOML document: `body` after the depth pre-scan. A parse error is
-/// malformed at its position in the file.
-pub(crate) fn toml_document<T: DeserializeOwned>(whole: &str, body: &str, limits: &Limits) -> Result<T, ExtractError> {
-    if toml_too_deep(body, depth_budget(limits)) {
-        return Err(ExtractError::LimitExceeded(LimitKind::Depth));
-    }
-    toml::from_str(body).map_err(|e| ExtractError::Malformed {
-        at: offset_in(whole, body).saturating_add(e.span().map_or(0, |s| to_u64(s.start))),
-    })
 }
 
 /// A TOML document as a tree of spanned tables: `body` after the depth
@@ -223,14 +211,28 @@ pub(crate) fn toml_too_deep(text: &str, limit: u32) -> bool {
                     state = State::Code;
                 }
             }
+            // TOML 1.0.0 allows 1 or 2 unescaped quotes directly before the
+            // closing `"""` or `'''` (3, 4 or 5 consecutive quotes). Consuming
+            // the full run of >=3 quotes also stops an invalid 6-quote run from
+            // opening a single-line string and hiding brackets behind it.
             State::MultiBasic => match b {
                 b'\\' => step = 2,
-                b'"' if triple(i, b'"') => (state, step) = (State::Code, 3),
+                b'"' if triple(i, b'"') => {
+                    let mut n = 3;
+                    while bytes.get(i + n) == Some(&b'"') {
+                        n += 1;
+                    }
+                    (state, step) = (State::Code, n);
+                }
                 _ => {}
             },
             State::MultiLiteral => {
                 if triple(i, b'\'') {
-                    (state, step) = (State::Code, 3);
+                    let mut n = 3;
+                    while bytes.get(i + n) == Some(&b'\'') {
+                        n += 1;
+                    }
+                    (state, step) = (State::Code, n);
                 }
             }
         }
@@ -323,6 +325,120 @@ pub(crate) fn unquoted(range: ByteRange, token: &str) -> Result<ByteRange, Extra
     )?)
 }
 
+/// Whether `s` is a valid PEP 440 version identifier (PEP 440,
+/// <https://peps.python.org/pep-0440/>, checked 2026-12-11; matches
+/// `pip._vendor.packaging.version.VERSION_PATTERN`).
+pub(crate) fn is_pep440_version(s: &str) -> bool {
+    let b = s.as_bytes();
+    let is_sep = |c: u8| matches!(c, b'.' | b'_' | b'-');
+    let digits = |i: &mut usize| -> bool {
+        let start = *i;
+        while b.get(*i).is_some_and(u8::is_ascii_digit) {
+            *i += 1;
+        }
+        *i > start
+    };
+    let alnum = |i: &mut usize| -> bool {
+        let start = *i;
+        while b.get(*i).is_some_and(u8::is_ascii_alphanumeric) {
+            *i += 1;
+        }
+        *i > start
+    };
+    let word = |i: usize, choices: &[&[u8]]| -> Option<usize> {
+        choices.iter().find_map(|w| {
+            let end = i.checked_add(w.len())?;
+            b.get(i..end)?.eq_ignore_ascii_case(w).then_some(end)
+        })
+    };
+
+    let mut i = 0;
+    // Optional leading `v` / `V`.
+    if matches!(b.get(i), Some(b'v' | b'V')) {
+        i += 1;
+    }
+    // Optional epoch `[0-9]+!`.
+    let before_epoch = i;
+    if digits(&mut i) && b.get(i) == Some(&b'!') {
+        i += 1;
+    } else {
+        i = before_epoch;
+    }
+    // Required release segment `[0-9]+(\.[0-9]+)*`.
+    if !digits(&mut i) {
+        return false;
+    }
+    while b.get(i) == Some(&b'.') {
+        let dot = i;
+        i += 1;
+        if !digits(&mut i) {
+            i = dot;
+            break;
+        }
+    }
+    // Optional pre-release `[._-]?(alpha|a|beta|b|preview|pre|c|rc)[._-]?[0-9]*`.
+    let before_pre = i;
+    if b.get(i).copied().is_some_and(is_sep) {
+        i += 1;
+    }
+    if let Some(after) = word(i, &[b"alpha", b"beta", b"preview", b"pre", b"rc", b"a", b"b", b"c"]) {
+        i = after;
+        if b.get(i).copied().is_some_and(is_sep) {
+            i += 1;
+        }
+        let _ = digits(&mut i);
+    } else {
+        i = before_pre;
+    }
+    // Optional post-release `-[0-9]+` or `[._-]?(post|rev|r)[._-]?[0-9]*`.
+    let before_post = i;
+    if b.get(i) == Some(&b'-') && b.get(i + 1).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+        let _ = digits(&mut i);
+    } else {
+        if b.get(i).copied().is_some_and(is_sep) {
+            i += 1;
+        }
+        if let Some(after) = word(i, &[b"post", b"rev", b"r"]) {
+            i = after;
+            if b.get(i).copied().is_some_and(is_sep) {
+                i += 1;
+            }
+            let _ = digits(&mut i);
+        } else {
+            i = before_post;
+        }
+    }
+    // Optional dev-release `[._-]?dev[._-]?[0-9]*`.
+    let before_dev = i;
+    if b.get(i).copied().is_some_and(is_sep) {
+        i += 1;
+    }
+    if let Some(after) = word(i, &[b"dev"]) {
+        i = after;
+        if b.get(i).copied().is_some_and(is_sep) {
+            i += 1;
+        }
+        let _ = digits(&mut i);
+    } else {
+        i = before_dev;
+    }
+    // Optional local version `+[a-z0-9]+([._-][a-z0-9]+)*`.
+    if b.get(i) == Some(&b'+') {
+        i += 1;
+        if !alnum(&mut i) {
+            return false;
+        }
+        while b.get(i).copied().is_some_and(is_sep) {
+            i += 1;
+            if !alnum(&mut i) {
+                return false;
+            }
+        }
+    }
+    i == b.len()
+}
+
 /// A `dependency` fact. A name or version the contract refuses (empty, too
 /// long, whitespace or control characters) makes the file malformed at `at`.
 pub(crate) fn dependency(
@@ -368,7 +484,59 @@ mod tests {
         assert!(!toml_too_deep("a = \"[[[[\" # [[[[\nb = '[[[['\n", 1));
         assert!(!toml_too_deep("a = \"\"\"\n[[[[ \" ]]\n\"\"\"\nb = '''[[[[ ' '''\n", 0));
         assert!(!toml_too_deep("a = \"\\\"[[[[\"\n", 0));
+        // TOML 1.0.0 4- and 5-quote multiline closings and empty multiline strings.
+        assert!(!toml_too_deep("a = [\"\"\"x\"\"\"\", \"[[[\"]\n", 1));
+        assert!(!toml_too_deep("a = [\"\"\"x\"\"\"\"\", \"[[[\"]\n", 1));
+        assert!(!toml_too_deep("a = ['''x'''', \"[[[\"]\n", 1));
+        assert!(!toml_too_deep("a = ['''x''''', \"[[[\"]\n", 1));
+        assert!(!toml_too_deep("a = [\"\"\"\"\"\"\"\", \"[[[\"]\n", 1));
+        assert!(toml_too_deep("a = [\"\"\"x\"\"\"\", [[[[1]]]]]\n", 3));
+        assert!(toml_too_deep("a = ['''x'''', [[[[1]]]]]\n", 3));
         assert!(toml_too_deep(&format!("a = {}", "[".repeat(101)), 100));
+    }
+
+    #[test]
+    fn pep440_versions() {
+        for ok in [
+            "1",
+            "1.0",
+            "v1.0",
+            "V2.3.4",
+            "1!2.0",
+            "1.0a1",
+            "1.0alpha",
+            "1.0.rc1",
+            "1.0-1",
+            "1.0.post1.dev2+abc.1",
+            "1.0+a-b_c.d",
+            "1.0-post1",
+            "1.0_r2",
+            "1.0dev",
+            "1.0.dev0",
+            "1.0a1-1",
+            "1.0-1.dev1",
+        ] {
+            assert!(is_pep440_version(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "=1.0",
+            "1.2.*",
+            "1.0,!=1.1",
+            "TBD",
+            "latest",
+            "1.",
+            ".1",
+            "1..2",
+            "1.0+",
+            "1.0+a.",
+            "1.0-",
+            "1.0a1b2",
+            "1!",
+            "1.0 2.0",
+        ] {
+            assert!(!is_pep440_version(bad), "{bad}");
+        }
     }
 
     #[test]

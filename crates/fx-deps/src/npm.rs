@@ -1,14 +1,19 @@
 //! npm lockfiles: `package-lock.json` and `npm-shrinkwrap.json`, formats v1 to v3.
 //!
-//! Format (docs.npmjs.com, "package-lock.json"):
+//! Format (<https://docs.npmjs.com/cli/v10/configuring-npm/package-lock-json>,
+//! checked 2026-12-11):
 //! - **v2 and v3** (npm 7 and later) list every installed package in
 //!   `packages`, keyed by its folder: `node_modules/a`,
 //!   `node_modules/a/node_modules/@s/b`, `packages/web/node_modules/c`.
 //!   The key `""` is the root project. An entry with `"link": true` is a
-//!   symbolic link to a workspace folder. v2 also carries the v1 section for
-//!   old npm versions; npm ignores it when `packages` exists, and so do we.
+//!   symbolic link to a workspace folder. An uninstalled optional peer
+//!   dependency has `"peer": true` and `"optional": true` with no `version`,
+//!   and is skipped. v2 also carries the v1 section for old npm versions;
+//!   npm ignores it when `packages` exists, and so do we.
 //! - **v1** (npm 5 and 6) has only `dependencies`: entries keyed by name,
-//!   each with a `version` and its own nested `dependencies`.
+//!   each with a `version` and its own nested `dependencies`. Aliases are
+//!   written `npm:<package>@<spec>`, where `<package>` is unscoped or
+//!   `@scope/name`, so the separator is the first `@` after byte 0.
 
 use crate::common::{Budget, dependency, depth_budget, file_name, json_too_deep, text};
 use crate::json::Json;
@@ -101,13 +106,21 @@ impl<'a> Run<'a, '_, '_> {
                 // anything not under a node_modules segment.
                 continue;
             };
-            let [name, version, link] = json.fields(value_raw, ["name", "version", "link"])?;
+            let [name, version, link, peer, optional] =
+                json.fields(value_raw, ["name", "version", "link", "peer", "optional"])?;
             if let Some(link) = link
                 && json.parse::<bool>(link)?
             {
                 continue; // A link to a workspace folder, listed under its own key.
             }
             let Some(version_raw) = version else {
+                // Uninstalled optional peer dependencies omit `version` and carry
+                // `"peer": true` and `"optional": true` (npm package-lock.json docs).
+                let is_peer = peer.map(|p| json.parse::<bool>(p)).transpose()?.unwrap_or(false);
+                let is_optional = optional.map(|o| json.parse::<bool>(o)).transpose()?.unwrap_or(false);
+                if is_peer && is_optional {
+                    continue;
+                }
                 return Err(ExtractError::Malformed { at });
             };
             let version = json.string(version_raw)?;
@@ -208,11 +221,19 @@ fn installed_name(key: &str) -> Result<Option<&str>, ()> {
     if valid { Ok(Some(rest)) } else { Err(()) }
 }
 
-/// `jsonwebtoken@8.5.1` or `@scope/name@1.0.0` into name and version.
+/// `jsonwebtoken@8.5.1` or `@scope/name@git+ssh://git@github.com/...` into
+/// package name and version/specifier. An npm package name never contains `@`
+/// after byte 0, so the first `@` after byte 0 separates name and version.
 fn split_alias(alias: &str) -> Option<(&str, &str)> {
-    let at = alias.get(1..)?.rfind('@')?.checked_add(1)?;
+    let at = alias.get(1..)?.find('@')?.checked_add(1)?;
     let (name, version) = (&alias[..at], &alias[at + 1..]);
-    (!name.is_empty() && !version.is_empty()).then_some((name, version))
+    let mut parts = name.split('/');
+    let valid_name = match (parts.next(), parts.next(), parts.next()) {
+        (Some(pkg), None, None) => !pkg.is_empty() && !pkg.starts_with('@'),
+        (Some(scope), Some(pkg), None) => scope.len() > 1 && scope.starts_with('@') && !pkg.is_empty(),
+        _ => false,
+    };
+    (valid_name && !version.is_empty()).then_some((name, version))
 }
 
 #[cfg(test)]
@@ -248,6 +269,12 @@ mod tests {
     fn split_alias_handles_scopes() {
         assert_eq!(split_alias("jsonwebtoken@8.5.1"), Some(("jsonwebtoken", "8.5.1")));
         assert_eq!(split_alias("@s/b@1.0.0-rc.1"), Some(("@s/b", "1.0.0-rc.1")));
+        assert_eq!(
+            split_alias("@s/b@git+ssh://git@github.com/org/repo.git#abc"),
+            Some(("@s/b", "git+ssh://git@github.com/org/repo.git#abc"))
+        );
+        assert_eq!(split_alias("@@1.0.0"), None);
+        assert_eq!(split_alias("@/b@1.0.0"), None);
         assert_eq!(split_alias("@s/b"), None);
         assert_eq!(split_alias("a@"), None);
         assert_eq!(split_alias(""), None);

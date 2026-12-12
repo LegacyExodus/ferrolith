@@ -15,7 +15,7 @@
 //! | [`UvLock`] (`deps-uv`) | `uv.lock` | every `[[package]]` from a registry, git, URL or archive |
 //! | [`PylockToml`] (`deps-pylock`) | `pylock.toml`, `pylock.<name>.toml` | every `[[packages]]` with a version, not from a directory |
 //! | [`PipfileLock`] (`deps-pipfile`) | `Pipfile.lock` | every category's `==` pins |
-//! | [`Requirements`] (`deps-requirements`) | `requirements*.txt`, `requirements/*.txt` | exact `==` and `===` pins only |
+//! | [`Requirements`] (`deps-requirements`) | `requirements*.txt`, `requirements/**/*.txt` | exact `==` and `===` PEP 440 pins only |
 //!
 //! [`EXTRACTORS`] lists them all; no two accept the same file.
 //!
@@ -73,10 +73,12 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &Requirements,
 ];
 
-/// The deepest bracket nesting a lockfile may have, whatever the budget says.
+/// The deepest bracket or dotted-key nesting a lockfile may have, whatever
+/// the budget says.
 ///
-/// The JSON parser stops at 128 levels with an error that is not a budget
-/// error, so the pre-scan stops well before it and reports a depth limit
-/// instead. The deepest of 599 real lockfiles measured nests 8 levels
-/// (crate README).
-pub const PARSER_DEPTH_CEILING: u32 = 100;
+/// The `toml` parser (`toml` 1.2.3, `src/de/parser/mod.rs:71`) stops at 80
+/// levels and `serde_json` stops at 128 levels, both with a parse error rather
+/// than a budget error. Stopping at 64 guarantees every deep lockfile hits
+/// [`fx_core::LimitKind::Depth`] before either parser's internal limit. The
+/// deepest of 599 real lockfiles measured nests 8 levels (crate README).
+pub const PARSER_DEPTH_CEILING: u32 = 64;

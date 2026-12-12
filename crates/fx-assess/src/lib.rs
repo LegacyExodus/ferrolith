@@ -6,9 +6,9 @@
 mod policy;
 
 use fx_core::{
-    AppliesTo, ClauseId, Compliance, Confidence, ContractError, CryptoUse, Date, Effect, Evidence, Fact, FactId,
-    Finding, FindingDraft, PackRecord, ParamValue, PathClass, Payload, ProfileId, ProtocolVersion, RelPath, Role,
-    Route, RuleId, Setting, Span, Step, StepId, UnresolvedReason, UsageContext,
+    AppliesTo, Certificate, ClauseId, Compliance, Confidence, ContractError, CryptoUse, Date, Effect, Evidence, Fact,
+    FactId, Finding, FindingDraft, PackRecord, ParamValue, PathClass, Payload, ProfileId, ProtocolVersion, RelPath,
+    Role, Route, RuleId, Setting, Span, Step, StepId, UnresolvedReason, UsageContext,
 };
 use fx_packs::Pack;
 use std::collections::{BTreeMap, BTreeSet};
@@ -346,14 +346,32 @@ struct Index {
     tls_files: BTreeSet<RelPath>,
 }
 
+/// A CA as OpenSSL's `check_ca` reads one (v3_purp.c at fc9cc249), without
+/// its keyUsage test, which the fact does not carry: basicConstraints decides
+/// when present; without it, only a self-signed version 1 certificate
+/// (`V1_ROOT`) is a CA (audit GA-14).
+fn is_ca(c: &Certificate) -> bool {
+    match c.basic_constraints {
+        Some(b) => b.ca,
+        None => c.version == Some(1) && self_signed(c),
+    }
+}
+
+/// OpenSSL's likely-self-signed test, from the fact (schema 1.2). A 1.1
+/// record lacks it, so self-issued stands in, as it did in 1.1. A
+/// self-issued certificate that another key signed (key rollover) is no
+/// root (audit GA-24).
+fn self_signed(c: &Certificate) -> bool {
+    c.self_signed.unwrap_or(c.self_issued)
+}
+
 impl Index {
     fn add(&mut self, fact: &Fact) {
         match &fact.payload {
             Payload::Certificate(c) => {
-                let ca = c.basic_constraints.is_some_and(|b| b.ca);
                 let key = (fact.file.clone(), c.sha256.to_hex());
                 if self.certs.get(&key).is_none_or(|old| fact.id < old.ev.id) {
-                    let root = ca && c.self_issued;
+                    let root = is_ca(c) && self_signed(c);
                     self.certs.insert(key, Cert { ev: Ev::of(fact), root });
                 }
             }
@@ -687,7 +705,7 @@ impl Judge<'_> {
                 }
             }
             (Payload::Certificate(c), Rule::TrustAnchorStale) => {
-                let ca = c.basic_constraints.is_some_and(|b| b.ca);
+                let ca = is_ca(c);
                 let expired = c
                     .not_after
                     .as_str()
