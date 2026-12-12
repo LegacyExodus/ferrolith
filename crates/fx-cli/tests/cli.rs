@@ -66,6 +66,31 @@ fn the_report_digest_is_the_same_at_one_and_four_threads() {
     // The canonical form has sorted keys: serde_json without `preserve_order`.
     let keys: Vec<&String> = ma["digested"].as_object().expect("an object").keys().collect();
     assert!(keys.is_sorted() && keys.len() > 5, "{keys:?}");
+    // Every extractor and its version, pinned so a change is made on purpose
+    // and reviewed: the manifest records them (GA-31: `version -> 0` lived).
+    let extractors: Vec<(&str, u64)> = ma["digested"]["extractors"]
+        .as_array()
+        .expect("extractors")
+        .iter()
+        .map(|x| (x["id"].as_str().expect("id"), x["version"].as_u64().expect("version")))
+        .collect();
+    assert_eq!(
+        extractors,
+        [
+            ("deps-npm", 1),
+            ("deps-cargo", 1),
+            ("deps-go", 1),
+            ("deps-poetry", 1),
+            ("deps-uv", 1),
+            ("deps-pylock", 1),
+            ("deps-pipfile", 1),
+            ("deps-requirements", 1),
+            ("config-nginx", 1),
+            ("config-apache", 1),
+            ("config-haproxy", 1),
+            ("x509-cert", 1),
+        ]
+    );
     assert_ne!(
         ma["environment"], mb["environment"],
         "the thread count is recorded, outside the digest"

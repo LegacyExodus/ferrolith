@@ -504,6 +504,48 @@ fn an_oid_arc_of_any_size_is_read() {
     }
 }
 
+/// An explicitly encoded v1 or v2 (`[0] INTEGER 0` or `1`): OpenSSL 3.5.9's
+/// `x509 -text` prints `Version: 1 (0x0)` and `2 (0x1)` for these edits of
+/// the DER probe (GA-31: both arms lived).
+#[test]
+fn explicit_v1_and_v2_versions_are_read() {
+    let der = probe("der-file/root.der");
+    let at = der
+        .windows(5)
+        .position(|w| w == [0xa0, 3, 2, 1, 2])
+        .expect("an explicit v3");
+    for (byte, version) in [(0u8, 1u8), (1, 2), (2, 3)] {
+        let mut d = der.clone();
+        d[at + 4] = byte;
+        let facts = run("a.der", &d, &LIMITS).expect("reads");
+        let got = facts.iter().find_map(|f| match &f.payload {
+            Payload::Certificate(c) => Some(c.version),
+            Payload::CryptoUse(_) | Payload::Dependency(_) | Payload::ProtocolSetting(_) => None,
+        });
+        assert_eq!(got, Some(Some(version)), "INTEGER {byte}");
+    }
+}
+
+/// Explicit P-256 parameters under a SET tag, not a SEQUENCE: OpenSSL 3.5.9
+/// cannot load the key (`X509_PUBKEY_get0: decode error`), and the curve is
+/// not read (GA-31). Made by `gen-x509-hostile-a59.mjs`.
+#[test]
+fn explicit_curve_parameters_need_their_sequence_tag() {
+    let facts = hostile("ec-explicit-params-as-set.pem").expect("reads");
+    let key = facts
+        .iter()
+        .find_map(|f| match &f.payload {
+            Payload::CryptoUse(u) if param(&u.params, "cert-field").as_deref() == Some("subject-public-key") => {
+                Some(u.algorithm.value.as_ref().map(|a| a.as_str().to_owned()))
+            }
+            Payload::Certificate(_) | Payload::CryptoUse(_) | Payload::Dependency(_) | Payload::ProtocolSetting(_) => {
+                None
+            }
+        })
+        .expect("a subject key use");
+    assert_ne!(key.as_deref(), Some("ecdsa-p256"));
+}
+
 /// GA-14, GA-24 (schema 1.2): the version and OpenSSL's likely-self-signed
 /// test, as OpenSSL 3.5.9 decides them (`oracle-x509-a49.mjs`: `x509 -text`,
 /// and `verify` with an empty store, where error 18 means EXFLAG_SS). The

@@ -270,9 +270,11 @@ fn a_rule_that_is_neither_implemented_nor_waiting_is_refused() {
     let date = Date::new(AS_OF).expect("date");
     let none: Vec<Result<Fact, Infallible>> = Vec::new();
     match assess(|| none.clone(), &[p], &date) {
-        Err(AssessError::UnknownRule { clause, rule }) => {
-            assert_eq!(clause.as_str(), "probe/r");
-            assert_eq!(rule.as_str(), "no-such-rule");
+        Err(e @ AssessError::UnknownRule { .. }) => {
+            assert_eq!(
+                e.to_string(),
+                "probe/r names rule no-such-rule, which is not implemented"
+            );
         }
         other => panic!("expected UnknownRule, got {other:?}"),
     }
@@ -282,7 +284,10 @@ fn a_rule_that_is_neither_implemented_nor_waiting_is_refused() {
 fn a_read_error_stops_the_assessment() {
     let date = Date::new(AS_OF).expect("date");
     let broken = || vec![Err::<Fact, std::io::Error>(std::io::Error::other("disk"))];
-    assert!(matches!(assess(broken, &nsa(), &date), Err(AssessError::Read(_))));
+    match assess(broken, &nsa(), &date) {
+        Err(e @ AssessError::Read(_)) => assert_eq!(e.to_string(), "reading facts: disk"),
+        other => panic!("expected Read, got {other:?}"),
+    }
 }
 
 // ---- cnsa-alg-not-approved ----
@@ -402,6 +407,10 @@ fn confidence_is_the_weakest_fact_and_only_proof_routes_to_a_source_change() {
         }
     );
     assert_eq!(f.score_permille, 640);
+    let mut fact = d(use_("dsa", Role::DigitalSignature, &[]), UsageContext::Jose);
+    fact.confidence = Confidence::Candidate;
+    let f = one(&run(&prod(vec![fact])), "cnsa-alg-not-approved");
+    assert_eq!((f.confidence, f.score_permille), (Confidence::Candidate, 480));
 }
 
 #[test]
@@ -914,6 +923,11 @@ fn tls_pq_off_judges_each_file_apart_and_counts_files_without_groups() {
         PathClass::Prod,
         vec![setting(Setting::Versions, &[ProtocolVersion::Tls13])],
     ));
+    facts.extend(file(
+        "d/nginx.conf",
+        PathClass::Prod,
+        vec![setting(Setting::Versions, &[ProtocolVersion::Tls13])],
+    ));
     let a = run(&facts);
     let mut verdicts: Vec<(String, Compliance)> = of(&a, "tls-pq-off")
         .iter()
@@ -928,8 +942,8 @@ fn tls_pq_off_judges_each_file_apart_and_counts_files_without_groups() {
         ]
     );
     assert_eq!(
-        a.counts.tls_files_without_groups, 1,
-        "c's defaults depend on the library (B-05)"
+        a.counts.tls_files_without_groups, 2,
+        "c's and d's defaults depend on the library (B-05); a has groups"
     );
 }
 
@@ -1192,4 +1206,100 @@ fn the_result_does_not_depend_on_the_order_of_the_facts() {
     assert_eq!(run(&facts), forward);
     facts.rotate_left(3);
     assert_eq!(run(&facts), forward);
+}
+
+// ---- A-59: survivors of cargo-mutants (GA-31) ----
+
+/// `record` with its contexts set.
+fn record_in(id: &str, rule: &str, algorithms: &str, contexts: &str) -> String {
+    record(id, rule, algorithms, "").replace("contexts = []", &format!("contexts = [{contexts}]"))
+}
+
+#[test]
+fn a_context_only_record_judges_only_its_context() {
+    let below = || {
+        prod(vec![setting(
+            Setting::Versions,
+            &[ProtocolVersion::Tls12, ProtocolVersion::Tls13],
+        )])
+    };
+    let tls = run_with(
+        &below(),
+        &[pack(&record_in("v", "tls-version-below-1.3", "", "\"tls\""))],
+        AS_OF,
+    );
+    assert_eq!(one(&tls, "tls-version-below-1.3").compliance, Compliance::NonCompliant);
+    // A record for SSH alone says nothing of TLS settings.
+    let ssh = run_with(
+        &below(),
+        &[pack(&record_in("v", "tls-version-below-1.3", "", "\"ssh\""))],
+        AS_OF,
+    );
+    none(&ssh, "tls-version-below-1.3");
+    // A record that lists algorithms speaks of those, not of a context.
+    let algs = run_with(
+        &below(),
+        &[pack(&record_in("v", "tls-version-below-1.3", "\"rsa\"", ""))],
+        AS_OF,
+    );
+    none(&algs, "tls-version-below-1.3");
+}
+
+#[test]
+fn tls_pq_off_reads_only_the_groups_its_record_names() {
+    let groups = || prod(vec![group("x25519", Some(0)), group("x25519mlkem768", Some(1))]);
+    let nsa_view = one(&run(&groups()), "tls-pq-off");
+    assert_eq!(nsa_view.compliance, Compliance::Interim, "the hybrid is second");
+    // A record naming the hybrid alone sees only the hybrid, first in its list.
+    let only = run_with(
+        &groups(),
+        &[pack(&record_in("g", "tls-pq-off", "\"x25519mlkem768\"", ""))],
+        AS_OF,
+    );
+    assert_eq!(one(&only, "tls-pq-off").compliance, Compliance::Compliant);
+    // A record for SSH alone sees no TLS group.
+    let ssh = run_with(&groups(), &[pack(&record_in("g", "tls-pq-off", "", "\"ssh\""))], AS_OF);
+    none(&ssh, "tls-pq-off");
+}
+
+#[test]
+fn an_unsure_finding_keeps_the_reason_its_evidence_already_gives() {
+    // An open list makes the finding unsure; its only group is unresolved
+    // already, so that reason stands rather than `not-proven`.
+    let mut g = group("x25519", Some(0));
+    g.confidence = Confidence::Unresolved {
+        reason: UnresolvedReason::Ambiguous,
+    };
+    let a = run(&prod(vec![g, unknown_member(Some(1))]));
+    let f = one(&a, "tls-pq-off");
+    assert_eq!(
+        f.confidence,
+        Confidence::Unresolved {
+            reason: UnresolvedReason::Ambiguous
+        }
+    );
+}
+
+#[test]
+fn a_certificate_found_twice_in_a_file_is_joined_by_its_first_fact_id() {
+    let (c1, hex) = cert("twice", false, false, "2030-01-01T00:00:00Z");
+    let (c2, _) = cert("twice", false, false, "2030-01-01T00:00:00Z");
+    let facts = file(
+        "certs/bundle.pem",
+        PathClass::Prod,
+        vec![c1, c2, cert_use(&hex, "subject-public-key", "ecdsa-p256", None)],
+    );
+    let certs: Vec<_> = facts
+        .iter()
+        .filter(|f| matches!(f.payload, Payload::Certificate(_)))
+        .map(|f| f.id)
+        .collect();
+    assert_eq!(certs.len(), 2);
+    let (first, second) = (certs[0].min(certs[1]), certs[0].max(certs[1]));
+    assert_ne!(first, second, "two places, two facts");
+    for order in [facts.clone(), facts.iter().rev().cloned().collect()] {
+        let f = one(&run(&order), "cert-alg-not-approved");
+        assert!(f.evidence.facts.contains(&first), "the lower id joins");
+        assert!(!f.evidence.facts.contains(&second));
+    }
 }
