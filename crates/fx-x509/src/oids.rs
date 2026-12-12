@@ -228,6 +228,27 @@ pub(crate) fn hash(oid: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    /// Every named curve as OpenSSL 3.5.9 encodes it (`openssl ecparam -name
+    /// <curve> -outform DER`), read by our decoder (GA-31: five arms lived).
+    #[test]
+    fn named_curves_are_openssls() {
+        for (der, id) in [
+            ("06082a8648ce3d030107", "p256"),
+            ("06052b81040022", "p384"),
+            ("06052b81040023", "p521"),
+            ("06052b8104000a", "secp256k1"),
+            ("06092b2403030208010107", "brainpoolp256r1"),
+            ("06092b240303020801010b", "brainpoolp384r1"),
+            ("06092b240303020801010d", "brainpoolp512r1"),
+        ] {
+            let bytes: Vec<u8> = (0..der.len() / 2)
+                .map(|i| u8::from_str_radix(&der[2 * i..2 * i + 2], 16).expect("hex"))
+                .collect();
+            let dotted = crate::der::oid(&bytes[2..]).expect("canonical");
+            assert_eq!(curve(&dotted), Some(id), "{der}");
+        }
+    }
+
     use super::*;
     use fx_core::AlgorithmId;
 

@@ -166,6 +166,27 @@ mod tests {
     const BMP: u8 = 0x1e;
     const OCTETS: u8 = 0x04;
 
+    /// BMPString and UniversalString are big-endian code units, as
+    /// `ASN1_STRING_to_UTF8` reads them (GA-31: a CJK character and UCS-4
+    /// were untested).
+    #[test]
+    fn wide_strings_are_read_as_code_units() {
+        const UNIVERSAL: u8 = 0x1c;
+        let zhong = "\u{4e2d}".as_bytes();
+        assert!(eq(
+            &name(&[&[(CN, BMP, &[0x4e, 0x2d])]]),
+            &name(&[&[(CN, UTF8, zhong)]])
+        ));
+        assert!(!eq(
+            &name(&[&[(CN, BMP, &[0x4e, 0x2d])]]),
+            &name(&[&[(CN, UTF8, b"-")]])
+        ));
+        assert!(eq(
+            &name(&[&[(CN, UNIVERSAL, &[0, 0, 0, b'A', 0, 0, 0x4e, 0x2d])]]),
+            &name(&[&[(CN, UTF8, "a\u{4e2d}".as_bytes())]])
+        ));
+    }
+
     #[test]
     fn names_compare_as_openssl_canonicalises_them() {
         let a = name(&[&[(O, UTF8, b"MY Company1")], &[(CN, UTF8, b"x")]]);

@@ -78,17 +78,17 @@ Each is checked by a test or a lint:
 
 **What `verify` proves.** Without `--expect`, that the folder is consistent: each output matches the manifest, and the manifest's report digest matches its contents. Someone who rewrites an output and the manifest together passes that check, so record the report digest where the folder cannot change it (a CI log, a ticket) and pass it as `--expect`; then any change is found ([cli.rs](tests/cli.rs), `verify_finds_every_kind_of_change`).
 
-## Measurements, 2026-12-11
+## Measurements, 2026-12-12
 
-One machine (16 threads, 16 GB, Windows 11), one session, release build, the corpus already in the file cache. Not CI numbers.
+One machine (16 threads, 16 GB, Windows 11), one session, release build at `main` (`3dc0534`). Not CI numbers.
 
 | Repository | Files read | `fx scan`, 16 threads |
 |---|---|---|
-| nodejs/node | 57,254 | 2.5 to 2.9 s with certificates (1.9 to 2.0 s without); 5,321 facts; 315 non-compliant findings, 152 of them in production paths at 68 places; report digest `087734f0…` on all six runs |
+| nodejs/node | 57,248 (17 listed as not read, 6 of them UTF-16) | 5.43 and 5.44 s warm, 118 s cold; 5,321 facts; 267 non-compliant findings, 61 of them in production paths at 24 places; report digest `35989ad3…` on all three runs |
 
-The corpus assessment binary, the same chain, measured the five largest repositories warm at 16 and 5 threads, twice each: Node.js 2.7 s and 3.7 to 3.9 s; Kubernetes 2.0 s and 2.2 to 2.9 s; Grafana 1.4 to 1.6 s and 2.0 s; VS Code 1.5 to 1.6 s and 2.4 to 2.5 s; Ghost 0.5 s and 0.7 s. Cold, with every file read from disk for the first time, the same Node.js run took 113 s: on this machine the first read, not the engine, dominates.
-
-What the Node.js findings show: its own Mozilla root store (`src/node_root_certs.h`, RSA roots below 3072 bits) is found, and so are the demo and fuzzing certificates of the OpenSSL copy under `deps/`. Those count as production because intake does not treat `deps/` as vendored code; the class is a label, never a filter (R2), so they are reported either way, and whether `deps/` should be vendored is an open question for intake, not for the CLI.
+- **Slower than before A-57:** in one session at 57,254 files (before A-54), the build before #75 read Node.js in 2.6 to 2.7 s, the build after it in 5.1 to 5.8 s. A-57 opens every planned file on Windows to read its file index; A-62 makes that cheaper.
+- **Cold:** a first run, with the files not in the cache, took 118 s here and 137 s earlier the same day: on this machine the first read, not the engine, dominates.
+- **What the findings show:** all 61 production findings are in Node's built-in copy of the Mozilla root store (`src/node_root_certs.h`): 40 on RSA, 15 on ECDSA P-256 and 6 on SHA-1, none of them a CNSA 2.0 algorithm. The OpenSSL copy under `deps/` is vendored code to intake ([fx-intake README](../fx-intake/README.md)), so its 41 findings count as vendored; 165 are in tests.
 
 ## Not done yet
 

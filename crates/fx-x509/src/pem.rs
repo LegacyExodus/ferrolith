@@ -240,6 +240,40 @@ mod tests {
         super::base64(text.as_bytes(), max)
     }
 
+    /// Matches after a false start, and both spans of a block exact
+    /// (GA-31: every scan that moved past a failed candidate could be broken).
+    #[test]
+    fn scans_go_on_after_a_false_start() {
+        assert_eq!(find(b"--a--b", b"-b"), Some(4));
+        assert_eq!(find(b"xx-a-a-b", b"-b"), Some(6));
+        assert_eq!(find(b"--a", b"-b"), None);
+        assert!(has_certificate(
+            b"-----BEGIN PRIVATE KEY-----\nAA\n-----END PRIVATE KEY-----\n-----BEGIN CERTIFICATE-----\n"
+        ));
+        assert!(!has_certificate(b"-----BEGIN PRIVATE KEY-----\n-----BEGIN X-----\n"));
+        let text: &[u8] = b"x ----- no marker\n-----BEGIN CERTIFICATE-----\nTWFu\n-----END CERTIFICATE-----\ntail";
+        let (got, stray) = blocks(text);
+        assert_eq!(stray, None);
+        let begin = find(text, b"-----BEGIN").expect("begin");
+        let end_at = find(text, b"-----END").expect("end");
+        let end = end_at + b"-----END CERTIFICATE-----".len();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].whole, begin..end);
+        assert_eq!(got[0].body, begin + b"-----BEGIN CERTIFICATE-----".len()..end_at);
+        assert_eq!(text.get(got[0].body.clone()), Some(&b"\nTWFu\n"[..]));
+    }
+
+    /// The byte limit is inclusive; escaped line breaks and literal seams
+    /// with a `+` are skipped (GA-31).
+    #[test]
+    fn base64_limits_escapes_and_seams() {
+        assert_eq!(base64("TWFu", 3), Some(b"Man".to_vec()), "exactly the limit");
+        assert_eq!(base64("TWFu", 2), None, "one over");
+        assert_eq!(base64("TW\\nFu", 10), Some(b"Man".to_vec()));
+        assert_eq!(base64("TW\" + \"Fu", 10), Some(b"Man".to_vec()));
+        assert_eq!(base64("TW\",\n  \"Fu", 10), Some(b"Man".to_vec()));
+    }
+
     #[test]
     fn base64_is_strict_but_skips_line_breaks() {
         assert_eq!(base64("TWFu", 10), Some(b"Man".to_vec()));
