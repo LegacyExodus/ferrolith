@@ -7,7 +7,8 @@
 //! extractor, `fx-assess` with the built-in packs, then the reports. It
 //! writes, into an output folder outside the scanned tree:
 //! - `facts.ndjson` and `skipped.ndjson` (the pipeline);
-//! - `findings.ndjson`, `findings.json` (ADR-0010) and `inventory.csv`
+//! - `findings.ndjson`, `findings.json` (ADR-0010), `inventory.csv`, the
+//!   CycloneDX 1.7 CBOM `cbom.cdx.json` and the SARIF 2.1.0 `results.sarif`
 //!   (`fx-report`);
 //! - `manifest.json`: the engine and pack versions, the pack digests, the
 //!   extractors, the budgets, a digest of every file read, the counts, each
@@ -25,12 +26,12 @@
 //! manifest's `digested` object. Given the digest recorded at scan time
 //! (`--expect`), it also proves the folder is that scan's.
 
-use fx_assess::{Assessment, assess};
-use fx_core::{Compliance, Date, Digest256, Extractor, Fact, Limits, PathClass};
+use fx_assess::{Assessment, assess, rule_summary};
+use fx_core::{Compliance, Date, Digest256, Extractor, Fact, Limits, PackRecord, PathClass};
 use fx_intake::{Config, open_regular, plan};
 use fx_packs::Pack;
 use fx_pipeline::{FACTS_FILE, Options, PipelineError, SKIPPED_FILE, Summary, run_with_progress};
-use fx_report::{write_findings_json, write_findings_ndjson, write_inventory_csv};
+use fx_report::{SarifRule, write_cbom, write_findings_json, write_findings_ndjson, write_inventory_csv, write_sarif};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -55,6 +56,10 @@ pub const FINDINGS_FILE: &str = "findings.ndjson";
 pub const FINDINGS_JSON_FILE: &str = "findings.json";
 /// The inventory written by `scan`.
 pub const INVENTORY_FILE: &str = "inventory.csv";
+/// The CycloneDX 1.7 CBOM written by `scan` (A-09).
+pub const CBOM_FILE: &str = "cbom.cdx.json";
+/// The SARIF 2.1.0 log written by `scan` (A-09).
+pub const SARIF_FILE: &str = "results.sarif";
 /// The manifest written by `scan`.
 pub const MANIFEST_FILE: &str = "manifest.json";
 
@@ -396,6 +401,8 @@ pub fn scan_with_progress(root: &Path, out: &Path, opts: &ScanOptions, progress:
         FINDINGS_FILE,
         FINDINGS_JSON_FILE,
         INVENTORY_FILE,
+        CBOM_FILE,
+        SARIF_FILE,
         MANIFEST_FILE,
     ] {
         if std::fs::symlink_metadata(out.join(name)).is_ok() {
@@ -433,6 +440,21 @@ pub fn scan_with_progress(root: &Path, out: &Path, opts: &ScanOptions, progress:
         .map_err(|e| run_err(FINDINGS_JSON_FILE)(&e))?;
     let inventory = write_inventory_csv(create(INVENTORY_FILE)?, facts(&facts_path), &assessment.findings)
         .map_err(|e| run_err(INVENTORY_FILE)(&e))?;
+    let engine = env!("CARGO_PKG_VERSION");
+    let cbom = write_cbom(create(CBOM_FILE)?, engine, facts(&facts_path)).map_err(|e| run_err(CBOM_FILE)(&e))?;
+    let summaries: Vec<(&str, &str)> = assessment
+        .counts
+        .judged
+        .keys()
+        .map(|r| (r.as_str(), rule_summary(r.as_str()).unwrap_or(r.as_str())))
+        .collect();
+    let rules: Vec<SarifRule<'_>> = summaries
+        .iter()
+        .map(|&(id, summary)| SarifRule { id, summary })
+        .collect();
+    let clauses: Vec<PackRecord> = packs.iter().flat_map(|p| p.records()).cloned().collect();
+    write_sarif(create(SARIF_FILE)?, engine, &rules, &clauses, &assessment.findings)
+        .map_err(|e| run_err(SARIF_FILE)(&e))?;
 
     let mut outputs = Vec::new();
     for name in OUTPUTS {
@@ -458,6 +480,7 @@ pub fn scan_with_progress(root: &Path, out: &Path, opts: &ScanOptions, progress:
             "skipped": summary.skipped,
             "findings": assessment.findings.len(),
             "inventory_rows": inventory.rows(),
+            "cbom_components": cbom.algorithms + cbom.certificates + cbom.keys + cbom.protocols + cbom.libraries,
             "unresolved_algorithms": c.unresolved_algorithms,
             "unknown_key_size": c.unknown_key_size,
             "generic_ids": c.generic_ids,
@@ -517,16 +540,18 @@ const DIGESTED_KEYS: [&str; 8] = [
 ];
 /// The only files a manifest may list: a tampered manifest cannot make
 /// `verify` read anything outside the folder.
-const OUTPUTS: [&str; 5] = [
+const OUTPUTS: [&str; 7] = [
     FACTS_FILE,
     SKIPPED_FILE,
     FINDINGS_FILE,
     FINDINGS_JSON_FILE,
     INVENTORY_FILE,
+    CBOM_FILE,
+    SARIF_FILE,
 ];
-/// 2 since `findings.json` (ADR-0010); a version 1 manifest lists four
-/// outputs, and is refused rather than misread.
-const MANIFEST_VERSION: u64 = 2;
+/// 3 since the CBOM and SARIF (A-09), 2 since `findings.json` (ADR-0010):
+/// an older manifest lists fewer outputs, and is refused rather than misread.
+const MANIFEST_VERSION: u64 = 3;
 
 /// Re-reads the output folder `out` of a scan (see the crate docs).
 /// `expect`, if given, is the report digest recorded when the scan ran.
@@ -672,7 +697,7 @@ pub fn summary_json(s: &Scan, root: &Path, out: &Path, fail_on_non_compliant: bo
 /// matches.
 pub fn explain(id: &str) -> Result<Option<String>, CliError> {
     let packs = fx_packs::builtin().map_err(|e| run_err("packs")(&e))?;
-    let records: Vec<&fx_core::PackRecord> = packs
+    let records: Vec<&PackRecord> = packs
         .iter()
         .flat_map(Pack::records)
         .filter(|r| r.id.as_str() == id || r.tests.iter().any(|t| t.as_str() == id))

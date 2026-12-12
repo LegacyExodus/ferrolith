@@ -8,16 +8,17 @@ mod rfc4180;
 #[path = "../../fx-core/tests/support/validator.rs"]
 mod validator;
 
-use fx_assess::{Assessment, assess};
+use fx_assess::{Assessment, assess, rule_summary};
 use fx_core::{
-    AlgorithmId, BasicConstraints, ByteRange, CertFormat, Certificate, Compliance, Confidence, CryptoUse, Date,
-    Dependency, Digest256, DocumentHead, DraftStep, Ecosystem, Fact, FactDraft, FactSink, FileInput, Finding,
+    ALGORITHMS, AlgorithmId, BasicConstraints, ByteRange, CertFormat, Certificate, Compliance, Confidence, CryptoUse,
+    Date, Dependency, Digest256, DocumentHead, DraftStep, Ecosystem, Fact, FactDraft, FactSink, FileInput, Finding,
     FindingsDocument, PackageName, PackageVersion, ParamName, ParamText, ParamValue, PathClass, Payload,
     ProtocolSetting, ProtocolVersion, RelPath, Resolved, Role, RuleId, Setting, StepId, Symbol, Text, Timestamp,
     UnresolvedReason, UsageContext, Via, schema,
 };
 use fx_report::{
-    INVENTORY_COLUMNS, InventoryCounts, ReportError, write_findings_json, write_findings_ndjson, write_inventory_csv,
+    CbomCounts, FINGERPRINT, INVENTORY_COLUMNS, InventoryCounts, ReportError, SarifRule, uri, write_cbom,
+    write_findings_json, write_findings_ndjson, write_inventory_csv, write_sarif,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1208,4 +1209,624 @@ fn judged_counts_follow_the_judges_column_at_its_edges() {
         ]
     );
     assert_eq!(a.counts.disabled_versions_not_judged, 1);
+}
+
+// ---- cbom.cdx.json and results.sarif (A-09) ----
+
+fn cbom(facts: &[Fact]) -> (Value, CbomCounts, Vec<u8>) {
+    let mut out = Vec::new();
+    let counts = write_cbom(&mut out, "0.1.0", facts.iter().cloned().map(Ok::<_, Infallible>)).expect("cbom");
+    assert_eq!(out.iter().filter(|b| **b == b'\n').count(), 1, "compact, one newline");
+    assert!(out.ends_with(b"\n"));
+    (serde_json::from_slice(&out).expect("json"), counts, out)
+}
+
+fn components(v: &Value) -> Vec<&Value> {
+    v["components"].as_array().expect("components").iter().collect()
+}
+
+fn component<'a>(v: &'a Value, bom_ref: &str) -> &'a Value {
+    components(v)
+        .into_iter()
+        .find(|c| c["bom-ref"] == bom_ref)
+        .unwrap_or_else(|| panic!("no component {bom_ref}"))
+}
+
+/// Writes `bytes` to `$FX_A09_OUT/name` when set, for the official
+/// validators (`ferrolith-workbench/tools/oracle-a09.py`).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test switch for where to write, never part of a report"
+)]
+fn dump(name: &str, bytes: &[u8]) {
+    if let Some(dir) = std::env::var_os("FX_A09_OUT") {
+        std::fs::write(std::path::Path::new(&dir).join(name), bytes).expect("dump");
+    }
+}
+
+#[test]
+fn cbom_lists_each_asset_once_with_every_occurrence() {
+    let facts = scan();
+    let (v, counts, bytes) = cbom(&facts);
+    dump("fixture.cdx.json", &bytes);
+    assert_eq!(v["bomFormat"], "CycloneDX");
+    assert_eq!(v["specVersion"], "1.7");
+    assert_eq!(v["version"], 1);
+    assert_eq!(v["metadata"]["tools"]["components"][0]["name"], "ferrolith");
+    assert!(
+        v["metadata"].get("timestamp").is_none() && v.get("serialNumber").is_none(),
+        "D6"
+    );
+    let hex = Digest256::of(ROOT_SEED.as_bytes()).to_hex();
+    let refs: Vec<&str> = components(&v)
+        .iter()
+        .map(|c| c["bom-ref"].as_str().expect("ref"))
+        .collect();
+    assert_eq!(
+        refs,
+        [
+            "algorithm kem x25519mlkem768",
+            "algorithm key-agree x25519",
+            "algorithm signature dsa",
+            "algorithm signature rsa bits=2048",
+            "algorithm unknown unresolved",
+            &format!("certificate {hex}"),
+            &format!("key {hex}"),
+            "library cargo rustls 0.23.1",
+            "protocol tls1.2",
+            "protocol tls1.3",
+        ]
+    );
+    assert_eq!(
+        counts,
+        CbomCounts {
+            algorithms: 5,
+            certificates: 1,
+            keys: 1,
+            protocols: 2,
+            libraries: 1,
+            occurrences: 10,
+            settings_not_listed: 1,
+        }
+    );
+    let listed: usize = components(&v)
+        .iter()
+        .map(|c| c["evidence"]["occurrences"].as_array().map_or(0, Vec::len))
+        .sum();
+    assert_eq!(listed, 10, "every occurrence counted is written");
+
+    let x25519 = component(&v, "algorithm key-agree x25519");
+    assert_eq!(x25519["type"], "cryptographic-asset");
+    assert_eq!(
+        x25519["cryptoProperties"],
+        serde_json::json!({ "assetType": "algorithm", "algorithmProperties": {
+            "primitive": "key-agree", "algorithmFamily": "ECDH",
+            "ellipticCurve": "other/Curve25519", "nistQuantumSecurityLevel": 0 } })
+    );
+    let hybrid = &component(&v, "algorithm kem x25519mlkem768")["cryptoProperties"]["algorithmProperties"];
+    assert_eq!(
+        hybrid,
+        &serde_json::json!({ "primitive": "kem" }),
+        "no family or level for a hybrid"
+    );
+
+    // RSA from the PEM's text and the DER's bytes: one asset, ordered by file.
+    let rsa = component(&v, "algorithm signature rsa bits=2048");
+    assert_eq!(rsa["name"], "rsa-2048");
+    assert_eq!(
+        rsa["cryptoProperties"]["algorithmProperties"]["parameterSetIdentifier"],
+        "2048"
+    );
+    let der = find(&facts, |f| f.file.as_str() == "certs/root.der");
+    let pem_key = find(&facts, |f| f.file.as_str() == "certs/root.pem" && alg_is(f, "rsa"));
+    assert_eq!(
+        rsa["evidence"]["occurrences"],
+        serde_json::json!([
+            { "location": "certs/root.der", "offset": 0, "additionalContext": format!("fact {}", der.id) },
+            { "location": "certs/root.pem", "line": 2, "additionalContext": format!("fact {}", pem_key.id) },
+        ])
+    );
+
+    // The certificate links its subject key, which links its algorithm.
+    let cert = &component(&v, &format!("certificate {hex}"))["cryptoProperties"];
+    assert_eq!(cert["assetType"], "certificate");
+    let props = &cert["certificateProperties"];
+    assert_eq!(props["notValidAfter"], "2035-06-30T23:59:59Z");
+    assert_eq!(props["certificateFileExtension"], "pem");
+    assert_eq!(
+        props["relatedCryptographicAssets"],
+        serde_json::json!([{ "type": "publicKey", "ref": format!("key {hex}") }])
+    );
+    let key = &component(&v, &format!("key {hex}"))["cryptoProperties"]["relatedCryptoMaterialProperties"];
+    assert_eq!(
+        key,
+        &serde_json::json!({ "type": "public-key", "size": 2048,
+            "relatedCryptographicAssets": [{ "type": "algorithm", "ref": "algorithm signature rsa bits=2048" }] })
+    );
+
+    let tls12 = component(&v, "protocol tls1.2");
+    assert_eq!(tls12["name"], "TLS 1.2");
+    assert_eq!(
+        tls12["cryptoProperties"]["protocolProperties"],
+        serde_json::json!({ "type": "tls", "version": "1.2" })
+    );
+    let occ = &tls12["evidence"]["occurrences"][0];
+    assert_eq!(occ["symbol"], "ssl_protocols");
+    assert!(
+        occ["additionalContext"]
+            .as_str()
+            .expect("text")
+            .starts_with("versions; fact ")
+    );
+    let lib = component(&v, "library cargo rustls 0.23.1");
+    assert_eq!(
+        (&lib["type"], &lib["name"], &lib["version"]),
+        (&Value::from("library"), &Value::from("rustls"), &Value::from("0.23.1"))
+    );
+    assert_eq!(
+        component(&v, "algorithm signature dsa")["evidence"]["occurrences"][0]["symbol"],
+        "-oops"
+    );
+}
+
+#[test]
+fn cbom_refuses_facts_out_of_order() {
+    let mut facts = scan();
+    facts.swap(0, 1);
+    let mut out = Vec::new();
+    let err = write_cbom(&mut out, "0.1.0", facts.into_iter().map(Ok::<_, Infallible>)).expect_err("unsorted");
+    assert!(matches!(err, ReportError::Unsorted { what: "fact", .. }), "{err}");
+}
+
+/// Every registered algorithm in every role it may play: a primitive for
+/// each, and the families, curves and quantum levels exactly where the
+/// standards give one. A new registry entry fails here until mapped.
+#[test]
+fn every_registered_algorithm_maps_to_an_asset() {
+    let drafts = ALGORITHMS
+        .iter()
+        .flat_map(|a| {
+            a.roles
+                .iter()
+                .map(|r| d(Payload::CryptoUse(use_(a.id, *r, &[])), UsageContext::Custom))
+        })
+        .collect();
+    let mut facts = file("all.rs", PathClass::Prod, false, drafts);
+    facts.sort_by_key(|f| f.id);
+    let (v, counts, bytes) = cbom(&facts);
+    dump("all-algorithms.cdx.json", &bytes);
+    let mut no_family = BTreeSet::new();
+    let mut primitives: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let mut curves = BTreeMap::new();
+    let mut levels = BTreeMap::new();
+    let mut sets = BTreeMap::new();
+    for c in components(&v) {
+        let id = c["name"].as_str().expect("name");
+        let p = &c["cryptoProperties"]["algorithmProperties"];
+        assert_ne!(p["primitive"], "unknown", "{id}");
+        primitives
+            .entry(id)
+            .or_default()
+            .insert(p["primitive"].as_str().expect("primitive"));
+        if p.get("algorithmFamily").is_none() {
+            no_family.insert(id);
+        }
+        if let Some(curve) = p["ellipticCurve"].as_str() {
+            curves.insert(id, curve);
+        }
+        if let Some(level) = p["nistQuantumSecurityLevel"].as_u64() {
+            levels.insert(id, level);
+        }
+        if let Some(set) = p["parameterSetIdentifier"].as_str() {
+            sets.insert(id, set);
+        }
+    }
+    assert_eq!(
+        counts.occurrences,
+        ALGORITHMS.iter().map(|a| a.roles.len() as u64).sum::<u64>()
+    );
+    // One asset per primitive: rsa signs and is pke for both key establishment
+    // and encryption (+1); blake2b and blake2s hash and mac (+2); blake3
+    // hashes, macs and derives keys (+2).
+    assert_eq!(counts.algorithms, ALGORITHMS.len() as u64 + 5);
+    // Every special case of the role-to-primitive map, and one of each plain case.
+    for (id, want) in [
+        ("shake128", &["xof"][..]),
+        ("sha3-256", &["hash"]),
+        ("rc4", &["stream-cipher"]),
+        ("chacha20", &["stream-cipher"]),
+        ("chacha20-poly1305", &["ae"]),
+        ("null-cipher", &["other"]),
+        ("aes-128", &["block-cipher"]),
+        ("rsa", &["pke", "signature"]),
+        ("ml-kem-768", &["kem"]),
+        ("x25519mlkem768", &["kem"]),
+        ("x25519", &["key-agree"]),
+        ("dh", &["key-agree"]),
+        ("blake3", &["hash", "kdf", "mac"]),
+        ("hmac", &["mac"]),
+        ("pbkdf2", &["kdf"]),
+        ("ml-dsa-65", &["signature"]),
+    ] {
+        let got: Vec<&str> = primitives[id].iter().copied().collect();
+        assert_eq!(got, want, "{id}");
+    }
+    assert_eq!(
+        no_family.into_iter().collect::<Vec<_>>(),
+        [
+            "argon2d",
+            "argon2i",
+            "argon2id",
+            "bn254",
+            "null-cipher",
+            "rsa",
+            "scrypt",
+            "secp256r1mlkem768",
+            "secp384r1mlkem1024",
+            "x25519kyber768draft00",
+            "x25519mlkem768"
+        ]
+    );
+    let mut want_curves = BTreeMap::new();
+    for kind in ["ecdh", "ecdsa"] {
+        for (suffix, curve) in [
+            ("brainpoolp256r1", "brainpool/brainpoolP256r1"),
+            ("brainpoolp384r1", "brainpool/brainpoolP384r1"),
+            ("brainpoolp512r1", "brainpool/brainpoolP512r1"),
+            ("p256", "nist/P-256"),
+            ("p384", "nist/P-384"),
+            ("p521", "nist/P-521"),
+            ("secp256k1", "secg/secp256k1"),
+        ] {
+            want_curves.insert(format!("{kind}-{suffix}"), curve);
+        }
+    }
+    for (id, curve) in [
+        ("bls12-381", "bls/BLS12-381"),
+        ("bn254", "bn/bn254"),
+        ("ed25519", "other/Ed25519"),
+        ("ed448", "other/Ed448"),
+        ("x25519", "other/Curve25519"),
+        ("x448", "other/Curve448"),
+    ] {
+        want_curves.insert(id.to_owned(), curve);
+    }
+    let got_curves: BTreeMap<String, &str> = curves.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+    assert_eq!(got_curves, want_curves);
+    // 0 for all Shor breaks; FIPS 203, 204 and 205 categories; AES's.
+    let mut want_levels: BTreeMap<&str, u64> = ALGORITHMS
+        .iter()
+        .filter(|a| a.shor_vulnerable)
+        .map(|a| (a.id, 0))
+        .collect();
+    // rsa's two assets share the name.
+    for (id, level) in [
+        ("aes-128", 1),
+        ("aes-192", 3),
+        ("aes-256", 5),
+        ("ml-kem-512", 1),
+        ("ml-kem-768", 3),
+        ("ml-kem-1024", 5),
+        ("ml-dsa-44", 2),
+        ("ml-dsa-65", 3),
+        ("ml-dsa-87", 5),
+    ] {
+        want_levels.insert(id, level);
+    }
+    for hash in ["sha2", "shake"] {
+        for (bits, level) in [("128", 1), ("192", 3), ("256", 5)] {
+            for speed in ["f", "s"] {
+                let id = format!("slh-dsa-{hash}-{bits}{speed}");
+                let id = ALGORITHMS.iter().find(|a| a.id == id).expect("registered").id;
+                want_levels.insert(id, level);
+            }
+        }
+    }
+    assert_eq!(levels, want_levels);
+    for (id, set) in [
+        ("aes-192", "192"),
+        ("ml-kem-768", "768"),
+        ("ml-dsa-65", "65"),
+        ("slh-dsa-shake-256s", "SHAKE-256s"),
+        ("slh-dsa-sha2-128f", "SHA2-128f"),
+        ("sha-512/224", "512/224"),
+        ("sha3-384", "384"),
+        ("shake128", "128"),
+        ("kmac256", "256"),
+        ("ripemd-160", "160"),
+    ] {
+        assert_eq!(sets.get(id), Some(&set), "{id}");
+    }
+    for id in ["sha-1", "aes", "ml-kem", "slh-dsa", "rsa", "blake2b"] {
+        assert_eq!(sets.get(id), None, "{id}");
+    }
+}
+
+fn sarif_rules(a: &Assessment) -> Vec<(String, &'static str)> {
+    a.counts
+        .judged
+        .keys()
+        .map(|r| {
+            (
+                r.as_str().to_owned(),
+                rule_summary(r.as_str()).expect("every judged rule has a summary"),
+            )
+        })
+        .collect()
+}
+
+fn sarif(findings: &[Finding], rules: &[(String, &str)]) -> Result<(Value, Vec<u8>), ReportError> {
+    let rules: Vec<SarifRule<'_>> = rules.iter().map(|(id, summary)| SarifRule { id, summary }).collect();
+    let packs = fx_packs::builtin().expect("packs");
+    let clauses: Vec<_> = packs.iter().flat_map(|p| p.records()).cloned().collect();
+    let mut out = Vec::new();
+    let n = write_sarif(&mut out, "0.1.0", &rules, &clauses, findings)?;
+    assert_eq!(n, findings.len() as u64);
+    let v: Value = serde_json::from_slice(&out).expect("json");
+    Ok((v, out))
+}
+
+#[test]
+fn sarif_holds_one_result_per_finding_where_it_is() {
+    let a = judge(&scan());
+    let rules = sarif_rules(&a);
+    let (v, bytes) = sarif(&a.findings, &rules).expect("sarif");
+    dump("fixture.sarif", &bytes);
+    assert_eq!(v["version"], "2.1.0");
+    let run = &v["runs"][0];
+    assert_eq!(run["columnKind"], "unicodeCodePoints");
+    let driver = &run["tool"]["driver"];
+    assert_eq!(driver["name"], "Ferrolith");
+    let ids: Vec<&str> = driver["rules"]
+        .as_array()
+        .expect("rules")
+        .iter()
+        .map(|r| r["id"].as_str().expect("id"))
+        .collect();
+    assert_eq!(ids, rules.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>());
+    assert_eq!(
+        driver["rules"][1]["shortDescription"]["text"],
+        "Uses an algorithm that CNSA 2.0 does not approve"
+    );
+    let results = run["results"].as_array().expect("results");
+    assert_eq!(results.len(), a.findings.len());
+    for (r, f) in results.iter().zip(&a.findings) {
+        assert_eq!(r["ruleId"], f.rule.as_str());
+        assert_eq!(
+            ids[usize::try_from(r["ruleIndex"].as_u64().expect("index")).expect("small")],
+            f.rule.as_str()
+        );
+        assert_eq!(r["partialFingerprints"][FINGERPRINT], f.id.to_string());
+        assert_eq!(
+            r["locations"][0]["physicalLocation"]["artifactLocation"]["uriBaseId"],
+            "SRCROOT"
+        );
+    }
+
+    // The DSA use in the file whose name tries to start a formula.
+    let dsa = a
+        .findings
+        .iter()
+        .find(|f| f.file.as_str().starts_with('='))
+        .expect("dsa finding");
+    let r = &results[a.findings.iter().position(|f| f.id == dsa.id).expect("index")];
+    assert_eq!((&r["kind"], &r["level"]), (&Value::from("fail"), &Value::from("error")));
+    let loc = &r["locations"][0]["physicalLocation"];
+    assert_eq!(loc["artifactLocation"]["uri"], "=calc,%22x%22.conf");
+    assert_eq!(
+        loc["region"],
+        serde_json::json!({ "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 7 })
+    );
+    let text = r["message"]["text"].as_str().expect("text");
+    let clause = dsa.requirement[0].as_str();
+    assert!(text.starts_with(&format!("Non-compliant with {clause}")), "{text}");
+    let packs = fx_packs::builtin().expect("packs");
+    let summary = packs
+        .iter()
+        .flat_map(|p| p.records())
+        .find(|c| c.id.as_str() == clause)
+        .expect("clause")
+        .summary
+        .as_str()
+        .to_owned();
+    assert!(text.ends_with(&summary), "{text}");
+    assert_eq!(r["properties"]["pathClass"], "prod");
+    assert_eq!(r["properties"]["scorePermille"], dsa.score_permille);
+
+    // A finding in a binary file has no lines: a byte region instead.
+    let mut binary = dsa.clone();
+    binary.span.lines = None;
+    let (v, _) = sarif(std::slice::from_ref(&binary), &rules).expect("sarif");
+    assert_eq!(
+        v["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"],
+        serde_json::json!({ "byteOffset": binary.span.start, "byteLength": binary.span.end - binary.span.start })
+    );
+}
+
+#[test]
+fn sarif_kind_and_level_follow_the_verdict() {
+    let a = judge(&scan());
+    let rules = sarif_rules(&a);
+    let one = a.findings[0].clone();
+    let verdicts = [
+        (Compliance::NonCompliant, "fail", "error", "Non-compliant with "),
+        (Compliance::Interim, "fail", "warning", "Interim under "),
+        (Compliance::Compliant, "pass", "none", "Compliant with "),
+        (Compliance::NotApplicable, "notApplicable", "none", "Not applicable: "),
+    ];
+    for (compliance, kind, level, words) in verdicts {
+        let mut f = one.clone();
+        f.compliance = compliance;
+        let (v, bytes) = sarif(std::slice::from_ref(&f), &rules).expect("sarif");
+        dump(&format!("verdict-{}.sarif", compliance.as_str()), &bytes);
+        let r = &v["runs"][0]["results"][0];
+        assert_eq!(
+            (r["kind"].as_str(), r["level"].as_str()),
+            (Some(kind), Some(level)),
+            "{compliance:?}"
+        );
+        assert!(
+            r["message"]["text"].as_str().expect("text").starts_with(words),
+            "{compliance:?}"
+        );
+        assert_eq!(r["properties"]["compliance"], compliance.as_str());
+    }
+}
+
+#[test]
+fn sarif_refuses_what_it_cannot_describe() {
+    let a = judge(&scan());
+    let rules = sarif_rules(&a);
+    let mut reversed = a.findings.clone();
+    reversed.reverse();
+    assert!(matches!(
+        sarif(&reversed, &rules),
+        Err(ReportError::Unsorted { what: "finding", .. })
+    ));
+    let mut rules_reversed = rules.clone();
+    rules_reversed.reverse();
+    assert!(matches!(
+        sarif(&a.findings, &rules_reversed),
+        Err(ReportError::Unsorted { what: "rule", .. })
+    ));
+    let without_cnsa: Vec<_> = rules
+        .iter()
+        .filter(|(id, _)| id != "cnsa-alg-not-approved")
+        .cloned()
+        .collect();
+    assert!(matches!(
+        sarif(&a.findings, &without_cnsa),
+        Err(ReportError::Unknown { what: "rule", .. })
+    ));
+    let mut stray = a.findings[0].clone();
+    stray.requirement = vec![fx_core::ClauseId::new("nsa-pp-26-4956/no-such-clause").expect("clause")];
+    let err = sarif(&[stray], &rules).expect_err("unknown clause");
+    assert!(matches!(err, ReportError::Unknown { what: "clause", .. }), "{err}");
+    // Nothing is written before the checks pass.
+    let r: Vec<SarifRule<'_>> = without_cnsa
+        .iter()
+        .map(|(id, summary)| SarifRule { id, summary })
+        .collect();
+    let mut out = Vec::new();
+    assert!(write_sarif(&mut out, "0.1.0", &r, &[], &a.findings).is_err());
+    assert!(out.is_empty());
+}
+
+#[test]
+fn sarif_uris_are_percent_encoded_per_rfc_3986() {
+    for (path, want) in [
+        ("src/main.rs", "src/main.rs"),
+        ("a b/c#d%e?.rs", "a%20b/c%23d%25e%3F.rs"),
+        ("x:y/z.conf", "x%3Ay/z.conf"),
+        ("@scope/pkg(1)/[a]~_-.js", "@scope/pkg(1)/%5Ba%5D~_-.js"),
+        ("名前/ü.pem", "%E5%90%8D%E5%89%8D/%C3%BC.pem"),
+        ("q\"<>\\^`{|}.txt", "q%22%3C%3E%5C%5E%60%7B%7C%7D.txt"),
+    ] {
+        assert_eq!(uri(path), want, "{path}");
+    }
+}
+
+#[test]
+fn cbom_modes_map_to_the_enum_or_other() {
+    let mut facts = file(
+        "src/crypt.rs",
+        PathClass::Prod,
+        false,
+        vec![
+            d(
+                Payload::CryptoUse(use_("aes-256", Role::SymmetricEncryption, &[("mode", text("GCM"))])),
+                UsageContext::Custom,
+            ),
+            d(
+                Payload::CryptoUse(use_("aes-256", Role::SymmetricEncryption, &[("mode", text("xts"))])),
+                UsageContext::Custom,
+            ),
+        ],
+    );
+    facts.sort_by_key(|f| f.id);
+    let (v, counts, _) = cbom(&facts);
+    assert_eq!(counts.algorithms, 2, "a mode is part of the asset");
+    let gcm = component(&v, "algorithm block-cipher aes-256 mode=GCM");
+    assert_eq!(gcm["name"], "aes-256-GCM");
+    let p = &gcm["cryptoProperties"]["algorithmProperties"];
+    assert_eq!(
+        (&p["mode"], &p["parameterSetIdentifier"], &p["nistQuantumSecurityLevel"]),
+        (&Value::from("gcm"), &Value::from("256"), &Value::from(5))
+    );
+    assert_eq!(
+        component(&v, "algorithm block-cipher aes-256 mode=xts")["cryptoProperties"]["algorithmProperties"]["mode"],
+        "other"
+    );
+}
+
+#[test]
+fn cbom_links_certificates_only_to_what_was_read() {
+    let hex = Digest256::of(ROOT_SEED.as_bytes()).to_hex();
+    let absent = Digest256::of(b"absent").to_hex();
+    let key = |alg: &str, field: &str, cert: &str, bits: u64| {
+        d(
+            Payload::CryptoUse(use_(
+                alg,
+                Role::DigitalSignature,
+                &[
+                    ("cert-sha256", text(cert)),
+                    ("cert-field", text(field)),
+                    ("key-bits", ParamValue::Int(bits)),
+                ],
+            )),
+            UsageContext::X509Pki,
+        )
+    };
+    let mut facts = file(
+        "certs/chain.pem",
+        PathClass::Prod,
+        false,
+        vec![
+            root(),
+            key("rsa", "subject-public-key", &hex, 2048),
+            // A second read of the same key disagrees on its size.
+            key("rsa", "subject-public-key", &hex, 4096),
+            key("ecdsa-p384", "signature", &hex, 384),
+            // A use whose certificate was not read links nothing.
+            key("rsa", "subject-public-key", &absent, 2048),
+            setting(Setting::DisabledVersions, &[ProtocolVersion::Tls10], &[], "ssl_off"),
+            setting(Setting::MinVersion, &[ProtocolVersion::Tls12], &[], "ssl_min"),
+        ],
+    );
+    facts.sort_by_key(|f| f.id);
+    let (v, counts, bytes) = cbom(&facts);
+    dump("links.cdx.json", &bytes);
+    assert_eq!((counts.keys, counts.protocols, counts.settings_not_listed), (1, 1, 1));
+    assert!(
+        components(&v)
+            .iter()
+            .all(|c| !c["bom-ref"].as_str().expect("ref").contains(&absent))
+    );
+    assert!(
+        components(&v).iter().all(|c| c["bom-ref"] != "protocol tls1.0"),
+        "disabled-versions enables nothing"
+    );
+    let cert = &component(&v, &format!("certificate {hex}"))["cryptoProperties"]["certificateProperties"];
+    assert_eq!(
+        cert["relatedCryptographicAssets"],
+        serde_json::json!([
+            { "type": "algorithm", "ref": "algorithm signature ecdsa-p384 bits=384" },
+            { "type": "publicKey", "ref": format!("key {hex}") },
+        ])
+    );
+    let key = &component(&v, &format!("key {hex}"))["cryptoProperties"]["relatedCryptoMaterialProperties"];
+    assert!(key.get("size").is_none(), "two sizes read: none claimed");
+    assert_eq!(
+        key["relatedCryptographicAssets"],
+        serde_json::json!([
+            { "type": "algorithm", "ref": "algorithm signature rsa bits=2048" },
+            { "type": "algorithm", "ref": "algorithm signature rsa bits=4096" },
+        ])
+    );
+    assert_eq!(
+        component(&v, "protocol tls1.2")["evidence"]["occurrences"][0]["additionalContext"]
+            .as_str()
+            .map(|s| s.starts_with("min-version; fact ")),
+        Some(true)
+    );
 }

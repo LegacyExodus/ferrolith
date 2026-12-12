@@ -29,7 +29,10 @@ use fx_core::{
 };
 use fx_intake::{Config, plan};
 use fx_pipeline::{FACTS_FILE, Options, run};
-use fx_report::{InventoryCounts, write_findings_json, write_findings_ndjson, write_inventory_csv};
+use fx_report::{
+    InventoryCounts, SarifRule, write_cbom, write_findings_json, write_findings_ndjson, write_inventory_csv,
+    write_sarif,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::Write as _;
@@ -360,6 +363,32 @@ fn assess_the_corpus() {
             serde_json::from_slice(&std::fs::read(&doc_file).expect("read back")).expect("strict read");
         assert_eq!(doc.check(), Ok(()), "{name}");
         assert_eq!(doc.findings, a.findings, "{name}");
+        // A-09: the CBOM and SARIF; ferrolith-workbench/tools/oracle-a09.py
+        // validates them against the official schemas and the facts.
+        write_cbom(
+            BufWriter::new(File::create(dir.join("cbom.cdx.json")).expect("create")),
+            "corpus",
+            facts(&facts_path),
+        )
+        .expect("cbom.cdx.json");
+        let rules: Vec<SarifRule<'_>> = a
+            .counts
+            .judged
+            .keys()
+            .map(|r| SarifRule {
+                id: r.as_str(),
+                summary: fx_assess::rule_summary(r.as_str()).expect("a summary"),
+            })
+            .collect();
+        let clauses: Vec<_> = packs.iter().flat_map(|p| p.records()).cloned().collect();
+        write_sarif(
+            BufWriter::new(File::create(dir.join("results.sarif")).expect("create")),
+            "corpus",
+            &rules,
+            &clauses,
+            &a.findings,
+        )
+        .expect("results.sarif");
         for (total, n) in in_scope.iter_mut().zip(judged) {
             *total += n;
         }
