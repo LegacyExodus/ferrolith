@@ -8,8 +8,8 @@ use fx_packs::builtin;
 /// (pack id, version, digest)
 const PINNED: &[(&str, &str, &str)] = &[(
     "nsa-pp-26-4956",
-    "0.1.0",
-    "27738133fb64dc3b838abcd8011bc77c7a73782b00c5739b3d0a161550584eaa",
+    "0.2.0",
+    "5924fa19624da77612f4cdce74c5e24c310e529e7477d302c731d97415142baa",
 )];
 
 #[test]
