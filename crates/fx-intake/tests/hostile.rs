@@ -552,3 +552,64 @@ fn a57_root_itself_may_be_a_link() {
     assert_eq!(paths(&p), ["sub/a.rs"]);
     assert!(p.skipped().is_empty());
 }
+
+/// A-54 (audit GA-17): a file starting with a UTF-16 byte order mark
+/// (`FF FE` little-endian or `FE FF` big-endian; RFC 2781 §4.3) is recorded
+/// with `unsupported-encoding` (`outcome: skipped`), never silently treated
+/// as binary. UTF-8 BOM, DER, empty and 1-byte files are unaffected.
+#[test]
+fn a54_utf16_bom_files_are_recorded_as_unsupported_encoding() {
+    let s = Scratch::new("a54-utf16");
+    // UTF-16 LE BOM + "a=1\n"
+    let le: Vec<u8> = [0xFFu8, 0xFE]
+        .into_iter()
+        .chain("a=1\n".encode_utf16().flat_map(u16::to_le_bytes))
+        .collect();
+    // UTF-16 BE BOM + "a=1\n"
+    let be: Vec<u8> = [0xFEu8, 0xFF]
+        .into_iter()
+        .chain("a=1\n".encode_utf16().flat_map(u16::to_be_bytes))
+        .collect();
+    s.write("le.txt", &le);
+    s.write("be.pem", &be);
+    s.write("bare-le.txt", &[0xFF, 0xFE]);
+    s.write("bare-be.txt", &[0xFE, 0xFF]);
+    s.write("utf8-bom.txt", b"\xEF\xBB\xBFcryptography==42.0.0\n");
+    s.write("der.der", b"\x30\x82\x00\x00");
+    s.write("one-ff.bin", &[0xFF]);
+    s.write("one-fe.bin", &[0xFE]);
+    s.write("empty.txt", b"");
+
+    let p = plan_of(&s, Config::default());
+    let mut read_ok = Vec::new();
+    let mut skipped = Vec::new();
+    for job in p.jobs() {
+        match job {
+            Ok(j) => read_ok.push((j.path().as_str().to_owned(), j.is_text())),
+            Err(r) => {
+                assert_eq!(r.outcome, Outcome::Skipped);
+                assert!(r.extractor.is_none());
+                skipped.push((r.path, r.reason));
+            }
+        }
+    }
+    assert_eq!(
+        skipped,
+        [
+            ("bare-be.txt".to_owned(), UnsupportedEncoding),
+            ("bare-le.txt".to_owned(), UnsupportedEncoding),
+            ("be.pem".to_owned(), UnsupportedEncoding),
+            ("le.txt".to_owned(), UnsupportedEncoding),
+        ]
+    );
+    assert_eq!(
+        read_ok,
+        [
+            ("der.der".to_owned(), false),
+            ("empty.txt".to_owned(), true),
+            ("one-fe.bin".to_owned(), true),
+            ("one-ff.bin".to_owned(), true),
+            ("utf8-bom.txt".to_owned(), true),
+        ]
+    );
+}

@@ -19,7 +19,10 @@ impl Plan {
     ///   directory above it swapped for a link is caught too.
     /// - Opening never blocks: a FIFO swapped in is refused, not waited on.
     /// - The byte budget is exact: a file that grew past it is `too-large`.
-    ///   Otherwise the digest is over exactly the bytes read (no mmap).
+    /// - A file starting with a UTF-16 byte order mark (`FF FE` or `FE FF`,
+    ///   RFC 2781 §4.3) is skipped as `unsupported-encoding`, never silently
+    ///   treated as binary (audit GA-17).
+    /// - Otherwise the digest is over exactly the bytes read (no mmap).
     pub fn read(&self, file: &PlannedFile) -> Result<FileJob, SkipRecord> {
         let skip = |reason| record(file.on_disk(), reason);
         let disk = self.disk_path(file);
@@ -39,6 +42,9 @@ impl Plan {
             .map_err(|_| skip(SkipReason::Unreadable))?;
         if u64::try_from(bytes.len()).map_or(true, |n| n > cap) {
             return Err(skip(SkipReason::TooLarge));
+        }
+        if has_utf16_bom(&bytes) {
+            return Err(skip(SkipReason::UnsupportedEncoding));
         }
         let is_text = !bytes[..bytes.len().min(SNIFF_BYTES)].contains(&0);
         let class = classify(file.path(), is_text.then_some(bytes.as_slice()));
@@ -67,6 +73,14 @@ pub fn open_regular(path: &Path) -> io::Result<(File, Metadata)> {
     } else {
         Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"))
     }
+}
+
+/// Whether `bytes` begins with a UTF-16 byte order mark (U+FEFF: `FF FE`
+/// little-endian or `FE FF` big-endian; RFC 2781 §4.3, Unicode Standard §23.8).
+/// Extractors read UTF-8/ASCII only; recording these as `unsupported-encoding`
+/// ensures UTF-16 files are never silently classified as binary (audit GA-17).
+fn has_utf16_bom(bytes: &[u8]) -> bool {
+    matches!(bytes.get(..2), Some([0xFF, 0xFE] | [0xFE, 0xFF]))
 }
 
 #[cfg(unix)]
