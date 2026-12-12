@@ -461,6 +461,34 @@ fn a55_no_case_collision_notice_beside_skip() {
     assert_eq!(skips(&p), [("BIG.bin", TooLarge), ("big.bin", CaseCollision)]);
 }
 
+/// A-55's folder half (GA-29, made real by A-59): folders equal but for case
+/// are both entered and each noted once listed; one that cannot be listed
+/// carries its skip and no notice. Case-sensitive Unix file systems only.
+#[cfg(unix)]
+#[test]
+fn case_colliding_folders_are_noted_only_once_listed() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new("a59-case-dirs");
+    s.write("Keys/a.pem", b"a");
+    s.write("keys/b.pem", b"b");
+    if s.entries() == 1 {
+        return; // a case-insensitive file system holds one folder
+    }
+    let p = plan_of(&s, Config::default());
+    assert_eq!(paths(&p), ["Keys/a.pem", "keys/b.pem"]);
+    assert_eq!(skips(&p), [("Keys", CaseCollision), ("keys", CaseCollision)]);
+
+    fs::set_permissions(s.path("keys"), fs::Permissions::from_mode(0o000)).expect("chmod");
+    let root_user = fs::read_dir(s.path("keys")).is_ok();
+    let p = plan_of(&s, Config::default());
+    fs::set_permissions(s.path("keys"), fs::Permissions::from_mode(0o755)).expect("chmod back");
+    if root_user {
+        return; // root reads anything; CI runners are not root
+    }
+    assert_eq!(paths(&p), ["Keys/a.pem"]);
+    assert_eq!(skips(&p), [("Keys", CaseCollision), ("keys", Unreadable)]);
+}
+
 /// Creates a directory link: a symlink on Unix, an NTFS junction on Windows
 /// (junctions need no Administrator or Developer Mode privileges).
 #[cfg(any(unix, windows))]
