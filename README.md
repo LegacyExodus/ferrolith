@@ -15,9 +15,9 @@ Same input, same bytes: every report will be reproducible and carry a digest.
 
 ## What works today
 
-Last updated 2026-12-11. Every PR that changes what the engine can do, or where it has run, updates this section ([PR-REVIEW](docs/PR-REVIEW.md) checklist). The `queue` CI job checks that every crate in the workspace has exactly one row here, marked as on `main`.
+Last updated 2026-12-12. Every PR that changes what the engine can do, or where it has run, updates this section ([PR-REVIEW](docs/PR-REVIEW.md) checklist). The `queue` CI job checks that every crate in the workspace has exactly one row here, marked as on `main`.
 
-**On real repositories: the second corpus run, 2026-12-11 (A-38).** The 26-repository corpus (252,358 files) holds 2,416 certificates, so the certificate rules now judge real files: 4,264 findings. An independent OpenSSL check agrees with all 3,178 certificate verdicts it can judge. Two limits: recall outside certificates is not measured, and the 1,149 production findings are overstated, since 1,011 sit in test-fixture folders intake does not yet know (Q-E36). The first run (A-32, 2026-12-05), before certificates, gave 10 TLS findings, all correct on a hand check ([fx-report README](crates/fx-report/README.md)).
+**On real repositories: the corpus run of 2026-12-12 (A-58).** The 26-repository corpus (252,358 files) gives 27,019 facts, 2,432 of them certificates, and 4,946 findings with the NSA pack 0.2.0: 1,279 in production paths, 442 vendored, 3,185 test, 15 example, 25 docs. The independent OpenSSL check ran on the 2026-12-11 run (A-38) and agreed with all 3,178 certificate verdicts it could judge; it was not rerun. Two limits: recall outside certificates is not measured, and production counts include test-fixture folders intake does not yet know (Q-E36). The first run (A-32, 2026-12-05), before certificates, gave 10 TLS findings, all correct on a hand check ([fx-report README](crates/fx-report/README.md)).
 
 | Part | Crate | On `main` | Run on real repositories |
 |---|---|---|---|
@@ -28,7 +28,7 @@ Last updated 2026-12-11. Every PR that changes what the engine can do, or where 
 | TLS settings of nginx, Apache and HAProxy | `fx-config` | Yes | Yes: its own census, then through the pipeline in A-32 (22 facts from 6 files). The corpus holds no Apache `mod_ssl` file ([fx-config README](crates/fx-config/README.md)). A-32 found a miss: HAProxy's `tune.ssl.default-dh-param` is recorded as unresolved |
 | Prefilter: API names, OIDs, PEM headers | `fx-vocab` | Yes | No: no stage calls it yet |
 | Requirement packs and the NSA PP-26-4956 pack | `fx-packs` | Yes | Does not apply |
-| Assessment: 8 of the NSA pack's 10 rules, dated compliance, scores | `fx-assess` | Yes | Yes: A-38, 2026-12-11. 4,264 findings from 7 rules; every certificate verdict the OpenSSL check can judge agrees; recall outside certificates not measured |
+| Assessment: 8 of the NSA pack's 10 rules, dated compliance, scores | `fx-assess` | Yes | Yes: A-58, 2026-12-12. 4,946 findings from 7 rules; in the A-38 run every certificate verdict the OpenSSL check could judge agreed; recall outside certificates not measured |
 | Reports: `findings.ndjson` and the Action 1 `inventory.csv`; `findings.json` is A-08b | `fx-report` | Yes | Yes: A-32 and A-38 wrote both reports for each of the 26 repositories |
 | Certificates in PEM and DER: one `certificate` fact each and one `crypto-use` per algorithm (B-01a) | `fx-x509` | Yes | Yes: a recall census against Node and OpenSSL (1,599 of 1,602 certificates agree, 0 disagreements), and 2,416 certificates in the 26-repository corpus, where an OpenSSL check agrees with all 3,178 verdicts it can judge ([fx-x509 README](crates/fx-x509/README.md#measurements)) |
 | The `fx` command: `scan` with a manifest, report and inputs digests and a policy exit code; `verify`, `explain`, `rules`, `packs`, `schema`; JSON output for agents | `fx-cli` | Yes | Yes: a local run on Node.js's 57,254 files with certificates, 2.5 s warm at 16 threads, the same report digest on six runs ([fx-cli README](crates/fx-cli/README.md)) |
