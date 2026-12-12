@@ -804,6 +804,47 @@ fn first_integer_bits(der: &[u8], params: &der::Tlv) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    /// Every keyUsage bit alone, numbered as RFC 5280 §4.2.1.3 numbers them
+    /// (bit 0 first of nine), and the precedence when bits combine (GA-31:
+    /// three constants and the encryption test could be broken unseen).
+    #[test]
+    fn every_key_usage_bit_gives_its_role() {
+        use fx_core::Role::{AsymmetricEncryption as Enc, DigitalSignature as Sig, KeyEstablishment as Ke};
+        let bit = |n: u16| 1u16 << (8 - n);
+        let roles: Vec<Option<fx_core::Role>> = (0..9)
+            .map(|n| super::usage_role(Some(bit(n))).expect("stated"))
+            .collect();
+        // digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment,
+        // keyAgreement, keyCertSign, cRLSign, encipherOnly, decipherOnly.
+        assert_eq!(
+            roles,
+            [
+                Some(Sig),
+                Some(Sig),
+                Some(Ke),
+                Some(Enc),
+                Some(Ke),
+                Some(Sig),
+                Some(Sig),
+                None,
+                None
+            ]
+        );
+        assert_eq!(super::usage_role(None), None, "no keyUsage: nothing stated");
+        assert_eq!(super::usage_role(Some(0)), Some(None));
+        assert_eq!(
+            super::usage_role(Some(bit(0) | bit(2))),
+            Some(Some(Sig)),
+            "signing first"
+        );
+        assert_eq!(
+            super::usage_role(Some(bit(3) | bit(4))),
+            Some(Some(Ke)),
+            "then key establishment"
+        );
+        assert_eq!(super::usage_role(Some(bit(7) | bit(8))), Some(None));
+    }
+
     use super::cert::{Alg, AuthorityKeyId, Cert, SubjectKeyId};
     use super::{likely_self_signed, signed_by_its_own_kind};
     use std::ops::Range;
