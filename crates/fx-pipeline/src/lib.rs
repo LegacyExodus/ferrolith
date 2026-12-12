@@ -138,9 +138,11 @@ pub struct Summary {
     pub runs: u64,
     /// The files read, as one digest: the SHA-256 of their list sorted by
     /// path, one line each in `sha256sum` form, `<hex>  <path>\n`, where
-    /// `<hex>` is the SHA-256 of the file's raw bytes (D5) and `<path>` its
+    /// `<hex>` is the SHA-256 of the view extractors read (the LF view for
+    /// text files, raw bytes for binary files, ADR-0003 D5) and `<path>` its
     /// relative `/` path (D6, D14). Any change to a file read, or to which
-    /// files were read, changes it; thread count and order do not.
+    /// files were read, changes it; thread count, order and checkout line
+    /// endings do not.
     pub inputs: Digest256,
 }
 

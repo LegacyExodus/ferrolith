@@ -58,7 +58,7 @@ Writes five files into `--out`:
 
 **The manifest.** Its `digested` object holds the engine version, `as_of`, each pack's id, version, digest and review state (D11), each extractor's id and version, the budgets, the **inputs digest**, the counts, and each output's size and SHA-256. The **report digest** is the SHA-256 of `digested` written as compact JSON with sorted keys; a test recomputes it. The `environment` object (thread count, operating system) sits outside the digest, since resources change speed only (D9).
 
-**The inputs digest** is the SHA-256 of the sorted list of files read, one line each in `sha256sum` form (`<hex>  <path>\n`, raw bytes, relative `/` paths). So the report digest changes when any file read changes, even one that gives no fact.
+**The inputs digest** is the SHA-256 of the sorted list of files read, one line each in `sha256sum` form (`<hex>  <path>\n`, relative `/` paths), where `<hex>` is the SHA-256 of the view extractors read (the LF-normalized text view for text files, raw bytes for binary files, ADR-0003 D5). So LF and CRLF checkouts give one report digest, while any semantic change to a file read changes it even if it gives no fact.
 
 **Exit codes:** 0 done; 1 an error, usage errors included (clap's own 2 is remapped); 2 the policy failed, which needs `--fail-on non-compliant` and at least one non-compliant finding in a production path (R5: test, vendor, example and docs code are reported, never gating).
 

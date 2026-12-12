@@ -2,7 +2,7 @@
 
 use crate::walk::{after_failed_file_open, handle_identity};
 use crate::{FileJob, Plan, PlannedFile, classify, record};
-use fx_core::{Digest256, SkipReason, SkipRecord};
+use fx_core::{SkipReason, SkipRecord};
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Read};
 use std::path::Path;
@@ -22,7 +22,8 @@ impl Plan {
     /// - A file starting with a UTF-16 byte order mark (`FF FE` or `FE FF`,
     ///   RFC 2781 §4.3) is skipped as `unsupported-encoding`, never silently
     ///   treated as binary (audit GA-17).
-    /// - Otherwise the digest is over exactly the bytes read (no mmap).
+    /// - Otherwise the read returns the exact bytes read (no mmap); the
+    ///   pipeline computes `inputs.sha256` over the extractor view (D5).
     pub fn read(&self, file: &PlannedFile) -> Result<FileJob, SkipRecord> {
         let skip = |reason| record(file.on_disk(), reason);
         let disk = self.disk_path(file);
@@ -51,7 +52,6 @@ impl Plan {
         Ok(FileJob {
             path: file.path().clone(),
             class,
-            digest: Digest256::of(&bytes),
             is_text,
             bytes,
         })
