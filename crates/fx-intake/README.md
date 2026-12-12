@@ -15,8 +15,8 @@ for job in plan.jobs() {
 
 | Phase | What it does | Memory |
 |---|---|---|
-| `plan` | Walks the tree once with an explicit stack, without following or reading anything, then sorts | The sorted path list |
-| `Plan::read` | Opens the file without following links and checks it is the planned file; reads it up to the byte budget, digests it with SHA-256 and classifies it | One file |
+| `plan` | Walks the tree once with an explicit stack, without following links; opens each non-root folder without following links and checks its identity before and after listing it, then sorts | The sorted path list |
+| `Plan::read` | Opens the file without following links and checks its identity (`(dev, ino)` on Unix, `(volume_serial_number, file_index)` on Windows) matches the planned file; reads it up to the byte budget, digests it with SHA-256 and classifies it | One file |
 
 `Plan::read` takes `&self`, so the pipeline (A-06) can read on several threads if measurement says it helps.
 
@@ -35,7 +35,7 @@ for job in plan.jobs() {
 | `unrepresentable-path` | A name that is not UTF-8, holds `\` or a control character, or makes the path too long (Q-E6) | skipped |
 | `normalization-collision` | Sibling names with one NFC form: both skipped, never merged (D14) | skipped |
 | `case-collision` | Sibling names equal but for case: both scanned, and both noted (D13) | scanned |
-| `changed-during-scan` | Gone, or no longer the regular file that was planned | skipped |
+| `changed-during-scan` | Gone, or no longer the regular file or directory that was planned | skipped |
 
 Ledger paths are names as they are on disk. Paths in facts are NFC. A name on disk can be longer than its NFC path (a decomposed name is), and longer than the 4,096 characters a record holds: `ledger_path` then cuts it at a character boundary and ends it with `…sha256:` and the SHA-256 of the whole name, so the record says it was cut and two long names stay apart. The pipeline's `partial` records use the same function.
 
@@ -45,7 +45,8 @@ Ledger paths are names as they are on disk. Paths in facts are NFC. A name on di
 
 ## Known limits
 
-- **Windows:** stable Rust has no file identity there yet. A directory above a file that is swapped for a junction after planning is not detected, although the file itself is never followed. Linux confinement (ADR-0004) is planned to close this class; Windows confinement comes later.
+- **Windows file identities** come from `GetFileInformationByHandle` (`(volume_serial_number, file_index)`) via `winapi-util`, because stable Rust's `windows_by_handle` API is still unstable (`rust-lang/rust#63010`) and this workspace forbids `unsafe`. On file systems that do not report stable volume serials or file indices (for example some network shares), identity checks depend on what the volume returns.
+- **Directory listing is check-list-check, not `openat`:** `std::fs::read_dir` takes a path rather than a directory handle, so the walk opens each non-root folder without following links, checks its identity against the parent listing, keeps that handle open across `read_dir` (preventing inode or file-index reuse), and re-opens and re-checks the identity after `read_dir`, discarding any outside entries if it changed. OS-level confinement (Linux `openat2`/sandbox, ADR-0004) comes later.
 - **OneDrive and deduplicated files** are reparse points that are not links. They are reopened normally so the file system serves their content. CI does not test this path.
 - **The plan holds every path:** about 100 bytes per file. At millions of files, spill the sorted list to disk (v0.3, ARCHITECTURE §6).
 - **No `.gitignore` handling:** nothing is dropped silently (R2). A linear-time matcher comes later (ADR-0004).
@@ -57,4 +58,5 @@ cargo test -p fx-intake
 ```
 
 - `src/class.rs`: the class rules and their near misses.
-- `tests/hostile.rs`: the hostile-repo suite (HARNESS L9): byte order, budgets, VCS metadata, links, links swapped in after planning, collisions, odd names, special files, unreadable directories. It runs in `test` on Linux, Windows and macOS. Cases a file system cannot hold check what that file system does instead.
+- `src/walk.rs`: deterministic directory-swap tests during the walk (before open, ancestor swap, during `read_dir`, after `read_dir`, dir-to-file/deleted, and discarding outside skip records).
+- `tests/hostile.rs`: the hostile-repo suite (HARNESS L9): byte order, budgets, VCS metadata, links, links and junctions swapped in after planning, link roots, collisions, odd names, special files, unreadable directories. It runs in `test` on Linux, Windows and macOS. Cases a file system cannot hold check what that file system does instead.

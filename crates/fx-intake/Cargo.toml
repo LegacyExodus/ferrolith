@@ -16,5 +16,10 @@ unicode-normalization.workspace = true
 # O_NOFOLLOW and friends differ by OS and architecture; never hard-code them.
 libc.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# Stable std has no Windows volume serial / file index yet (rust-lang/rust#63010)
+# and unsafe_code is forbidden in this workspace; winapi-util wraps GetFileInformationByHandle safely.
+winapi-util = "0.1"
+
 [lints]
 workspace = true

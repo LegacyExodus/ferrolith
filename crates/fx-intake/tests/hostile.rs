@@ -443,3 +443,67 @@ fn a_long_nfd_tree_gives_valid_ledger_records() {
     let read = p.read(&p.files()[0]).expect("x.lock is read");
     assert!(read.path().as_str().chars().count() < 2_200);
 }
+
+/// Creates a directory link: a symlink on Unix, an NTFS junction on Windows
+/// (junctions need no Administrator or Developer Mode privileges).
+#[cfg(any(unix, windows))]
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::disallowed_types,
+        reason = "test fixture only: creates an NTFS junction via mklink /J without Administrator privileges (R11)"
+    )
+)]
+fn link_dir(target: &std::path::Path, link: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).expect("symlink dir");
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .expect("run mklink /J");
+        assert!(out.status.success(), "mklink /J failed: {out:?}");
+    }
+}
+
+/// A-57 (audit GA-06): swapping a directory above a planned file for a link
+/// (symlink on Unix, NTFS junction on Windows) after planning is caught by
+/// file identity (`(dev, ino)` on Unix, `(volume_serial_number, file_index)`
+/// on Windows).
+#[cfg(any(unix, windows))]
+#[test]
+fn a57_dir_swapped_for_link_after_planning_is_caught() {
+    let s = Scratch::new("a57-post-plan-dir-swap");
+    let outside = Scratch::new("a57-post-plan-outside");
+    outside.write("d/a.rs", b"secret");
+    s.write("d/a.rs", b"x");
+    let p = plan_of(&s, Config::default());
+    assert_eq!(paths(&p), ["d/a.rs"]);
+
+    fs::rename(s.path("d"), s.path("d-old")).expect("rename dir");
+    link_dir(&outside.path("d"), &s.path("d"));
+
+    let r = p
+        .read(&p.files()[0])
+        .expect_err("directory swap after planning must be caught");
+    assert_eq!(r.reason, ChangedDuringScan);
+}
+
+/// `plan` documents that `root` itself may be a link (the user named it),
+/// while nothing inside it is followed.
+#[cfg(any(unix, windows))]
+#[test]
+fn a57_root_itself_may_be_a_link() {
+    let target = Scratch::new("a57-link-root-target");
+    let holder = Scratch::new("a57-link-root-holder");
+    target.write("sub/a.rs", b"x");
+    let root_link = holder.path("linked-root");
+    link_dir(&target.0, &root_link);
+
+    let p = plan(&root_link, &Config::default()).expect("link root succeeds");
+    assert_eq!(paths(&p), ["sub/a.rs"]);
+    assert!(p.skipped().is_empty());
+}

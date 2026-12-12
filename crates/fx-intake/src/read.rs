@@ -1,9 +1,9 @@
 //! Phase 2: reading one planned file.
 
-use crate::walk::{gone_or_unreadable, identity};
+use crate::walk::{after_failed_file_open, handle_identity};
 use crate::{FileJob, Plan, PlannedFile, classify, record};
 use fx_core::{Digest256, SkipReason, SkipRecord};
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Read};
 use std::path::Path;
 
@@ -13,17 +13,22 @@ const SNIFF_BYTES: usize = 8 * 1024;
 impl Plan {
     /// Reads `file`, or says why not.
     ///
-    /// - The open never follows a link in the last component (D15). On Unix
-    ///   the opened file must also be the one the walk planned (device and
-    ///   inode), so a directory above it swapped for a link is caught too.
+    /// - The open never follows a link in the last component (D15). The opened
+    ///   file must also match the identity the walk planned (device and inode
+    ///   on Unix; volume serial number and file index on Windows), so a
+    ///   directory above it swapped for a link is caught too.
     /// - Opening never blocks: a FIFO swapped in is refused, not waited on.
     /// - The byte budget is exact: a file that grew past it is `too-large`.
     ///   Otherwise the digest is over exactly the bytes read (no mmap).
     pub fn read(&self, file: &PlannedFile) -> Result<FileJob, SkipRecord> {
         let skip = |reason| record(file.on_disk(), reason);
         let disk = self.disk_path(file);
-        let (f, md) = open_no_follow(&disk).map_err(|_| skip(after_failed_open(&disk)))?;
-        if !md.is_file() || identity(&md) != file.identity {
+        let (f, md) = open_no_follow(&disk).map_err(|_| skip(after_failed_file_open(&disk)))?;
+        if !md.is_file() {
+            return Err(skip(SkipReason::ChangedDuringScan));
+        }
+        let actual = handle_identity(&f, &md).map_err(|_| skip(SkipReason::Unreadable))?;
+        if actual != file.identity {
             return Err(skip(SkipReason::ChangedDuringScan));
         }
         let cap = self.config.max_file_bytes;
@@ -61,16 +66,6 @@ pub fn open_regular(path: &Path) -> io::Result<(File, Metadata)> {
         Ok((f, md))
     } else {
         Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"))
-    }
-}
-
-/// Why an open failed: if the path is no longer a regular file (gone, a link,
-/// a directory), it changed during the scan; otherwise it is unreadable.
-fn after_failed_open(path: &Path) -> SkipReason {
-    match fs::symlink_metadata(path) {
-        Ok(md) if !md.is_file() => SkipReason::ChangedDuringScan,
-        Ok(_) => SkipReason::Unreadable,
-        Err(e) => gone_or_unreadable(&e),
     }
 }
 
