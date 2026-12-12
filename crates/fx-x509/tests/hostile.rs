@@ -34,8 +34,17 @@ fn run(rel: &str, raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError
         FileInput::text(&path, PathClass::Prod, raw)
     };
     let mut sink = FactSink::new(&file);
-    X509Cert.extract(&mut sink, limits)?;
-    Ok(sink.finish()?)
+    let out = X509Cert
+        .extract(&mut sink, limits)
+        .and_then(|()| sink.finish().map_err(ExtractError::from));
+    checked(rel, out)
+}
+
+/// A contract error is an extractor bug, never an answer a test may accept:
+/// every helper refuses it, so every test and proptest fails on one (GA-31).
+fn checked(rel: &str, out: Result<Vec<Fact>, ExtractError>) -> Result<Vec<Fact>, ExtractError> {
+    assert!(!matches!(out, Err(ExtractError::Contract(_))), "{rel}: {out:?}");
+    out
 }
 
 fn kinds(facts: &[Fact]) -> (usize, usize) {
@@ -167,20 +176,39 @@ fn broken_der_is_malformed_never_a_panic() {
             "cut at {cut}"
         );
     }
-    // An absurd length and a deep nest of SEQUENCEs.
+    // An absurd length.
     let huge = [0x30, 0x84, 0xff, 0xff, 0xff, 0xff, 0x00];
     assert!(matches!(
         run("a.der", &huge, &LIMITS),
         Err(ExtractError::Malformed { .. })
     ));
-    let mut deep = Vec::new();
-    for _ in 0..100_000 {
-        deep.extend([0x30, 0x80]);
+    // A deep nest of definite-length SEQUENCEs, every length right, so the
+    // reader walks the nest instead of refusing the first header (GA-31).
+    let deep = nested_sequences(100_000);
+    assert_eq!(deep.len(), 483_407, "100,000 headers around an empty SEQUENCE");
+    match run("a.der", &deep, &LIMITS) {
+        Err(ExtractError::Malformed { at }) => assert!(at > 1, "refused at {at}, inside the nest"),
+        other => panic!("{other:?}"),
     }
-    assert!(matches!(
-        run("a.der", &deep, &LIMITS),
-        Err(ExtractError::Malformed { .. })
-    ));
+}
+
+/// `depth` SEQUENCEs, each holding the next, around an empty one: built
+/// back to front so each header knows the length it wraps.
+fn nested_sequences(depth: usize) -> Vec<u8> {
+    let mut rev = vec![0x00, 0x30];
+    for _ in 0..depth {
+        let len = rev.len();
+        let bytes: Vec<u8> = len.to_be_bytes().into_iter().skip_while(|b| *b == 0).collect();
+        if len < 0x80 {
+            rev.push(u8::try_from(len).expect("short form"));
+        } else {
+            rev.extend(bytes.iter().rev());
+            rev.push(0x80 | u8::try_from(bytes.len()).expect("a few bytes"));
+        }
+        rev.push(0x30);
+    }
+    rev.reverse();
+    rev
 }
 
 /// A certificate from `tests/data/hostile`, made by OpenSSL 3.5.9 and edited
@@ -474,6 +502,48 @@ fn an_oid_arc_of_any_size_is_read() {
             "{name}"
         );
     }
+}
+
+/// An explicitly encoded v1 or v2 (`[0] INTEGER 0` or `1`): OpenSSL 3.5.9's
+/// `x509 -text` prints `Version: 1 (0x0)` and `2 (0x1)` for these edits of
+/// the DER probe (GA-31: both arms lived).
+#[test]
+fn explicit_v1_and_v2_versions_are_read() {
+    let der = probe("der-file/root.der");
+    let at = der
+        .windows(5)
+        .position(|w| w == [0xa0, 3, 2, 1, 2])
+        .expect("an explicit v3");
+    for (byte, version) in [(0u8, 1u8), (1, 2), (2, 3)] {
+        let mut d = der.clone();
+        d[at + 4] = byte;
+        let facts = run("a.der", &d, &LIMITS).expect("reads");
+        let got = facts.iter().find_map(|f| match &f.payload {
+            Payload::Certificate(c) => Some(c.version),
+            Payload::CryptoUse(_) | Payload::Dependency(_) | Payload::ProtocolSetting(_) => None,
+        });
+        assert_eq!(got, Some(Some(version)), "INTEGER {byte}");
+    }
+}
+
+/// Explicit P-256 parameters under a SET tag, not a SEQUENCE: OpenSSL 3.5.9
+/// cannot load the key (`X509_PUBKEY_get0: decode error`), and the curve is
+/// not read (GA-31). Made by `gen-x509-hostile-a59.mjs`.
+#[test]
+fn explicit_curve_parameters_need_their_sequence_tag() {
+    let facts = hostile("ec-explicit-params-as-set.pem").expect("reads");
+    let key = facts
+        .iter()
+        .find_map(|f| match &f.payload {
+            Payload::CryptoUse(u) if param(&u.params, "cert-field").as_deref() == Some("subject-public-key") => {
+                Some(u.algorithm.value.as_ref().map(|a| a.as_str().to_owned()))
+            }
+            Payload::Certificate(_) | Payload::CryptoUse(_) | Payload::Dependency(_) | Payload::ProtocolSetting(_) => {
+                None
+            }
+        })
+        .expect("a subject key use");
+    assert_ne!(key.as_deref(), Some("ecdsa-p256"));
 }
 
 /// GA-14, GA-24 (schema 1.2): the version and OpenSSL's likely-self-signed

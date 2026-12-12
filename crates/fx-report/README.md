@@ -20,7 +20,7 @@ let counts = fx_report::write_inventory_csv(inventory_file, read_facts(), &a.fin
 
 ## Tests
 
-27 tests over hand-made facts ([#39](https://github.com/raitaskeen/ferrolith/pull/39), A-44): 23 probes, 3 unit tests and a property test. The CSV is read back by a strict RFC 4180 parser written from the RFC's grammar (`tests/support/rfc4180.rs`), and by Python's `csv` module with `,` and with `;` as the separator. 66 of 66 hand mutants fail the suite.
+27 tests over hand-made facts ([#39](https://github.com/LegacyExodus/ferrolith/pull/39), A-44): 23 probes, 3 unit tests and a property test. The CSV is read back by a strict RFC 4180 parser written from the RFC's grammar (`tests/support/rfc4180.rs`), and by Python's `csv` module with `,` and with `;` as the separator. 66 of 66 hand mutants fail the suite.
 
 ## First run on real repositories (2026-12-05, local; moves to `docs/numbers.json` with QUEUE A-27, R6)
 

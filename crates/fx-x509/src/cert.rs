@@ -360,6 +360,58 @@ mod tests {
         (bytes, got)
     }
 
+    fn path_len(n: &[u8]) -> Option<u32> {
+        let bytes = tlv(
+            OCTET_STRING,
+            &tlv(SEQUENCE, &[tlv(BOOLEAN, &[0xff]), tlv(INTEGER, n)].concat()),
+        );
+        let mut budget = 64;
+        let mut r = Reader::new(&bytes, 0..bytes.len(), &mut budget);
+        let value = r.expect(OCTET_STRING).expect("an OCTET STRING");
+        let (ca, len) = basic_constraints(&mut r, &value, &bytes).expect("well formed");
+        assert!(ca);
+        len
+    }
+
+    /// pathLenConstraint as an unsigned bound: negative, over five bytes, or
+    /// over `u32` is no bound (GA-31).
+    #[test]
+    fn path_lengths_are_bounds_only_when_they_fit() {
+        assert_eq!(path_len(&[0]), Some(0));
+        assert_eq!(path_len(&[0x80]), None, "negative");
+        assert_eq!(
+            path_len(&[0, 0xff, 0xff, 0xff, 0xff]),
+            Some(u32::MAX),
+            "five bytes, a sign byte first"
+        );
+        assert_eq!(path_len(&[1, 0, 0, 0, 0]), None, "over u32");
+        assert_eq!(path_len(&[0, 0, 0, 0, 0, 1]), None, "six bytes");
+    }
+
+    /// UTCTime and GeneralizedTime: digits, then `Z` (GA-31).
+    #[test]
+    fn times_are_digits_then_z() {
+        let at = |tag: u8, text: &str| {
+            let bytes = tlv(tag, text.as_bytes());
+            time(
+                &bytes,
+                &Tlv {
+                    tag,
+                    content: 2..bytes.len(),
+                    whole: 0..bytes.len(),
+                },
+            )
+        };
+        assert_eq!(at(UTC_TIME, "240101000000Z").as_deref(), Some("2024-01-01T00:00:00Z"));
+        assert_eq!(at(UTC_TIME, "990101000000Z").as_deref(), Some("1999-01-01T00:00:00Z"));
+        assert_eq!(
+            at(GENERALIZED_TIME, "20500101000000Z").as_deref(),
+            Some("2050-01-01T00:00:00Z")
+        );
+        assert_eq!(at(UTC_TIME, "2401010000a0Z"), None, "a letter, then Z");
+        assert_eq!(at(UTC_TIME, "240101000000+"), None, "no Z");
+    }
+
     /// keyIdentifier, the first directoryName after other GeneralNames, and
     /// the serial number; anything after them is malformed.
     #[test]

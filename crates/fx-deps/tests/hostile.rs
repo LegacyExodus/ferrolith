@@ -18,8 +18,17 @@ fn extract(x: &dyn Extractor, rel: &str, raw: &[u8], limits: &Limits) -> Result<
     let file = FileInput::text(&path, PathClass::Prod, raw);
     assert!(x.accepts(&file), "{rel}");
     let mut sink = FactSink::new(&file);
-    x.extract(&mut sink, limits)?;
-    Ok(sink.finish()?)
+    let out = x
+        .extract(&mut sink, limits)
+        .and_then(|()| sink.finish().map_err(ExtractError::from));
+    checked(rel, out)
+}
+
+/// A contract error is an extractor bug, never an answer a test may accept:
+/// every helper refuses it, so every test and proptest fails on one (GA-31).
+fn checked(rel: &str, out: Result<Vec<Fact>, ExtractError>) -> Result<Vec<Fact>, ExtractError> {
+    assert!(!matches!(out, Err(ExtractError::Contract(_))), "{rel}: {out:?}");
+    out
 }
 
 fn npm(raw: &str) -> Result<Vec<Fact>, ExtractError> {
@@ -74,10 +83,11 @@ fn npm_span_is_the_key_text_and_cargo_span_is_the_version_text() {
 
 #[test]
 fn escaped_keys_and_values_are_decoded_and_spanned_as_written() {
-    let raw = r#"{"packages":{"node_modules/jose":{"version":"5.2.0"}}}"#;
+    // \/ and \u0065 in the key, \u0030 in the version (GA-31: the test held none).
+    let raw = r#"{"packages":{"node_modules\/jos\u0065":{"version":"5.2.\u0030"}}}"#;
     assert_eq!(
         seen(raw, &npm(raw).unwrap()),
-        [("jose".into(), "5.2.0".into(), r"node_modules/jose".into())]
+        [("jose".into(), "5.2.0".into(), r"node_modules\/jos\u0065".into())]
     );
 }
 
