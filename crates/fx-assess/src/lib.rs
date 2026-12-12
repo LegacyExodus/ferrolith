@@ -85,6 +85,28 @@ impl Rule {
             Self::HybridNotRfc10024 => "hybrid-not-rfc10024",
         }
     }
+
+    /// One line on what the rule flags (ADR-0009 §3), for reports such as
+    /// SARIF's `shortDescription`.
+    const fn summary(self) -> &'static str {
+        match self {
+            Self::CnsaAlgNotApproved => "Uses an algorithm that CNSA 2.0 does not approve",
+            Self::WeakGroupsOffered => "Offers a TLS or IPsec key-establishment group that is not approved",
+            Self::CertAlgNotApproved => "A certificate uses an algorithm that is not approved",
+            Self::RootBaseBelow3kP384 => "A root certificate's key is weaker than RSA-3072 or ECDSA P-384",
+            Self::TrustAnchorStale => "A CA certificate expired before the as-of date",
+            Self::TlsVersionBelow13 => "Enables, or allows as minimum or maximum, a TLS version below 1.3",
+            Self::TlsPqOff => "A TLS group list does not put a quantum-safe group first",
+            Self::HybridNotRfc10024 => "A TLS hybrid group is not one of RFC 10024's three",
+        }
+    }
+}
+
+/// One line on what rule `id` flags (ADR-0009 §3), or `None` if no rule
+/// has that id.
+#[must_use]
+pub fn rule_summary(id: &str) -> Option<&'static str> {
+    Rule::parse(id).map(Rule::summary)
 }
 
 /// What [`assess`] found, with the counts that give its numbers their
