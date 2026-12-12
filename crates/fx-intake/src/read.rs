@@ -2,7 +2,7 @@
 
 use crate::walk::{after_failed_file_open, handle_identity};
 use crate::{FileJob, Plan, PlannedFile, classify, record};
-use fx_core::{Digest256, SkipReason, SkipRecord};
+use fx_core::{SkipReason, SkipRecord};
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Read};
 use std::path::Path;
@@ -19,7 +19,8 @@ impl Plan {
     ///   directory above it swapped for a link is caught too.
     /// - Opening never blocks: a FIFO swapped in is refused, not waited on.
     /// - The byte budget is exact: a file that grew past it is `too-large`.
-    ///   Otherwise the digest is over exactly the bytes read (no mmap).
+    ///   Otherwise the read returns the exact bytes read (no mmap); the
+    ///   pipeline computes `inputs.sha256` over the extractor view (D5).
     pub fn read(&self, file: &PlannedFile) -> Result<FileJob, SkipRecord> {
         let skip = |reason| record(file.on_disk(), reason);
         let disk = self.disk_path(file);
@@ -45,7 +46,6 @@ impl Plan {
         Ok(FileJob {
             path: file.path().clone(),
             class,
-            digest: Digest256::of(&bytes),
             is_text,
             bytes,
         })
