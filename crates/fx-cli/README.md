@@ -80,15 +80,15 @@ Each is checked by a test or a lint:
 
 ## Measurements, 2026-12-12
 
-One machine (16 threads, 16 GB, Windows 11), one session, release build at `main` (`1a600ec`), the corpus already in the file cache. Not CI numbers.
+One machine (16 threads, 16 GB, Windows 11), one session, release build at `main` (`3dc0534`). Not CI numbers.
 
 | Repository | Files read | `fx scan`, 16 threads |
 |---|---|---|
-| nodejs/node | 57,254 | 5.0 to 6.0 s warm; 5,321 facts; 267 non-compliant findings, 61 of them in production paths at 24 places; report digest `1d197605…` on all three runs |
+| nodejs/node | 57,248 (17 listed as not read, 6 of them UTF-16) | 5.43 and 5.44 s warm, 118 s cold; 5,321 facts; 267 non-compliant findings, 61 of them in production paths at 24 places; report digest `35989ad3…` on all three runs |
 
-- **Slower than before A-57:** in the same session, the build before #75 read the same files in 2.6 to 2.7 s, the build after it in 5.1 to 5.8 s. A-57 opens every planned file on Windows to read its file index; A-62 makes that cheaper.
-- **Cold:** the first run, with every file read from disk for the first time, took 137 s: on this machine the first read, not the engine, dominates.
-- **What the findings show:** all 61 production findings are Node's own Mozilla root store (`src/node_root_certs.h`, RSA roots below 3072 bits). The OpenSSL copy under `deps/` is vendored code to intake ([fx-intake README](../fx-intake/README.md)), so its 41 findings count as vendored; 165 are in tests.
+- **Slower than before A-57:** in one session at 57,254 files (before A-54), the build before #75 read Node.js in 2.6 to 2.7 s, the build after it in 5.1 to 5.8 s. A-57 opens every planned file on Windows to read its file index; A-62 makes that cheaper.
+- **Cold:** a first run, with the files not in the cache, took 118 s here and 137 s earlier the same day: on this machine the first read, not the engine, dominates.
+- **What the findings show:** all 61 production findings are in Node's built-in copy of the Mozilla root store (`src/node_root_certs.h`): 40 on RSA, 15 on ECDSA P-256 and 6 on SHA-1, none of them a CNSA 2.0 algorithm. The OpenSSL copy under `deps/` is vendored code to intake ([fx-intake README](../fx-intake/README.md)), so its 41 findings count as vendored; 165 are in tests.
 
 ## Not done yet
 
