@@ -252,17 +252,27 @@ pub(crate) fn selector_items(list: &str) -> Vec<&str> {
     list.split([':', ',', ' ']).filter(|t| !t.is_empty()).collect()
 }
 
-/// What a TLS 1.3 suite uses: its AEAD, its mode, and the hash of its key
-/// schedule (RFC 8446 §7.1), matched without case as OpenSSL matches them
-/// (`ssl/s3_lib.c`, `OPENSSL_strcasecmp` on the standard name). `None` for a
-/// name RFC 8446 does not define.
-pub(crate) fn suite(name: &str) -> Option<(&'static str, &'static str, &'static str)> {
+/// What a TLS 1.3 suite uses: its cipher (or `null-cipher` for RFC 9150
+/// integrity-only suites), its mode (when encrypted), and the hash of its key
+/// schedule (RFC 8446 §7.1, RFC 9150 §3), matched without case as OpenSSL
+/// matches them (`ssl/s3_lib.c`, `OPENSSL_strcasecmp` on the standard name).
+///
+/// Primary sources:
+/// - RFC 8446 Appendix B.4 (five AEAD suites).
+/// - RFC 9150 §3 and OpenSSL `ssl/s3_lib.c:137-174` / `include/openssl/tls1.h:646-647,730-731`
+///   at `fc9cc24` (`TLS_SHA256_SHA256` and `TLS_SHA384_SHA384`: `SSL_eNULL` + `SSL_SHA256`/`SSL_SHA384`).
+///
+/// `None` for any suite whose algorithms the registry does not name (such as
+/// `TLS_SM4_GCM_SM3`).
+pub(crate) fn suite(name: &str) -> Option<(&'static str, Option<&'static str>, &'static str)> {
     Some(match name.to_ascii_uppercase().as_str() {
-        "TLS_AES_128_GCM_SHA256" => ("aes-128", "gcm", "sha-256"),
-        "TLS_AES_256_GCM_SHA384" => ("aes-256", "gcm", "sha-384"),
-        "TLS_CHACHA20_POLY1305_SHA256" => ("chacha20-poly1305", "aead", "sha-256"),
-        "TLS_AES_128_CCM_SHA256" => ("aes-128", "ccm", "sha-256"),
-        "TLS_AES_128_CCM_8_SHA256" => ("aes-128", "ccm-8", "sha-256"),
+        "TLS_AES_128_GCM_SHA256" => ("aes-128", Some("gcm"), "sha-256"),
+        "TLS_AES_256_GCM_SHA384" => ("aes-256", Some("gcm"), "sha-384"),
+        "TLS_CHACHA20_POLY1305_SHA256" => ("chacha20-poly1305", Some("aead"), "sha-256"),
+        "TLS_AES_128_CCM_SHA256" => ("aes-128", Some("ccm"), "sha-256"),
+        "TLS_AES_128_CCM_8_SHA256" => ("aes-128", Some("ccm-8"), "sha-256"),
+        "TLS_SHA256_SHA256" => ("null-cipher", None, "sha-256"),
+        "TLS_SHA384_SHA384" => ("null-cipher", None, "sha-384"),
         _ => return None,
     })
 }
@@ -509,8 +519,19 @@ mod tests {
         ] {
             assert_eq!(group_id(name), Some("ecdh"), "{name}");
         }
-        assert_eq!(suite("TLS_AES_256_GCM_SHA384"), Some(("aes-256", "gcm", "sha-384")));
-        assert_eq!(suite("tls_aes_256_gcm_sha384"), Some(("aes-256", "gcm", "sha-384")));
-        assert_eq!(suite("TLS_SHA256_SHA256"), None);
+        assert_eq!(
+            suite("TLS_AES_256_GCM_SHA384"),
+            Some(("aes-256", Some("gcm"), "sha-384"))
+        );
+        assert_eq!(
+            suite("tls_aes_256_gcm_sha384"),
+            Some(("aes-256", Some("gcm"), "sha-384"))
+        );
+        // A-61: RFC 9150 integrity-only suites (OpenSSL ssl/s3_lib.c:137-174 at fc9cc24).
+        assert_eq!(suite("TLS_SHA256_SHA256"), Some(("null-cipher", None, "sha-256")));
+        assert_eq!(suite("tls_sha256_sha256"), Some(("null-cipher", None, "sha-256")));
+        assert_eq!(suite("TLS_SHA384_SHA384"), Some(("null-cipher", None, "sha-384")));
+        assert_eq!(suite("tls_sha384_sha384"), Some(("null-cipher", None, "sha-384")));
+        assert_eq!(suite("TLS_SM4_GCM_SM3"), None, "algorithms outside the registry");
     }
 }

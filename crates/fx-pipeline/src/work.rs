@@ -2,8 +2,10 @@
 //! batches of serialized facts to the writer.
 
 use crate::PipelineError;
-use fx_core::{Digest256, ExtractError, Extractor, FactId, FactSink, Limits, RelPath, SkipReason, SkipRecord};
-use fx_intake::{FileJob, Plan, PlannedFile};
+use fx_core::{
+    Digest256, ExtractError, Extractor, FactId, FactSink, FileInput, Limits, RelPath, SkipReason, SkipRecord,
+};
+use fx_intake::{Plan, PlannedFile};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
@@ -19,7 +21,8 @@ pub(crate) struct Batch {
     pub(crate) skips: Vec<SkipRecord>,
     /// Files read.
     pub(crate) read: u64,
-    /// Each file read and the SHA-256 of its raw bytes.
+    /// Each file read and the SHA-256 of the view extractors read (LF view for
+    /// text files, raw bytes for binary files, ADR-0003 D5).
     pub(crate) inputs: Vec<(RelPath, Digest256)>,
 }
 
@@ -63,8 +66,14 @@ impl Work<'_> {
             match self.plan.read(planned) {
                 Ok(job) => {
                     batch.read = batch.read.saturating_add(1);
-                    batch.inputs.push((planned.path().clone(), job.digest()));
-                    self.file(planned, &job, &mut batch).map_err(Some)?;
+                    let input = job.input();
+                    // D5 (audit GA-21): hash the view extractors read (LF view
+                    // for text, raw bytes for binary) so LF and CRLF checkouts
+                    // produce one report digest.
+                    batch
+                        .inputs
+                        .push((planned.path().clone(), Digest256::of(input.bytes())));
+                    self.file(planned, &input, &mut batch).map_err(Some)?;
                 }
                 Err(record) => batch.skips.push(record),
             }
@@ -86,14 +95,13 @@ impl Work<'_> {
     /// `contract-violation`, so one hostile file cannot end the scan. A pure
     /// extractor panics on the same bytes on every run, so the output stays
     /// the same for any thread count.
-    fn file(&self, planned: &PlannedFile, job: &FileJob, batch: &mut Batch) -> Result<(), PipelineError> {
-        let input = job.input();
+    fn file(&self, planned: &PlannedFile, input: &FileInput<'_>, batch: &mut Batch) -> Result<(), PipelineError> {
         for extractor in self.extractors {
             let ran = panic::catch_unwind(AssertUnwindSafe(|| {
-                if !extractor.accepts(&input) {
+                if !extractor.accepts(input) {
                     return None;
                 }
-                let mut sink = FactSink::new(&input);
+                let mut sink = FactSink::new(input);
                 let stopped = extractor.extract(&mut sink, &self.limits).err();
                 Some((sink.finish(), stopped))
             }));

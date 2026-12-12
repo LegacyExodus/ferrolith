@@ -5,7 +5,7 @@
 //! (ARCHITECTURE §2):
 //! 1. [`plan`] walks the tree once. Nothing is followed, nothing is read.
 //! 2. [`Plan::read`] reads one planned file: opened without following links,
-//!    checked to be the file that was planned, capped, digested, classified.
+//!    checked to be the file that was planned, capped, classified.
 //!
 //! Rules: D3 (byte order), D13 (case collisions), D14 (NFC names), D15
 //! (links listed, never followed), R2 (labels, never filters), R12 (every skip
@@ -118,7 +118,7 @@ impl PlannedFile {
         &self.path
     }
 
-    /// The size when planned. The read may see another size; it digests what it read.
+    /// The size when planned. The read may see another size; it reads up to the byte budget.
     pub fn size(&self) -> u64 {
         self.size
     }
@@ -129,12 +129,11 @@ impl PlannedFile {
     }
 }
 
-/// One file, read: the bytes, their digest and the path class. Its `Debug`
-/// output never includes the bytes (R13).
+/// One file, read: the bytes and the path class. Its `Debug` output never
+/// includes the bytes (R13).
 pub struct FileJob {
     path: RelPath,
     class: PathClass,
-    digest: Digest256,
     is_text: bool,
     bytes: Vec<u8>,
 }
@@ -148,11 +147,6 @@ impl FileJob {
     /// The path class.
     pub fn class(&self) -> PathClass {
         self.class
-    }
-
-    /// SHA-256 of the bytes as read (D5: raw bytes, not the LF view).
-    pub fn digest(&self) -> Digest256 {
-        self.digest
     }
 
     /// Text unless a NUL byte appears in the first 8 KiB.
@@ -180,7 +174,6 @@ impl fmt::Debug for FileJob {
         f.debug_struct("FileJob")
             .field("path", &self.path)
             .field("class", &self.class)
-            .field("digest", &self.digest.to_hex())
             .field("is_text", &self.is_text)
             .field("len", &self.bytes.len())
             .finish()
