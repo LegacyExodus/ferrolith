@@ -50,8 +50,8 @@
    - Intake reports names that differ only by case or normalization as collisions (D13, D14). Non-UTF-8 names are Q-E6.
 
 6. **Schema policy.**
-   - One bundle (`crates/fx-core/schemas/ferrolith.schema.json`, JSON Schema 2020-12) defines `Fact`, `Finding`, `PackRecord` and `SkipRecord`. `fx schema` will print it.
-   - One `schema_version` is written into every record: `"1.2"` since A-49, `"1.1"` since the `certificate` and `protocol-setting` kinds, `"1.0"` before.
+   - One bundle (`crates/fx-core/schemas/ferrolith.schema.json`, JSON Schema 2020-12) defines `Fact`, `Finding`, `PackRecord`, `SkipRecord` and, since 1.3, `FindingsDocument` ([ADR-0010](0010-findings-document.md)). `fx schema` will print it.
+   - One `schema_version` is written into every record: `"1.3"` since A-08b (the `findings.json` record), `"1.2"` since A-49, `"1.1"` since the `certificate` and `protocol-setting` kinds, `"1.0"` before.
    - Readers are strict: unknown fields are refused.
    - **Versions a reader takes (Q-E13, A-31):** every minor version of its own major, up to its own. It writes its own.
      - Old records read: a minor version only adds, so a `1.0` record is a valid `1.1` record. A fact keeps its id when a newer build rewrites it, because the id hashes the domain `ferrolith/fact-id/v1`, which names the major only.

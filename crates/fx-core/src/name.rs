@@ -80,6 +80,11 @@ string_type! {
     pub struct ClauseId, max = 128, check = lower;
 }
 string_type! {
+    /// A requirement pack, such as `nsa-pp-26-4956`: the prefix of its
+    /// clause ids.
+    pub struct PackId, max = 64, check = lower;
+}
+string_type! {
     /// A requirement profile, such as `cnsa-2.0` or `ir-8547`.
     pub struct ProfileId, max = 64, check = lower;
 }

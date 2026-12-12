@@ -566,3 +566,42 @@ pub fn fixed_finding() -> Finding {
     })
     .expect("valid")
 }
+
+/// A `findings.json` holding `fixed_finding` (ADR-0010).
+pub fn fixed_document() -> FindingsDocument {
+    let finding = fixed_finding();
+    let mut counts = DocumentCounts {
+        facts: 3,
+        rules: BTreeMap::from([(
+            finding.rule.clone(),
+            RuleCounts {
+                judged: 2,
+                ..RuleCounts::default()
+            },
+        )]),
+        unsure: Unsure {
+            unknown_key_size: 1,
+            ..Unsure::default()
+        },
+        not_judged: NotJudged {
+            unresolved_algorithms: 1,
+            ..NotJudged::default()
+        },
+        waiting: BTreeMap::from([(
+            RuleId::new("sup-pqc-unknown").expect("rule"),
+            Text::new("B-05").expect("text"),
+        )]),
+    };
+    counts.tally(std::slice::from_ref(&finding)).expect("tally");
+    let head = DocumentHead {
+        as_of: Date::new("2026-12-12").expect("date"),
+        packs: vec![PackRef {
+            id: PackId::new("nsa-pp-26-4956").expect("pack"),
+            version: PackVersion::new("0.2.0").expect("version"),
+            sha256: Digest256::of(b"pack"),
+            reviewed: false,
+        }],
+        counts,
+    };
+    FindingsDocument::new(head, vec![finding]).expect("valid")
+}

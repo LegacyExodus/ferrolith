@@ -5,15 +5,18 @@ Pipeline stage 7 (ARCHITECTURE §2): the reports. Track A.
 ```rust
 let a = fx_assess::assess(|| read_facts(), &packs, &as_of)?;
 let n = fx_report::write_findings_ndjson(findings_file, &a.findings)?;
+fx_report::write_findings_json(document_file, &a.document_head(&packs, &as_of)?, &a.findings)?;
 let counts = fx_report::write_inventory_csv(inventory_file, read_facts(), &a.findings)?;
 ```
 
 | Report | What it holds |
 |---|---|
 | `findings.ndjson` | One `Finding` per line, in id order, as `fx-assess` gives them. Each line validates against the schema bundle and reads back equal |
+| `findings.json` | The same findings in one document ([ADR-0010](../../docs/adr/0010-findings-document.md)), with `as_of`, the packs, and the counts that give them their denominators: per rule, the facts it judged and its findings by compliance and path class; what made findings unsure; what no rule judged; the rules waiting on B-05. Validates against the bundle's `FindingsDocument` and reads back equal |
 | `inventory.csv` | The NSA PP-26-4956 Action 1 inventory: one row per `crypto-use`, `certificate` and `protocol-setting` fact, with where, algorithm, role, key size, Shor exposure, confidence and the findings that cite it. Dependencies are counted, not listed. 17 columns (`INVENTORY_COLUMNS`) |
 
-- **Both writers stream** and check that ids arrive in strict order, facts and findings alike: an unsorted input is `ReportError::Unsorted`, and a finding that cites a fact absent from the input is `ReportError::MissingFact`, never a dangling row.
+- **`findings.json` is checked before its first byte:** the packs sorted by unique id, the findings in strict id order, every finding's rule counted, and each count cell equal to the findings (ADR-0010 §3). A head that does not match is `ReportError::Contract`, and nothing is written. Its bytes equal serializing the whole `FindingsDocument`, but the findings are streamed, never copied.
+- **All three writers stream** and check that ids arrive in strict order, facts and findings alike: an unsorted input is `ReportError::Unsorted`, and a finding that cites a fact absent from the input is `ReportError::MissingFact`, never a dangling row.
 - **The CSV** follows RFC 4180: CRLF, quoting only where needed, UTF-8 without a BOM.
 - **No cell runs as a formula** (OWASP ASVS 5.0 V1.2.10). A cell starting `=`, `+`, `-`, `@`, `|`, a tab, CR, LF, NUL or their full-width forms, at once or after blanks, gets a leading `'`. So does the text after a `;`: where `;` is the list separator, a spreadsheet splits there, quotes or not.
 - **`findings` cell:** `rule=compliance` for each finding that cites the fact. `InventoryCounts.flagged` counts rows with a non-compliant or interim finding.

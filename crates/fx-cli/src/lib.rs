@@ -7,7 +7,8 @@
 //! extractor, `fx-assess` with the built-in packs, then the reports. It
 //! writes, into an output folder outside the scanned tree:
 //! - `facts.ndjson` and `skipped.ndjson` (the pipeline);
-//! - `findings.ndjson` and `inventory.csv` (`fx-report`);
+//! - `findings.ndjson`, `findings.json` (ADR-0010) and `inventory.csv`
+//!   (`fx-report`);
 //! - `manifest.json`: the engine and pack versions, the pack digests, the
 //!   extractors, the budgets, a digest of every file read, the counts, each
 //!   output's size and SHA-256, and the **report digest**.
@@ -29,7 +30,7 @@ use fx_core::{Compliance, Date, Digest256, Extractor, Fact, Limits, PathClass};
 use fx_intake::{Config, open_regular, plan_with_threads};
 use fx_packs::Pack;
 use fx_pipeline::{FACTS_FILE, Options, PipelineError, SKIPPED_FILE, Summary, run_with_progress};
-use fx_report::{write_findings_ndjson, write_inventory_csv};
+use fx_report::{write_findings_json, write_findings_ndjson, write_inventory_csv};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -48,8 +49,10 @@ pub const LIMITS: Limits = Limits {
     max_nodes: 1_000_000,
 };
 
-/// Findings written by `scan`.
+/// Findings written by `scan`, one per line.
 pub const FINDINGS_FILE: &str = "findings.ndjson";
+/// The findings document written by `scan` (ADR-0010).
+pub const FINDINGS_JSON_FILE: &str = "findings.json";
 /// The inventory written by `scan`.
 pub const INVENTORY_FILE: &str = "inventory.csv";
 /// The manifest written by `scan`.
@@ -387,7 +390,14 @@ pub fn scan_with_progress(root: &Path, out: &Path, opts: &ScanOptions, progress:
     let out = &dir.real;
     // Every output is created new (create_new below); checking first means a
     // folder holding an earlier scan is refused before any work starts.
-    for name in [FACTS_FILE, SKIPPED_FILE, FINDINGS_FILE, INVENTORY_FILE, MANIFEST_FILE] {
+    for name in [
+        FACTS_FILE,
+        SKIPPED_FILE,
+        FINDINGS_FILE,
+        FINDINGS_JSON_FILE,
+        INVENTORY_FILE,
+        MANIFEST_FILE,
+    ] {
         if std::fs::symlink_metadata(out.join(name)).is_ok() {
             return Err(dir.exists(name));
         }
@@ -416,11 +426,16 @@ pub fn scan_with_progress(root: &Path, out: &Path, opts: &ScanOptions, progress:
     let assessment = assess(|| facts(&facts_path), &packs, &opts.as_of).map_err(|e| run_err("assess")(&e))?;
     let create = |name: &str| dir.create(name).map(BufWriter::new);
     write_findings_ndjson(create(FINDINGS_FILE)?, &assessment.findings).map_err(|e| run_err(FINDINGS_FILE)(&e))?;
+    let head = assessment
+        .document_head(&packs, &opts.as_of)
+        .map_err(|e| run_err(FINDINGS_JSON_FILE)(&e))?;
+    write_findings_json(create(FINDINGS_JSON_FILE)?, &head, &assessment.findings)
+        .map_err(|e| run_err(FINDINGS_JSON_FILE)(&e))?;
     let inventory = write_inventory_csv(create(INVENTORY_FILE)?, facts(&facts_path), &assessment.findings)
         .map_err(|e| run_err(INVENTORY_FILE)(&e))?;
 
     let mut outputs = Vec::new();
-    for name in [FACTS_FILE, SKIPPED_FILE, FINDINGS_FILE, INVENTORY_FILE] {
+    for name in OUTPUTS {
         let (bytes, sha) = hex_sha(&out.join(name))?;
         outputs.push(json!({ "file": name, "bytes": bytes, "sha256": sha }));
     }
@@ -454,7 +469,7 @@ pub fn scan_with_progress(root: &Path, out: &Path, opts: &ScanOptions, progress:
     let canonical = serde_json::to_string(&digested).map_err(|e| run_err("manifest")(&e))?;
     let report_digest = Digest256::of(canonical.as_bytes()).to_hex();
     let manifest = json!({
-        "manifest_version": 1,
+        "manifest_version": MANIFEST_VERSION,
         "digested": digested,
         "report_digest": report_digest,
         "environment": { "threads": opts.threads.get(), "os": std::env::consts::OS },
@@ -502,7 +517,16 @@ const DIGESTED_KEYS: [&str; 8] = [
 ];
 /// The only files a manifest may list: a tampered manifest cannot make
 /// `verify` read anything outside the folder.
-const OUTPUTS: [&str; 4] = [FACTS_FILE, SKIPPED_FILE, FINDINGS_FILE, INVENTORY_FILE];
+const OUTPUTS: [&str; 5] = [
+    FACTS_FILE,
+    SKIPPED_FILE,
+    FINDINGS_FILE,
+    FINDINGS_JSON_FILE,
+    INVENTORY_FILE,
+];
+/// 2 since `findings.json` (ADR-0010); a version 1 manifest lists four
+/// outputs, and is refused rather than misread.
+const MANIFEST_VERSION: u64 = 2;
 
 /// Re-reads the output folder `out` of a scan (see the crate docs).
 /// `expect`, if given, is the report digest recorded when the scan ran.
@@ -520,8 +544,11 @@ pub fn verify(out: &Path, expect: Option<&str>) -> Result<Verification, CliError
     }
     let text = String::from_utf8(bytes).map_err(|e| run_err(MANIFEST_FILE)(&e))?;
     let manifest: Value = serde_json::from_str(&text).map_err(|e| run_err(MANIFEST_FILE)(&e))?;
-    if manifest["manifest_version"] != json!(1) {
-        return Err(run_err(MANIFEST_FILE)(&"manifest_version is not 1"));
+    if manifest["manifest_version"] != json!(MANIFEST_VERSION) {
+        return Err(run_err(MANIFEST_FILE)(&format!(
+            "manifest_version is {}, not {MANIFEST_VERSION}: written by another fx version",
+            manifest["manifest_version"]
+        )));
     }
     let digested = &manifest["digested"];
     let canonical = serde_json::to_string(digested).map_err(|e| run_err(MANIFEST_FILE)(&e))?;

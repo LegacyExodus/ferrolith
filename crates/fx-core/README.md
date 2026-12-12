@@ -8,6 +8,7 @@ The shared contract: every type that crosses a crate boundary.
 | `fact` | `Fact`, `Payload` (`crypto-use`, `dependency`, `certificate`, `protocol-setting`), `Resolved<T>`, `PathClass`, `UsageContext`, `Via`, `Role`, `Step` |
 | `finding` | `Finding`, `Evidence`, `Compliance`, `Route`, `Severity` |
 | `pack` | `PackRecord` and its parts (ADR-0005) |
+| `document` | `FindingsDocument`, `findings.json` (schema 1.3): `as_of`, the packs (`PackRef`), the findings and their denominators (`DocumentCounts`); `DocumentHead` lets a writer stream the findings ([ADR-0010](../../docs/adr/0010-findings-document.md)) |
 | `confidence` | `Confidence`, `UnresolvedReason` (ADR-0001) |
 | `skip` | `SkipRecord`, `SkipReason`, `Outcome`: the `skipped.ndjson` ledger (R12) |
 | `extract` | The `Extractor` trait, `FileInput`, `Limits`, `FactSink` |

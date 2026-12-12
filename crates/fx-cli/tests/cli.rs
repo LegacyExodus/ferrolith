@@ -1,9 +1,10 @@
 //! `fx scan`, `fx explain`, `fx schema` and the exit codes, on the config
 //! probes (QUEUE A-11: the report digest is reproducible).
 
-use fx_cli::{CliError, MANIFEST_FILE, ScanOptions, explain, scan, schema, verify};
-use fx_core::{Date, Digest256};
+use fx_cli::{CliError, FINDINGS_JSON_FILE, MANIFEST_FILE, ScanOptions, explain, scan, schema, verify};
+use fx_core::{Date, Digest256, FindingsDocument};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
@@ -358,7 +359,50 @@ fn verify_finds_every_kind_of_change() {
     let s = scan(&probes(), &out, &opts(2)).expect("scan");
     let v = verify(&out, Some(&s.report_digest)).expect("verify");
     assert!(v.problems.is_empty(), "{:?}", v.problems);
-    assert_eq!((v.outputs, v.report_digest.as_str()), (4, s.report_digest.as_str()));
+    assert_eq!((v.outputs, v.report_digest.as_str()), (5, s.report_digest.as_str()));
+
+    // findings.json (ADR-0010) reads back strictly and agrees with the scan.
+    let doc: FindingsDocument =
+        serde_json::from_slice(&std::fs::read(out.join(FINDINGS_JSON_FILE)).expect("read")).expect("strict read");
+    assert_eq!(doc.check(), Ok(()));
+    assert_eq!(doc.findings, s.assessment.findings);
+    assert_eq!(doc.counts.facts, s.assessment.counts.facts);
+    assert_eq!(
+        doc.counts
+            .rules
+            .iter()
+            .map(|(r, c)| (r.clone(), c.judged))
+            .collect::<BTreeMap<_, _>>(),
+        s.assessment.counts.judged
+    );
+    assert_eq!(doc.as_of.as_str(), "2026-12-11");
+
+    // A changed findings.json is found like any other output.
+    let doc_path = out.join(FINDINGS_JSON_FILE);
+    let doc_bytes = std::fs::read(&doc_path).expect("read");
+    std::fs::write(&doc_path, [&doc_bytes[..], b" "].concat()).expect("write");
+    let v = verify(&out, None).expect("verify");
+    assert!(
+        v.problems
+            .iter()
+            .any(|p| p.starts_with("findings.json: changed since the scan")),
+        "{:?}",
+        v.problems
+    );
+    std::fs::write(&doc_path, &doc_bytes).expect("write");
+
+    // A version 1 manifest lists four outputs: refused, never misread.
+    let path = out.join(MANIFEST_FILE);
+    let original = std::fs::read_to_string(&path).expect("read");
+    assert_eq!(original.matches("\"manifest_version\": 2,").count(), 1);
+    std::fs::write(
+        &path,
+        original.replace("\"manifest_version\": 2,", "\"manifest_version\": 1,"),
+    )
+    .expect("write");
+    let e = verify(&out, None).expect_err("version 1");
+    assert!(e.to_string().contains("manifest_version is 1, not 2"), "{e}");
+    std::fs::write(&path, &original).expect("write");
 
     // A changed manifest field changes the digest its contents give.
     let path = out.join(MANIFEST_FILE);
@@ -393,7 +437,7 @@ fn verify_finds_every_kind_of_change() {
     );
 
     // An output listed under another name, or missing, is reported, and only
-    // the four known outputs are ever opened.
+    // the five known outputs are ever opened.
     std::fs::write(
         &path,
         original.replace("\"file\": \"inventory.csv\"", "\"file\": \"../../secret\""),
