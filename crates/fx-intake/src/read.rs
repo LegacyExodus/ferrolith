@@ -1,6 +1,6 @@
 //! Phase 2: reading one planned file.
 
-use crate::walk::{after_failed_file_open, handle_identity};
+use crate::walk::open_file_for_read;
 use crate::{FileJob, Plan, PlannedFile, classify, record};
 use fx_core::{Digest256, SkipReason, SkipRecord};
 use std::fs::{File, Metadata, OpenOptions};
@@ -26,11 +26,7 @@ impl Plan {
     pub fn read(&self, file: &PlannedFile) -> Result<FileJob, SkipRecord> {
         let skip = |reason| record(file.on_disk(), reason);
         let disk = self.disk_path(file);
-        let (f, md) = open_no_follow(&disk).map_err(|_| skip(after_failed_file_open(&disk)))?;
-        if !md.is_file() {
-            return Err(skip(SkipReason::ChangedDuringScan));
-        }
-        let actual = handle_identity(&f, &md).map_err(|_| skip(SkipReason::Unreadable))?;
+        let (f, actual) = open_file_for_read(&disk).map_err(skip)?;
         if actual != file.identity {
             return Err(skip(SkipReason::ChangedDuringScan));
         }
@@ -84,7 +80,7 @@ fn has_utf16_bom(bytes: &[u8]) -> bool {
 }
 
 #[cfg(unix)]
-fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
+pub(crate) fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
     use std::os::unix::fs::OpenOptionsExt;
     let f = OpenOptions::new()
         .read(true)
@@ -95,7 +91,7 @@ fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
 }
 
 #[cfg(windows)]
-fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
+pub(crate) fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
@@ -117,7 +113,7 @@ fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
+pub(crate) fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
     let f = File::open(path)?;
     let md = f.metadata()?;
     Ok((f, md))

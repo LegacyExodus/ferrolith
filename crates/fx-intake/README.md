@@ -15,7 +15,7 @@ for job in plan.jobs() {
 
 | Phase | What it does | Memory |
 |---|---|---|
-| `plan` | Walks the tree once with an explicit stack, without following links; opens each non-root folder without following links and checks its identity before and after listing it, then sorts | The sorted path list |
+| `plan` | Walks the tree once (parallel across directories and large Windows file batches, without recursion and without following links); opens each non-root folder without following links and checks its identity before and after listing it and reading child identities, then sorts | The sorted path list |
 | `Plan::read` | Opens the file without following links and checks its identity (`(dev, ino)` on Unix, `(volume_serial_number, file_index)` on Windows) matches the planned file; reads it up to the byte budget, digests it with SHA-256 and classifies it | One file |
 
 `Plan::read` takes `&self`, so the pipeline (A-06) can read on several threads if measurement says it helps.
