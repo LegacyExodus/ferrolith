@@ -41,22 +41,22 @@ Non-compliant in production code  10 findings at 4 places
   h5bp/tls/policy_balanced.conf:16  tls-version-below-1.3
   h5bp/tls/policy_strict.conf:43    tls-version-below-1.3
 
-Report      5328682e4d7545e41394f11c1e533fb90df23b4acd125b1b00c4d6c8c9925a12
+Report      c4cec95a6b718741f93879f48ecb97b9c8b189dee23d5bf6e5d35fd3e6ce8791
 Output      ../out/h5bp
 error: policy failed: 10 non-compliant findings in production code
 ```
 
 ## `fx scan`
 
-Writes five files into `--out`:
+Writes six files into `--out`:
 
 | File | What it holds |
 |---|---|
 | `facts.ndjson`, `skipped.ndjson` | The pipeline's facts and skip ledger ([fx-pipeline](../fx-pipeline/README.md)) |
-| `findings.ndjson`, `inventory.csv` | The reports ([fx-report](../fx-report/README.md)) |
+| `findings.ndjson`, `findings.json`, `inventory.csv` | The reports ([fx-report](../fx-report/README.md)); `findings.json` is the one document for other tools ([ADR-0010](../../docs/adr/0010-findings-document.md)) |
 | `manifest.json` | What decided the outputs, and the report digest; written last, so a folder without it holds an incomplete scan |
 
-**The manifest.** Its `digested` object holds the engine version, `as_of`, each pack's id, version, digest and review state (D11), each extractor's id and version, the budgets, the **inputs digest**, the counts, and each output's size and SHA-256. The **report digest** is the SHA-256 of `digested` written as compact JSON with sorted keys; a test recomputes it. The `environment` object (thread count, operating system) sits outside the digest, since resources change speed only (D9).
+**The manifest.** Its `digested` object holds the engine version, `as_of`, each pack's id, version, digest and review state (D11), each extractor's id and version, the budgets, the **inputs digest**, the counts, and each output's size and SHA-256. `manifest_version` is 2 since `findings.json`; `verify` refuses another version. The **report digest** is the SHA-256 of `digested` written as compact JSON with sorted keys; a test recomputes it. The `environment` object (thread count, operating system) sits outside the digest, since resources change speed only (D9).
 
 **The inputs digest** is the SHA-256 of the sorted list of files read, one line each in `sha256sum` form (`<hex>  <path>\n`, raw bytes, relative `/` paths). So the report digest changes when any file read changes, even one that gives no fact.
 

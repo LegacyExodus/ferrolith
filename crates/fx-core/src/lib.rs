@@ -14,6 +14,7 @@ mod macros;
 
 mod algo;
 mod confidence;
+mod document;
 mod error;
 mod extract;
 mod fact;
@@ -28,6 +29,7 @@ mod span;
 
 pub use algo::{ALGORITHMS, Algorithm};
 pub use confidence::{Confidence, UnresolvedReason};
+pub use document::{DocumentCounts, DocumentHead, FindingsDocument, NotJudged, PackRef, RuleCounts, Unsure};
 pub use error::ContractError;
 pub use extract::{DraftStep, ExtractError, Extractor, FactDraft, FactSink, FileInput, LimitKind, Limits};
 pub use fact::{
@@ -37,8 +39,8 @@ pub use fact::{
 pub use finding::{Compliance, Evidence, Finding, FindingDraft, Route, Severity};
 pub use hash::{Digest256, FactId, FindingId, sha256};
 pub use name::{
-    AlgorithmId, ClauseId, ExtractorId, PackageName, PackageVersion, ParamName, ParamText, ProfileId, ProviderId,
-    RuleId, StepId, Symbol, Text, Timestamp,
+    AlgorithmId, ClauseId, ExtractorId, PackId, PackageName, PackageVersion, ParamName, ParamText, ProfileId,
+    ProviderId, RuleId, StepId, Symbol, Text, Timestamp,
 };
 pub use pack::{AppliesTo, BitsRange, Date, Effect, Milestone, PackRecord, PackVersion, Reviewer, SourceRef};
 pub use path::RelPath;
@@ -51,7 +53,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 ///
 /// An additive change (a new optional field or a new enum value) bumps the
 /// minor number. Anything else bumps the major number (ADR-0007).
-pub const SCHEMA_VERSION: &str = "1.2";
+pub const SCHEMA_VERSION: &str = "1.3";
 
 /// The `schema_version` field. It always writes [`SCHEMA_VERSION`].
 ///
