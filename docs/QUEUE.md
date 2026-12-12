@@ -122,7 +122,7 @@ From [audits/2026-12-11-gemini-blind.md](audits/2026-12-11-gemini-blind.md), whe
 | A-58 | Docs and CI from the audit: the stale claims of GA-33; `cargo-deny` and `osv-scanner` pinned by version (GA-33, GA-35) | — | crate READMEs, `docs/`, `Cargo.toml`, `crates/fx-core/src/lib.rs`, `.github/workflows/ci.yml` | Each claim rechecked against a run | ready |
 | A-59 | Mutation reruns on `fx-assess` and `fx-x509`: no surviving mutant that changes behaviour; the hollow hostile tests made real (GA-31) | A-42, A-46, A-47, A-49, A-50, A-52 | the `tests/` of `fx-assess`, `fx-x509`, `fx-deps`, `fx-config` | Each survivor listed with why it is equivalent | ready |
 | A-60 | Prefilter: acronym and digit boundaries and the missing terms, before A-25 wires it (GA-34) | — | `crates/fx-vocab` | A probe per term | ready |
-| A-61 | TLS 1.3 integrity-only suites (`TLS_SHA256_SHA256`, `TLS_SHA384_SHA384`, RFC 9150; in OpenSSL's suite table at `fc9cc24`) as facts: a hash and no encryption. Listed `unsupported-syntax` today; found during A-45 | — | `crates/fx-config`, `crates/fx-core/src/algo.rs` | A probe per suite; the assessment sees no encryption | ready |
+| A-61 | TLS 1.3 integrity-only suites (`TLS_SHA256_SHA256`, `TLS_SHA384_SHA384`, RFC 9150; in OpenSSL's suite table at `fc9cc24`) as facts: a hash and no encryption. Listed `unsupported-syntax` today; found during A-45 | — | `crates/fx-config`, `crates/fx-core/src/algo.rs` | A probe per suite; the assessment sees no encryption | claimed |
 
 ## 4. Track B: extractors, corpus, evidence
 
