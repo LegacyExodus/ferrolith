@@ -535,15 +535,18 @@ fn a_stop_on_a_long_nfd_path_is_listed_and_the_run_goes_on() {
 #[test]
 fn the_inputs_digest_is_the_sha256sum_list_of_the_files_read() {
     let s = Scratch::new("inputs");
-    // Written out of order, one in a folder, one with CRLF (digests use raw bytes, D5).
+    // Written out of order, one in a folder, one text file with CRLF (digested
+    // over the LF text view, D5), and one binary file (digested raw).
     s.write("b.txt", b"second\r\n");
     s.write("a/z.txt", b"first\n");
     s.write("a.txt", b"");
+    s.write("c.bin", b"\x00\r\n");
     let p = s.plan();
     let (summary, _, _) = scan(&s, &p, &extractors(), &options(4, 1, 1, 2));
     let line = |bytes: &[u8], path: &str| format!("{}  {path}\n", Digest256::of(bytes).to_hex());
-    let list = line(b"", "a.txt") + &line(b"first\n", "a/z.txt") + &line(b"second\r\n", "b.txt");
-    assert_eq!(summary.read, 3);
+    let list =
+        line(b"", "a.txt") + &line(b"first\n", "a/z.txt") + &line(b"second\n", "b.txt") + &line(b"\x00\r\n", "c.bin");
+    assert_eq!(summary.read, 4);
     assert_eq!(summary.inputs, Digest256::of(list.as_bytes()));
 }
 
@@ -558,6 +561,32 @@ fn progress_counts_every_planned_file_once() {
     let summary = run_with_progress(&p, &extractors(), &options(4, 1, 1, 2), &s.out(), &done).expect("run");
     assert_eq!(done.into_inner(), summary.planned);
     assert_eq!(summary.planned, 40);
+}
+
+#[test]
+fn a56_lf_and_crlf_trees_give_one_inputs_digest_while_binary_stays_raw() {
+    let lf = Scratch::new("a56-lf");
+    lf.write("nginx.conf", b"server {\n    ssl_protocols TLSv1.2;\n}\n");
+    lf.write("cert.bin", b"\x00\r\nbinary");
+    let crlf = Scratch::new("a56-crlf");
+    crlf.write("nginx.conf", b"server {\r\n    ssl_protocols TLSv1.2;\r\n}\r\n");
+    crlf.write("cert.bin", b"\x00\r\nbinary");
+    let bin_lf = Scratch::new("a56-bin-lf");
+    bin_lf.write("nginx.conf", b"server {\n    ssl_protocols TLSv1.2;\n}\n");
+    bin_lf.write("cert.bin", b"\x00\nbinary");
+
+    let o = options(2, 1 << 20, 64 << 20, 64);
+    let (s_lf, f_lf, sk_lf) = scan(&lf, &lf.plan(), &extractors(), &o);
+    let (s_crlf, f_crlf, sk_crlf) = scan(&crlf, &crlf.plan(), &extractors(), &o);
+    let (s_bin_lf, _, _) = scan(&bin_lf, &bin_lf.plan(), &extractors(), &o);
+
+    assert_eq!(f_lf, f_crlf);
+    assert_eq!(sk_lf, sk_crlf);
+    assert_eq!(s_lf.inputs, s_crlf.inputs, "LF and CRLF text checkouts give one digest");
+    assert_ne!(
+        s_lf.inputs, s_bin_lf.inputs,
+        "binary files are hashed raw, never CRLF-normalized"
+    );
 }
 
 /// A-54 (audit GA-17): UTF-16 BOM files land in `skipped.ndjson` with
