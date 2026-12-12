@@ -17,7 +17,7 @@ mod walk;
 
 pub use class::{HEAD_BYTES, classify};
 pub use read::open_regular;
-pub use walk::plan;
+pub use walk::{plan, plan_with_threads};
 
 use fx_core::{Digest256, FileInput, PathClass, RelPath, SkipReason, SkipRecord};
 use std::borrow::Cow;
