@@ -267,6 +267,7 @@ pub fn run_with_progress(
     )?;
     spilled.skips.extend_from_slice(plan.skipped());
     spilled.skips.sort();
+    drop_notices_for_skipped(&mut spilled.skips);
     write_skips(&spilled.skips, output.take_skipped(), &output.skipped)?;
     output.done = true;
 
@@ -294,10 +295,31 @@ fn count(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 
+/// Removes any `case-collision` (`Outcome::Scanned`) notice for a path that
+/// also has an `Outcome::Skipped` record (e.g. a planned file that grew past
+/// the byte cap or vanished during `Plan::read`, audit GA-29).
+fn drop_notices_for_skipped(skips: &mut Vec<SkipRecord>) {
+    let skipped_paths: std::collections::BTreeSet<String> = skips
+        .iter()
+        .filter(|r| r.outcome == Outcome::Skipped)
+        .map(|r| r.path.as_str().to_owned())
+        .collect();
+    if skipped_paths.is_empty() {
+        return;
+    }
+    skips.retain(|r| !(r.reason == SkipReason::CaseCollision && skipped_paths.contains(r.path.as_str())));
+}
+
 fn write_skips(skips: &[SkipRecord], file: fs::File, path: &Path) -> Result<(), PipelineError> {
     let mut w = io::BufWriter::new(file);
     for record in skips {
-        serde_json::to_writer(&mut w, record).map_err(|e| PipelineError::Contract(e.to_string()))?;
+        serde_json::to_writer(&mut w, record).map_err(|e| {
+            if e.is_io() {
+                output_error(path)(io::Error::from(e))
+            } else {
+                PipelineError::Contract(e.to_string())
+            }
+        })?;
         w.write_all(b"\n").map_err(output_error(path))?;
     }
     w.flush().map_err(output_error(path))
@@ -368,5 +390,59 @@ impl Drop for Output {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fx_core::SkipReason;
+
+    #[test]
+    fn a55_write_skips_reports_io_errors_as_output_not_contract() {
+        let dir = std::env::temp_dir().join(format!("fx-pipeline-a55-io-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create dir");
+        let path = dir.join("readonly.ndjson");
+        fs::write(&path, b"").expect("create file");
+        // Open read-only so writing > 8 KiB forces BufWriter to flush inside
+        // `serde_json::to_writer` and fail with an OS I/O error.
+        let ro = fs::File::open(&path).expect("open read-only");
+        let skips: Vec<SkipRecord> = (0..300)
+            .map(|i| SkipRecord::new(format!("dir/file-{i:04}.txt"), SkipReason::TooLarge, None).expect("record"))
+            .collect();
+        let err = write_skips(&skips, ro, &path).expect_err("read-only handle must fail");
+        let _ = fs::remove_dir_all(&dir);
+        assert!(
+            matches!(err, PipelineError::Output { .. }),
+            "expected PipelineError::Output, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn a55_drop_notices_for_skipped_keeps_partial_and_drops_skipped() {
+        use fx_core::ExtractorId;
+        let mut skips = vec![
+            SkipRecord::new("A.txt", SkipReason::CaseCollision, None).expect("notice"),
+            SkipRecord::new("A.txt", SkipReason::TooLarge, None).expect("skip"),
+            SkipRecord::new("a.txt", SkipReason::CaseCollision, None).expect("notice"),
+            SkipRecord::new(
+                "a.txt",
+                SkipReason::Malformed,
+                Some(ExtractorId::new("deps-npm").expect("id")),
+            )
+            .expect("partial"),
+        ];
+        skips.sort();
+        drop_notices_for_skipped(&mut skips);
+        let got: Vec<(&str, SkipReason)> = skips.iter().map(|r| (r.path.as_str(), r.reason)).collect();
+        assert_eq!(
+            got,
+            [
+                ("A.txt", SkipReason::TooLarge),
+                ("a.txt", SkipReason::Malformed),
+                ("a.txt", SkipReason::CaseCollision),
+            ]
+        );
     }
 }
