@@ -94,6 +94,9 @@ pub const ALGORITHMS: &[Algorithm] = &[
     alg("ml-kem-1024", "ml-kem", &[Ke], false),
     alg("ml-kem-512", "ml-kem", &[Ke], false),
     alg("ml-kem-768", "ml-kem", &[Ke], false),
+    // No encryption: the NULL "cipher" of a suite that only authenticates
+    // (TLS 1.3 integrity-only suites, RFC 9150; schema 1.2, for QUEUE A-61).
+    alg("null-cipher", "null-cipher", &[Sym], false),
     alg("pbkdf2", "pbkdf2", &[Kdf], false),
     alg("poly1305", "poly1305", &[Mac], false),
     alg("rc2", "rc2", &[Sym], false),

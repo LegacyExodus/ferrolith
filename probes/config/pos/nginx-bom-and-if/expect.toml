@@ -1,0 +1,6 @@
+# Leading UTF-8 BOM, `)` after a closing quote in `if (...)`, and OpenSSL
+# `Protocol` with `+` entries after `-ALL`.
+facts = [
+  { setting = "versions", values = ["tls1.0"], symbol = "ssl_protocols", line = 3 },
+  { setting = "versions", values = ["tls1.2"], symbol = "ssl_conf_command", line = 4 },
+]

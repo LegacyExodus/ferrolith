@@ -44,6 +44,7 @@
 mod cert;
 mod curves;
 mod der;
+mod name;
 mod oids;
 mod pem;
 
@@ -53,7 +54,7 @@ use fx_core::{
     ExtractError, Extractor, ExtractorId, FactDraft, FactSink, FileInput, LimitKind, Limits, ParamName, ParamText,
     ParamValue, Payload, Resolved, Role, StepId, Timestamp, UnresolvedReason, UsageContext, Via,
 };
-use oids::{Hash, Key, Signature};
+use oids::{Hash, Key, RsaUse, Signature};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -66,10 +67,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[&X509Cert];
 
 /// File extensions that hold one DER certificate when the file is binary.
 const DER_NAMES: [&str; 4] = [".der", ".cer", ".crt", ".cert"];
-
-fn contains(hay: &[u8], needle: &[u8]) -> bool {
-    hay.windows(needle.len()).any(|w| w == needle)
-}
 
 impl Extractor for X509Cert {
     fn id(&self) -> ExtractorId {
@@ -85,9 +82,7 @@ impl Extractor for X509Cert {
     /// binary file named like a certificate that starts as DER does.
     fn accepts(&self, file: &FileInput<'_>) -> bool {
         if file.is_text() {
-            return pem::LABELS
-                .iter()
-                .any(|l| contains(file.bytes(), format!("-----BEGIN {l}-----").as_bytes()));
+            return pem::has_certificate(file.bytes());
         }
         let name = file
             .path()
@@ -106,10 +101,11 @@ impl Extractor for X509Cert {
         }
         let mut budget = limits.max_nodes;
         let max = usize::try_from(limits.max_bytes).unwrap_or(usize::MAX);
-        // The first problem, reported once every certificate has been read.
+        // The first problem in the file, reported once every certificate has
+        // been read.
         let mut first_bad: Option<usize> = None;
         let mut note = |at: usize| {
-            first_bad.get_or_insert(at);
+            first_bad = Some(first_bad.map_or(at, |b| b.min(at)));
         };
         if sink.file().is_text() {
             // PEM is ASCII: the file's other bytes, in any encoding, never stop the reader.
@@ -214,9 +210,11 @@ fn emit(
             basic_constraints: c
                 .basic_constraints
                 .map(|(ca, path_len)| BasicConstraints { ca, path_len }),
-            self_issued: der.get(c.issuer.clone()) == der.get(c.subject.clone()),
+            self_issued: name::equal(der, &c.issuer, &c.subject),
             mtc_proof: sig == oids::MTC_PROOF,
             mtc_authority: c.mtc_authority,
+            version: c.version,
+            self_signed: Some(likely_self_signed(der, c) && signed_by_its_own_kind(der, c)),
         });
         w.push(sink, payload, Confidence::Proven, "certificate")?;
     }
@@ -263,25 +261,38 @@ impl Writer {
         role: Resolved<Role>,
         key_bits: Option<u64>,
     ) -> Result<(), ExtractError> {
-        self.used_as(sink, field, algorithm, role, key_bits, Confidence::Proven)
+        self.used_as(
+            sink,
+            field,
+            algorithm,
+            role,
+            Confidence::Proven,
+            key_bits.map(Extra::KeyBits),
+        )
     }
 
-    /// As [`Writer::used`], with `confidence` for a known algorithm:
-    /// `Inferred` when the reader ties the use to a key it did not see sign.
+    /// As [`Writer::used`], with `confidence` for a known algorithm
+    /// (`Inferred` when the reader ties the use to a key it did not see sign).
     fn used_as(
         &self,
         sink: &mut FactSink<'_>,
         field: &str,
         algorithm: Result<&str, (UnresolvedReason, &str, &str)>,
         role: Resolved<Role>,
-        key_bits: Option<u64>,
         confidence: Confidence,
+        extra: Option<Extra<'_>>,
     ) -> Result<(), ExtractError> {
         let mut params = BTreeMap::new();
         params.insert(param("cert-sha256"), text(&self.hex));
         params.insert(param("cert-field"), text(field));
-        if let Some(bits) = key_bits {
-            params.insert(param("key-bits"), known(ParamValue::Int(bits)));
+        match extra {
+            Some(Extra::KeyBits(bits)) => {
+                params.insert(param("key-bits"), known(ParamValue::Int(bits)));
+            }
+            Some(Extra::Curve(oid)) => {
+                params.insert(param("curve"), text(oid));
+            }
+            None => {}
         }
         let (algorithm, confidence) = match algorithm {
             Ok(id) => (
@@ -376,10 +387,24 @@ fn subject_key(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Res
         None => Resolved::known(default, Via::Structure, Confidence::Inferred)
             .expect("an inferred value is a valid resolution"),
     };
+    // A key whose OID limits it to `may`: keyUsage naming another role is
+    // unresolved, as for a role the algorithm cannot play (audit GA-15).
+    let within = |may: &[Role], default: Role| match stated {
+        Some(Some(r)) if !may.contains(&r) => Resolved::unknown(UnresolvedReason::Ambiguous),
+        Some(_) | None => role_of(default),
+    };
     match kind {
-        Key::Rsa => {
+        Key::Rsa(limit) => {
             let bits = rsa_modulus_bits(der, &c.key);
-            w.used(sink, FIELD, Ok("rsa"), role_of(Role::DigitalSignature), bits)
+            let role = match limit {
+                RsaUse::Any => role_of(Role::DigitalSignature),
+                RsaUse::Sign => within(&[Role::DigitalSignature], Role::DigitalSignature),
+                RsaUse::Transport => within(
+                    &[Role::KeyEstablishment, Role::AsymmetricEncryption],
+                    Role::KeyEstablishment,
+                ),
+            };
+            w.used(sink, FIELD, Ok("rsa"), role, bits)
         }
         Key::Dsa => {
             let bits = c.key_alg.params.as_ref().and_then(|p| first_integer_bits(der, p));
@@ -389,8 +414,9 @@ fn subject_key(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Res
             let bits = c.key_alg.params.as_ref().and_then(|p| first_integer_bits(der, p));
             w.used(sink, FIELD, Ok("dh"), known(Role::KeyEstablishment), bits)
         }
-        Key::Ec => {
-            let agreement = matches!(stated, Some(Some(Role::KeyEstablishment)));
+        Key::Ec | Key::EcDh => {
+            // id-ecDH is for agreement whatever keyUsage says, as dhpublicnumber is.
+            let agreement = kind == Key::EcDh || matches!(stated, Some(Some(Role::KeyEstablishment)));
             let (family, role) = if agreement {
                 ("ecdh", known(Role::KeyEstablishment))
             } else {
@@ -399,12 +425,25 @@ fn subject_key(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Res
             match ec_curve(der, c.key_alg.params.as_ref()) {
                 EcCurve::Registry(curve) => w.used(sink, FIELD, Ok(&format!("{family}-{curve}")), role, None),
                 EcCurve::Other => w.used(sink, FIELD, Ok(family), role, None),
-                EcCurve::UnknownOid(oid) => w.used(
+                // An SM2-curve key signs with SM2, not ECDSA (GB/T 32918): unresolved.
+                EcCurve::UnknownOid(oid) if oid == SM2_CURVE => w.used(
                     sink,
                     FIELD,
                     Err((UnresolvedReason::UnknownOid, "oid", &oid)),
                     role,
                     None,
+                ),
+                // Any other named curve the registry lacks (secp224r1, P-192,
+                // the binary curves): the generic id, which a1-flag-curves
+                // judges, never compliant (ADR-0009 §2), with the curve's OID
+                // (audit GA-13).
+                EcCurve::UnknownOid(oid) => w.used_as(
+                    sink,
+                    FIELD,
+                    Ok(family),
+                    role,
+                    Confidence::Proven,
+                    Some(Extra::Curve(&oid)),
                 ),
                 EcCurve::Unreadable => w.used(
                     sink,
@@ -450,7 +489,7 @@ fn signature(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Resul
         ),
         Some(Signature::Known(alg, hash)) => {
             match own_curve(der, c, alg) {
-                Some(id) => w.used_as(sink, FIELD, Ok(&id), signing(), None, Confidence::Inferred)?,
+                Some(id) => w.used_as(sink, FIELD, Ok(&id), signing(), Confidence::Inferred, None)?,
                 None => w.used(sink, FIELD, Ok(alg), signing(), None)?,
             }
             let hashing = || known(Role::Hash);
@@ -495,11 +534,11 @@ fn signature(sink: &mut FactSink<'_>, w: &Writer, der: &[u8], c: &Cert) -> Resul
 /// number; its first directoryName at the issuer). The signature algorithm
 /// must also match the key ([`own_curve`]). A malformed key identifier, of
 /// either kind, makes OpenSSL mark the certificate invalid, so it is never
-/// self-signed. Stricter than OpenSSL in one way: names compare byte for
-/// byte, not canonically.
+/// self-signed. Names compare canonically, as OpenSSL compares them
+/// ([`name::equal`]).
 fn likely_self_signed(der: &[u8], c: &Cert) -> bool {
     let same = |a: &Range<usize>, b: &Range<usize>| der.get(a.clone()) == der.get(b.clone());
-    if !same(&c.issuer, &c.subject) {
+    if !name::equal(der, &c.issuer, &c.subject) {
         return false;
     }
     let subject_key_id = match &c.subject_key_id {
@@ -517,8 +556,38 @@ fn likely_self_signed(der: &[u8], c: &Cert) -> bool {
             };
             key_id
                 && serial.as_ref().is_none_or(|s| same(s, &c.serial))
-                && issuer.as_ref().is_none_or(|n| same(n, &c.issuer))
+                && issuer.as_ref().is_none_or(|n| name::equal(der, n, &c.issuer))
         }
+    }
+}
+
+/// The rest of OpenSSL's `EXFLAG_SS` (`check_sig_alg_match`, v3_purp.c at
+/// fc9cc249): the signature algorithm is one the subject key's kind makes.
+/// An RSA key signs PKCS #1 v1.5 or RSASSA-PSS; a key limited to RSASSA-PSS
+/// (id-RSASSA-PSS and the SHAKE OIDs) signs only RSASSA-PSS; EC, DSA and the
+/// algorithms whose OID names the key (Ed25519, ML-DSA, …) sign their own.
+/// An id-ecDH or RSAES-OAEP key never signs. An EC key on the SM2 curve is
+/// OpenSSL's `SM2` key, so it signs SM2-with-SM3 only, which no other key
+/// does. Unlike OpenSSL, a key OpenSSL 3.5.9 cannot decode (HSS, XMSS) still
+/// counts when the OIDs agree.
+fn signed_by_its_own_kind(der: &[u8], c: &Cert) -> bool {
+    const PSS: [&str; 3] = ["1.2.840.113549.1.1.10", "1.3.6.1.5.5.7.6.30", "1.3.6.1.5.5.7.6.31"];
+    let sm2_key = matches!(oids::key(&c.key_alg.oid), Some(Key::Ec))
+        && ec_curve(der, c.key_alg.params.as_ref()) == EcCurve::UnknownOid(SM2_CURVE.to_owned());
+    if c.signature.oid == SM2_WITH_SM3 {
+        return sm2_key;
+    }
+    let (Some(Signature::Known(signer, _)), Some(key)) = (oids::signature(&c.signature.oid), oids::key(&c.key_alg.oid))
+    else {
+        return false;
+    };
+    match key {
+        Key::Rsa(RsaUse::Any) => signer == "rsa",
+        Key::Rsa(RsaUse::Sign) => signer == "rsa" && PSS.contains(&c.signature.oid.as_str()),
+        Key::Ec => signer == "ecdsa" && !sm2_key,
+        Key::Dsa => signer == "dsa",
+        Key::Fixed(id) => signer == id,
+        Key::Rsa(RsaUse::Transport) | Key::EcDh | Key::Dh => false,
     }
 }
 
@@ -538,9 +607,24 @@ fn own_curve(der: &[u8], c: &Cert, signature: &str) -> Option<String> {
     match (oids::key(&c.key_alg.oid)?, ec_curve(der, c.key_alg.params.as_ref())) {
         (Key::Ec, EcCurve::Registry(curve)) => Some(format!("ecdsa-{curve}")),
         (Key::Ec, EcCurve::Other | EcCurve::UnknownOid(_) | EcCurve::Unreadable)
-        | (Key::Rsa | Key::Dsa | Key::Dh | Key::Fixed(_), _) => None,
+        | (Key::EcDh | Key::Rsa(_) | Key::Dsa | Key::Dh | Key::Fixed(_), _) => None,
     }
 }
+
+/// The one parameter a use may carry beyond its certificate and field.
+#[derive(Clone, Copy, Debug)]
+enum Extra<'a> {
+    /// The key's size in bits.
+    KeyBits(u64),
+    /// A generic EC id's namedCurve, by OID (audit GA-13).
+    Curve(&'a str),
+}
+
+/// The SM2 curve (GB/T 32918; OpenSSL's `SM2`, objects.txt).
+const SM2_CURVE: &str = "1.2.156.10197.1.301";
+
+/// SM2-with-SM3 (GB/T 32918; OpenSSL's `SM2-with-SM3`, obj_xref.txt: sm3, sm2).
+const SM2_WITH_SM3: &str = "1.2.156.10197.1.501";
 
 /// An EC key's curve, from its parameters (RFC 5480 §2.1.1).
 #[derive(Debug, PartialEq, Eq)]
@@ -721,7 +805,7 @@ fn first_integer_bits(der: &[u8], params: &der::Tlv) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::cert::{Alg, AuthorityKeyId, Cert, SubjectKeyId};
-    use super::likely_self_signed;
+    use super::{likely_self_signed, signed_by_its_own_kind};
     use std::ops::Range;
 
     /// Names, serial numbers and key identifiers as ranges of one buffer:
@@ -757,7 +841,47 @@ mod tests {
             mtc_authority: false,
             subject_key_id: skid.map(SubjectKeyId::Read),
             authority_key_id: akid,
+            version: Some(3),
         }
+    }
+
+    /// `check_sig_alg_match` (v3_purp.c at fc9cc249): the signature must be
+    /// one the key's kind makes; an RSA key also signs RSASSA-PSS, a PSS-only
+    /// key signs nothing else, and a key that cannot sign never matches.
+    #[test]
+    fn a_self_signed_signature_fits_its_key() {
+        const RSA: &str = "1.2.840.113549.1.1.1";
+        const PSS: &str = "1.2.840.113549.1.1.10";
+        const RSA_SHA256: &str = "1.2.840.113549.1.1.11";
+        const OAEP: &str = "1.2.840.113549.1.1.7";
+        const EC: &str = "1.2.840.10045.2.1";
+        const ECDH: &str = "1.3.132.1.12";
+        const ECDSA_SHA256: &str = "1.2.840.10045.4.3.2";
+        const DSA: &str = "1.2.840.10040.4.1";
+        const DSA_SHA256: &str = "2.16.840.1.101.3.4.3.2";
+        const ED25519: &str = "1.3.101.112";
+        const ED448: &str = "1.3.101.113";
+        let fits = |sig: &str, key: &str| {
+            let mut c = cert(SUBJECT, None, None);
+            c.signature.oid = sig.into();
+            c.key_alg.oid = key.into();
+            signed_by_its_own_kind(BYTES, &c)
+        };
+        assert!(fits(RSA_SHA256, RSA));
+        assert!(fits(PSS, RSA), "an RSA key signs RSASSA-PSS");
+        assert!(fits(PSS, PSS));
+        assert!(!fits(RSA_SHA256, PSS), "a PSS-only key signs only PSS");
+        assert!(!fits(RSA_SHA256, OAEP), "an OAEP key never signs");
+        assert!(fits(ECDSA_SHA256, EC));
+        assert!(!fits(ECDSA_SHA256, ECDH), "an id-ecDH key never signs");
+        assert!(!fits(ECDSA_SHA256, RSA));
+        assert!(!fits(RSA_SHA256, EC));
+        assert!(fits(DSA_SHA256, DSA));
+        assert!(!fits(ECDSA_SHA256, DSA));
+        assert!(fits(ED25519, ED25519));
+        assert!(!fits(ED25519, ED448));
+        assert!(!fits("1.2.3.4", RSA), "an unknown signature");
+        assert!(!fits(RSA_SHA256, "1.2.3.4"), "an unknown key");
     }
 
     fn akid(
@@ -766,6 +890,32 @@ mod tests {
         serial: Option<Range<usize>>,
     ) -> Option<AuthorityKeyId> {
         Some(AuthorityKeyId::Read { key_id, issuer, serial })
+    }
+
+    /// `X509_check_akid` compares the authority's issuer name with
+    /// `X509_NAME_cmp`, so a name equal only canonically still matches.
+    #[test]
+    fn the_authority_issuer_name_compares_canonically() {
+        // Four Names of one RDN, O = "MY", "MY", "my", "mz"; then a serial.
+        let name = |v: &[u8; 2]| {
+            [
+                0x30, 0x0d, 0x31, 0x0b, 0x30, 0x09, 0x06, 0x03, 0x55, 0x04, 0x0a, 0x0c, 0x02, v[0], v[1],
+            ]
+        };
+        let bytes: Vec<u8> = [name(b"MY"), name(b"MY"), name(b"my"), name(b"mz")]
+            .concat()
+            .into_iter()
+            .chain(*b"1234")
+            .collect();
+        let ss = |akid_issuer: Range<usize>| {
+            let mut c = cert(15..30, None, akid(None, Some(akid_issuer), Some(60..64)));
+            c.subject = 0..15;
+            c.serial = 60..64;
+            likely_self_signed(&bytes, &c)
+        };
+        assert!(ss(15..30), "the same bytes");
+        assert!(ss(30..45), "equal canonically");
+        assert!(!ss(45..60), "another name");
     }
 
     /// Each condition of OpenSSL's `EXFLAG_SS` test (v3_purp.c, fc9cc249),

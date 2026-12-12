@@ -1,0 +1,7 @@
+# Double-quoted `\"` escapes parse; `name curves` skips `curves` as `name`'s
+# value; `server-template` is read alongside `server` and `default-server`.
+facts = [
+  { setting = "min-version", values = ["tls1.0"], symbol = "ssl-min-ver", line = 3 },
+  { algorithm = "x25519", name = "X25519", symbol = "curves", position = 1, line = 6 },
+  { setting = "min-version", values = ["tls1.0"], symbol = "ssl-min-ver", line = 6 },
+]

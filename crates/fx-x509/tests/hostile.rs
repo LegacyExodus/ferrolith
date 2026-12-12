@@ -121,6 +121,13 @@ fn a_broken_block_is_listed_and_the_others_are_read() {
         run("a.pem", not_der.as_bytes(), &LIMITS),
         Err(ExtractError::Malformed { at: 0 })
     );
+    // A stray BEGIN before a broken block: listed at the first in the file,
+    // though the broken block is found first.
+    let stray = format!("-----BEGIN CERTIFICATE-----\n{broken}{good}");
+    assert_eq!(
+        run("a.pem", stray.as_bytes(), &LIMITS),
+        Err(ExtractError::Malformed { at: 0 })
+    );
     // A BEGIN with no END after a good block.
     let open = format!("{good}-----BEGIN CERTIFICATE-----\nAAAA\n");
     assert_eq!(
@@ -198,7 +205,7 @@ fn param(params: &std::collections::BTreeMap<ParamName, Resolved<ParamValue>>, k
 }
 
 /// One line per use, sorted: the field, the algorithm or `?reason`, the role or
-/// `?`, then the `oid` and `key-bits` parameters when present.
+/// `?`, then the `oid`, `curve` and `key-bits` parameters when present.
 fn uses(facts: &[Fact]) -> Vec<String> {
     let mut lines: Vec<String> = facts
         .iter()
@@ -218,7 +225,7 @@ fn uses(facts: &[Fact]) -> Vec<String> {
                 algorithm,
                 u.role.value.map_or("?", |r| r.as_str()).to_owned(),
             ];
-            for key in ["oid", "key-bits"] {
+            for key in ["oid", "curve", "key-bits"] {
                 line.extend(param(&u.params, key).map(|v| format!("{key}={v}")));
             }
             Some(line.join(" "))
@@ -368,6 +375,171 @@ fn unused_bits_and_a_negative_modulus_are_not_read() {
     assert_eq!(
         ok_uses("dsa-negative-p.der")[2],
         "subject-public-key dsa digital-signature"
+    );
+}
+
+/// GA-27: OIDs of algorithms the registry holds, each checked in its RFC
+/// (RFC 5480 §2.1.2, RFC 4055 §4.1, RFC 8692 §3, RFC 9802 §4) and read by
+/// OpenSSL 3.5.9 (`gen-x509-oids-a52.mjs` prints its verdicts).
+#[test]
+fn registry_algorithms_are_read_by_every_oid_their_rfcs_give() {
+    // id-ecDH restricts an EC key to key agreement; it cannot sign, so the
+    // certificate's ECDSA signature keeps the generic id.
+    assert_eq!(
+        ok_uses("oid-ecdh.der"),
+        [
+            "signature ecdsa digital-signature",
+            "signature sha-256 hash",
+            "subject-public-key ecdh-p256 key-establishment"
+        ]
+    );
+    // id-ecMQV: the registry names no MQV, so the key is unresolved, kept.
+    assert_eq!(
+        ok_uses("oid-ecmqv.der")[2],
+        "subject-public-key ?unknown-oid ? oid=1.3.132.1.13"
+    );
+    // id-RSAES-OAEP: key transport or encryption only (RFC 4055 §1.2);
+    // id-RSASSA-PSS: signatures only. keyUsage naming another role is
+    // unresolved, as GA-15 has it for Ed25519.
+    for (name, want) in [
+        ("oid-oaep-keyenc.der", "rsa key-establishment key-bits=2048"),
+        ("oid-oaep-bare.der", "rsa key-establishment key-bits=3072"),
+        ("oid-oaep-dataenc.der", "rsa asymmetric-encryption key-bits=2048"),
+        ("oid-oaep-sign.der", "rsa ? key-bits=2048"),
+        ("oid-pss-keyenc.der", "rsa ? key-bits=2048"),
+    ] {
+        assert_eq!(ok_uses(name)[2], format!("subject-public-key {want}"), "{name}");
+    }
+    // id-ecDH is for agreement whatever keyUsage says, as dhpublicnumber is.
+    assert_eq!(
+        ok_uses("oid-ecdh-sign.der")[2],
+        "subject-public-key ecdh-p256 key-establishment"
+    );
+    assert_eq!(
+        ok_uses("oid-pss-shake256.der"),
+        [
+            "signature rsa digital-signature",
+            "signature shake256 hash",
+            "subject-public-key rsa digital-signature key-bits=3072"
+        ]
+    );
+    for (name, hash) in [
+        ("oid-ecdsa-shake128.der", "shake128"),
+        ("oid-ecdsa-shake256.der", "shake256"),
+    ] {
+        assert_eq!(
+            ok_uses(name),
+            [
+                "signature ecdsa-p256 digital-signature".to_owned(),
+                format!("signature {hash} hash"),
+                "subject-public-key ecdsa-p256 digital-signature".to_owned()
+            ],
+            "{name}"
+        );
+    }
+    for (name, id) in [
+        ("oid-hss.der", "hss"),
+        ("oid-xmss.der", "xmss"),
+        ("oid-xmss-mt.der", "xmss-mt"),
+    ] {
+        assert_eq!(
+            ok_uses(name),
+            [
+                format!("signature {id} digital-signature"),
+                format!("subject-public-key {id} digital-signature")
+            ],
+            "{name}"
+        );
+    }
+}
+
+/// GA-27: an OID arc may be any size (ITU-T X.667's `2.25.<UUID>` is 128
+/// bits); OpenSSL prints both of these. An unknown key algorithm is
+/// unresolved and the certificate is read.
+#[test]
+fn an_oid_arc_of_any_size_is_read() {
+    for (name, oid) in [
+        ("oid-uuid-key.der", "2.25.329800735698586629295641978511506172918"),
+        (
+            "oid-arc-200-bits.der",
+            "2.25.1606938044258990275541962092341162602522202993782792835301376",
+        ),
+    ] {
+        assert_eq!(
+            ok_uses(name),
+            [
+                "signature ed25519 digital-signature".to_owned(),
+                format!("subject-public-key ?unknown-oid ? oid={oid}")
+            ],
+            "{name}"
+        );
+    }
+}
+
+/// GA-14, GA-24 (schema 1.2): the version and OpenSSL's likely-self-signed
+/// test, as OpenSSL 3.5.9 decides them (`oracle-x509-a49.mjs`: `x509 -text`,
+/// and `verify` with an empty store, where error 18 means EXFLAG_SS). The
+/// rollover CA is self-issued but signed by its old key, and the mismatch
+/// certificate's signature cannot be its own key's: neither is self-signed.
+/// OpenSSL made both (`gen-x509-roots-a49.mjs`).
+#[test]
+fn self_signed_is_openssls_test_not_equal_names() {
+    let cert = |name: &str| {
+        let facts = hostile(name).expect("reads");
+        let mut certs = facts.iter().filter_map(|f| match &f.payload {
+            Payload::Certificate(c) => Some((
+                c.self_issued,
+                c.version,
+                c.self_signed,
+                c.basic_constraints.map(|b| b.ca),
+            )),
+            Payload::CryptoUse(_) | Payload::Dependency(_) | Payload::ProtocolSetting(_) => None,
+        });
+        let one = certs.next().expect("a certificate");
+        assert!(certs.next().is_none(), "{name}: one certificate");
+        one
+    };
+    assert_eq!(cert("root-rollover.der"), (true, Some(3), Some(false), Some(true)));
+    assert_eq!(cert("root-v3-no-bc.der"), (true, Some(3), Some(true), None));
+    // Equal names, no key identifiers, but an RSA signature over an EC key.
+    assert_eq!(cert("root-sig-mismatch.der"), (true, Some(3), Some(false), None));
+    // OpenSSL's SM2 key signs SM2-with-SM3, and nothing else does.
+    assert_eq!(cert("root-sm2.der"), (true, Some(3), Some(true), Some(true)));
+    assert_eq!(cert("root-sm2-under-ecdsa.der"), (true, Some(3), Some(false), None));
+    assert_eq!(cert("root-p256-under-sm2.der"), (true, Some(3), Some(false), None));
+    // "MY Company" issued "My  company": equal as OpenSSL compares names.
+    assert_eq!(cert("root-name-case.der"), (true, Some(3), Some(true), Some(true)));
+}
+
+/// GA-13: an EC key on a named curve the registry does not hold is the
+/// generic `ecdsa` or `ecdh`, with the curve's OID, so `a1-flag-curves`
+/// judges it (ADR-0009 §2: a generic id is never compliant). An SM2 key is
+/// not ECDSA (its signatures are SM2-with-SM3), so it stays unresolved.
+/// OpenSSL 3.5.9 made each certificate (`gen-x509-curves-a50.mjs`).
+#[test]
+fn a_curve_the_registry_lacks_is_a_generic_id_with_its_oid() {
+    assert_eq!(
+        ok_uses("curve-secp224r1.der"),
+        [
+            "signature ecdsa digital-signature",
+            "signature sha-256 hash",
+            "subject-public-key ecdsa digital-signature curve=1.3.132.0.33"
+        ]
+    );
+    assert_eq!(
+        ok_uses("curve-prime192v1-agree.der")[2],
+        "subject-public-key ecdh key-establishment curve=1.2.840.10045.3.1.1"
+    );
+    assert_eq!(
+        ok_uses("curve-sect283k1.der")[2],
+        "subject-public-key ecdsa digital-signature curve=1.3.132.0.16"
+    );
+    assert_eq!(
+        ok_uses("curve-sm2.der"),
+        [
+            "signature ?unknown-oid digital-signature oid=1.2.156.10197.1.501",
+            "subject-public-key ?unknown-oid digital-signature oid=1.2.156.10197.1.301"
+        ]
     );
 }
 
