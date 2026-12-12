@@ -37,6 +37,7 @@
    - Offsets are bytes in that view (u64). Lines and columns start at 1, and columns count characters (SARIF `unicodeCodePoints`).
    - Every span carries the SHA-256 of the bytes it covers, so a reviewer can check a span against the file. A fact's id can be recomputed from its own record (`Fact::check`).
    - Binary files (DER, PKCS#12) use raw bytes and have no lines.
+   - **Secret material (Q-T5, decided 2026-12-12).** When a fact's span covers a secret (a hard-coded password, key or token literal), the extractor also gives the secret's byte range inside the span. The span digest, and so the id, is then the SHA-256 of the covered bytes with that range replaced by the 16 ASCII bytes `<ferrolith:mask>`, whatever its length. The record says the digest is masked and where the mask sits, so a reviewer recomputes it with stock tools. No record ever holds the secret's bytes or a digest of them. Golden values arrive with the first extractor that emits secret facts (`fx-lang-js`).
    - Extractors give byte ranges only. `FactSink` adds the file, span, lines, path class, occurrence and id, so no extractor computes them differently.
 
 4. **One encoding of "unknown".** Every resolved field is `{value, via, confidence}`. The value and `via` are `null` exactly when the confidence is `unresolved{reason}`.
@@ -83,7 +84,7 @@
 - One SHA-256 per fact and per derivation span: negligible next to parsing.
 - Span digests add about 80 bytes per fact before compression.
 - The merge stage, the MCP server and the v0.2 derivation checker can verify ids without the repository.
-- **Open risk (Q-T5):** a digest, and so an id, over a short secret can be brute-forced. Facts about secret material may need an omitted or keyed digest. This must be decided before any extractor emits them (R13).
+- **Q-T5, decided:** a digest over a short secret could be brute-forced, so secret facts use the masked digest of §3. Until an extractor emits secret facts, no record covers one.
 - Building the contract found a serde limitation: unit variants of an internally tagged enum accept unknown fields even with `deny_unknown_fields`. `Confidence` and `Route` are read through strict wire structs, and regression tests cover both.
 - **Rejected:**
   - BLAKE3, for the reasons in decision 1.
