@@ -74,9 +74,7 @@ impl SchemaValidator {
 
     fn resolve(&self, r: &str) -> Result<&Value, String> {
         let ptr = r.strip_prefix('#').ok_or_else(|| format!("non-local $ref {r:?}"))?;
-        self.root
-            .pointer(ptr)
-            .ok_or_else(|| format!("unresolved $ref {r:?}"))
+        self.root.pointer(ptr).ok_or_else(|| format!("unresolved $ref {r:?}"))
     }
 
     fn validate(&self, instance: &Value) -> Result<(), String> {
@@ -184,9 +182,9 @@ fn check_known_pattern(pattern: &str, value: &str) -> Result<bool, String> {
                 && !name.is_empty()
                 && !name.chars().any(|c| c <= ' ' || ('\u{7F}'..='\u{9F}').contains(&c)))
         }
-        r"^https://[^\u0000-\u0020\u007F-\u009F]+$" => Ok(value
-            .strip_prefix("https://")
-            .is_some_and(|rest| !rest.is_empty() && !rest.chars().any(|c| c <= ' ' || ('\u{7F}'..='\u{9F}').contains(&c)))),
+        r"^https://[^\u0000-\u0020\u007F-\u009F]+$" => Ok(value.strip_prefix("https://").is_some_and(|rest| {
+            !rest.is_empty() && !rest.chars().any(|c| c <= ' ' || ('\u{7F}'..='\u{9F}').contains(&c))
+        })),
         "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" => {
             let b = value.as_bytes();
             if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
@@ -264,7 +262,9 @@ fn openssl_default_group_list_tracks_3_5_0_and_4_0_0_from_t1_lib_c() {
     // 3.5.0 (below 4.0.0): X25519MLKEM768 preferred; SecP256r1MLKEM768 & SecP384r1MLKEM1024 off.
     let v35_pref = tls_ke
         .iter()
-        .find(|c| c.from == "3.5.0" && c.below.as_deref() == Some("4.0.0") && c.default == Some(DefaultState::Preferred))
+        .find(|c| {
+            c.from == "3.5.0" && c.below.as_deref() == Some("4.0.0") && c.default == Some(DefaultState::Preferred)
+        })
         .expect("OpenSSL 3.5.0 preferred claim");
     assert_eq!(v35_pref.algorithms.len(), 1);
     assert_eq!(v35_pref.algorithms[0].as_str(), "x25519mlkem768");
@@ -336,7 +336,9 @@ fn lookup_and_lf_crlf_digest_invariance() {
     let pypi_doc = VALID_MINIMAL.replace("cargo:alpha", "pypi:my_pkg.name");
     let pypi_db = ReadinessDb::parse_toml(&pypi_doc).expect("pypi doc");
     assert_eq!(
-        pypi_db.by_package(Ecosystem::Pypi, "My--Pkg__Name").map(|l| l.id.as_str()),
+        pypi_db
+            .by_package(Ecosystem::Pypi, "My--Pkg__Name")
+            .map(|l| l.id.as_str()),
         Some("alpha")
     );
     assert_eq!(
@@ -443,9 +445,8 @@ fn rejects_claim_without_source_or_date_and_all_malformed_variants() {
     assert!(ReadinessDb::parse_toml(&dup_source).is_err());
 
     // 6. Missing checked date on claim -> refused by BOTH schema and Rust.
-    let no_claim_date = VALID_MINIMAL.replacen("checked = \"2026-12-12\"", "checked = \"2026-12-12\"", 1);
-    let idx = no_claim_date.rfind("checked = \"2026-12-12\"").expect("claim checked");
-    let missing_claim_date = format!("{}{}", &no_claim_date[..idx], &no_claim_date[idx + 22..]);
+    let idx = VALID_MINIMAL.rfind("checked = \"2026-12-12\"").expect("claim checked");
+    let missing_claim_date = format!("{}{}", &VALID_MINIMAL[..idx], &VALID_MINIMAL[idx + 22..]);
     assert!(validator.validate(&toml_as_json(&missing_claim_date)).is_err());
     assert!(ReadinessDb::parse_toml(&missing_claim_date).is_err());
 
@@ -499,10 +500,7 @@ fn rejects_claim_without_source_or_date_and_all_malformed_variants() {
         assert!(validator.validate(&toml_as_json(&doc)).is_err(), "schema {bad_pkg:?}");
         assert!(ReadinessDb::parse_toml(&doc).is_err(), "rust {bad_pkg:?}");
     }
-    let unsorted_pkgs = VALID_MINIMAL.replace(
-        "packages = [\"cargo:alpha\"]",
-        "packages = [\"npm:z\", \"cargo:a\"]",
-    );
+    let unsorted_pkgs = VALID_MINIMAL.replace("packages = [\"cargo:alpha\"]", "packages = [\"npm:z\", \"cargo:a\"]");
     assert!(ReadinessDb::parse_toml(&unsorted_pkgs).is_err());
     let shared_pkg = format!(
         "{VALID_MINIMAL}\n[[library]]\nid = \"beta\"\nname = \"Beta\"\npackages = [\"cargo:alpha\"]\nreviewed = \"1.0\"\nreviewed_source = \"https://example.invalid/b\"\nchecked = \"2026-12-12\"\n"

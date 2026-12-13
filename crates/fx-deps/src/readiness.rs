@@ -78,9 +78,7 @@ impl PackageRef {
             }
         };
         if name.is_empty() || name.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(format!(
-                "package ref {raw:?} has an empty or invalid package name"
-            ));
+            return Err(format!("package ref {raw:?} has an empty or invalid package name"));
         }
         Ok(Self {
             ecosystem,
@@ -243,7 +241,9 @@ impl ReadinessDb {
     pub fn parse_toml(src: &str) -> Result<Self, ReadinessError> {
         let raw: RawDb = toml::from_str(src).map_err(|e| ReadinessError::new(format!("TOML parse error: {e}")))?;
         if raw.library.is_empty() {
-            return Err(ReadinessError::new("readiness database must contain at least one [[library]]"));
+            return Err(ReadinessError::new(
+                "readiness database must contain at least one [[library]]",
+            ));
         }
 
         let mut libraries = Vec::with_capacity(raw.library.len());
@@ -363,10 +363,7 @@ impl ReadinessDb {
     /// Looks up a library by its canonical `id`.
     #[must_use]
     pub fn by_id(&self, id: &str) -> Option<&Library> {
-        let idx = self
-            .libraries
-            .binary_search_by(|lib| lib.id.as_str().cmp(id))
-            .ok()?;
+        let idx = self.libraries.binary_search_by(|lib| lib.id.as_str().cmp(id)).ok()?;
         self.libraries.get(idx)
     }
 
@@ -384,11 +381,9 @@ impl ReadinessDb {
                     .any(|p| p.ecosystem == Ecosystem::Pypi && pep503_normalize(&p.name) == want)
             });
         }
-        self.libraries.iter().find(|lib| {
-            lib.packages
-                .iter()
-                .any(|p| p.ecosystem == ecosystem && p.name == name)
-        })
+        self.libraries
+            .iter()
+            .find(|lib| lib.packages.iter().any(|p| p.ecosystem == ecosystem && p.name == name))
     }
 
     /// SHA-256 digest of the LF-normalized TOML bytes (ADR-0003 D5).
