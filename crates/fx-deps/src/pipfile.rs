@@ -36,7 +36,7 @@ impl Extractor for PipfileLock {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {
