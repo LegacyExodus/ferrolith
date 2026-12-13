@@ -769,10 +769,14 @@ impl Judge<'_> {
         });
         acc.requirement.insert(record.id.clone());
         acc.profiles.extend(record.profiles.iter().cloned());
+        // A finding is as sure as the records behind its worst verdict: a
+        // sure lesser verdict from another record never makes it proven.
         if worst(compliance) > worst(acc.compliance) {
             acc.compliance = compliance;
+            acc.unsure = unsure;
+        } else if worst(compliance) == worst(acc.compliance) {
+            acc.unsure &= unsure;
         }
-        acc.unsure &= unsure;
     }
 
     fn fact(&mut self, record: &PackRecord, rule: Rule, fact: &Fact) {

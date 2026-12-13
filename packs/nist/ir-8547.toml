@@ -33,20 +33,18 @@ effect = "disallowed"
 
 [[record]]
 id = "nist-ir-8547/qv-rsa-ffc"
-summary = "Quantum-vulnerable RSA and finite-field cryptography (RSA, DH, DSA) at 2048 bits or more: deprecated after 2030 and disallowed after 2035 under NIST standards. Smaller keys are already disallowed (SP 800-131A)."
+summary = "Quantum-vulnerable RSA and finite-field cryptography (RSA, DH, DSA), at every key size: deprecated after 2030 and disallowed after 2035 under NIST standards. Keys under 2048 bits are already disallowed (SP 800-131A, its own record)."
 tests = ["alg-transition"]
 profiles = ["nist"]
 pack_version = "0.1.0"
 [record.source]
 document = "NIST IR 8547"
 version = "Final, October 2026"
-section = "§4; Tables 2 and 4"
+section = "§4.1.1 (all quantum-vulnerable digital signature algorithms; Table 2 names ECDSA, EdDSA and RSA, not DSA); §4.1.2 Table 4"
 [record.applies_to]
 algorithms = ["dh", "dsa", "rsa"]
 roles = []
 contexts = []
-[record.applies_to.key_bits]
-min = 2048
 [[record.dates]]
 date = "2031-01-01"
 effect = "deprecated"

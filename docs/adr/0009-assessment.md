@@ -52,7 +52,7 @@
      - `disallowed` or `exclusive` → non-compliant;
      - `deprecated` or `support-and-prefer` → interim;
      - none reached yet → interim.
-5. **One finding per rule and set of facts.** Records that share a rule and the same facts give one finding, because the finding id is the rule plus the facts (ADR-0007). Its `requirement` lists every such clause, its `severity_by_profile` merges their profiles, and the worst verdict wins (non-compliant over interim over compliant). The finding is unsure (§2) only when every record that reached it was unsure: one record that applies whatever the size makes it as sure as its facts.
+5. **One finding per rule and set of facts.** Records that share a rule and the same facts give one finding, because the finding id is the rule plus the facts (ADR-0007). Its `requirement` lists every such clause, its `severity_by_profile` merges their profiles, and the worst verdict wins (non-compliant over interim over compliant). The finding is as sure as the records behind its worst verdict: it is unsure (§2) when every record giving that verdict was unsure. A sure record with a lesser verdict never makes it proven (changed in A-04 after the #93 review: before, any sure record did, so an unknown size could read as a proven non-compliance).
 6. **Confidence and route.**
    - Confidence is the weakest of the evidence facts' confidences, ranked proven = observed > inferred > candidate > unresolved.
    - Proven also needs the rule's positive and negative probes in `fx-assess` (R1). Every rule ships with both.

@@ -67,5 +67,6 @@ Not in force, so **no record cites it**. Tracked so A-04 is re-checked when the 
 | Weak sizes disallowed now: RSA and DH or DSA under 2048 bits | A-04, pack `nist-sp-800-131a` |
 | Two-key and three-key TDEA encryption disallowed (the registry has one id, `3des`) | A-04 |
 | SHA-1 in signatures disallowed | A-04 |
-| ECDSA and ECDH under 224 bits disallowed | **Not encoded:** the registry has no curve under 224 bits yet (QUEUE A-50) |
+| ECDSA and ECDH under 224 bits disallowed | **Not encoded:** such curves reach facts as generic ids with `params.curve` (A-50), which records cannot match yet (QUEUE A-70) |
+| Table 5 PKCS#1 v1.5 key transport; Table 2 DSA (L, N) pairs; Tables 3, 6, 7 and 9 | **Not encoded** ([packs/README.md](../../packs/README.md) known gaps) |
 | The Rev 3 draft (DSA generation, 224-bit hashes, 2031 symmetric step) | Not encoded until final; re-check A-04 then |

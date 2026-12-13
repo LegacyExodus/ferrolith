@@ -1118,11 +1118,15 @@ fn records_on_the_same_facts_merge_into_one_finding() {
     assert_eq!(requirement(&f), ["probe/a-sized", "probe/dated"]);
     assert_eq!(f.compliance, Compliance::NonCompliant, "the worse verdict wins");
     assert_eq!(
-        f.confidence,
-        Confidence::Proven,
-        "one sure record makes the finding sure"
+        f.confidence, NOT_PROVEN,
+        "only the unsure record says non-compliant: the sure interim one cannot prove it"
     );
     assert_eq!(a.counts.unknown_key_size, 1, "the unsure record still counts its fact");
+    // A sure record with the same worst verdict does make it proven.
+    let plain = record("b-plain", "cnsa-alg-not-approved", "\"dsa\"", "");
+    let f = one(&run_with(&facts, &[pack(&format!("{sized}{plain}"))], AS_OF), "cnsa-alg-not-approved");
+    assert_eq!(f.compliance, Compliance::NonCompliant);
+    assert_eq!(f.confidence, Confidence::Proven, "a sure non-compliant record proves it");
     // The worse verdict wins whichever record comes first.
     let later = record("z-plain", "cnsa-alg-not-approved", "\"dsa\"", "");
     let p = pack(&format!("{dated}{later}"));
@@ -1384,11 +1388,15 @@ fn rsa_under_2048_bits_is_disallowed_now_and_2048_waits_for_2036() {
         one(&nist_only(&facts, "2026-12-13"), "alg-transition")
     };
     let weak = at(Some(2047));
-    assert_eq!(requirement(&weak), ["nist-sp-800-131a/below-112"]);
+    assert_eq!(
+        requirement(&weak),
+        ["nist-ir-8547/qv-rsa-ffc", "nist-sp-800-131a/below-112"],
+        "every size is on the transition; under 2048 bits is disallowed already"
+    );
     assert_eq!(weak.compliance, Compliance::NonCompliant);
     assert_eq!(weak.confidence, Confidence::Proven);
     let ok = at(Some(2048));
-    assert_eq!(requirement(&ok), ["nist-ir-8547/qv-rsa-ffc"], "min is inclusive");
+    assert_eq!(requirement(&ok), ["nist-ir-8547/qv-rsa-ffc"], "the 2047 bound is inclusive");
     assert_eq!(ok.compliance, Compliance::Interim);
     let blind = at(None);
     assert_eq!(
@@ -1400,12 +1408,44 @@ fn rsa_under_2048_bits_is_disallowed_now_and_2048_waits_for_2036() {
         Compliance::NonCompliant,
         "an unknown size never reads as compliant"
     );
+    // The sure Interim of qv-rsa-ffc must not make the unsure NonCompliant proven.
     assert_eq!(blind.confidence, NOT_PROVEN);
     let dh = one_use("dh", Role::KeyEstablishment, Some(1024), UsageContext::Tls);
     assert_eq!(
         requirement(&one(&nist_only(&dh, "2026-12-13"), "alg-transition")),
-        ["nist-sp-800-131a/below-112"]
+        ["nist-ir-8547/qv-rsa-ffc", "nist-sp-800-131a/below-112"]
     );
+}
+
+#[test]
+fn rsa_2048_is_interim_through_2035_and_disallowed_from_2036() {
+    let at = |as_of: &str| {
+        let facts = one_use("rsa", Role::KeyEstablishment, Some(2048), UsageContext::Tls);
+        one(&nist_only(&facts, as_of), "alg-transition").compliance
+    };
+    for day in ["2030-12-31", "2031-01-01", "2035-12-31"] {
+        assert_eq!(at(day), Compliance::Interim, "{day}");
+    }
+    assert_eq!(at("2036-01-01"), Compliance::NonCompliant);
+}
+
+#[test]
+fn rsa_and_dsa_certificate_signatures_are_on_the_transition_without_a_size() {
+    // The signature names no size (the issuer's key holds it), but no RSA or
+    // DSA size escapes IR 8547, so the transition applies; the size question
+    // (SP 800-131A under 2048 bits) waits for the issuer's key.
+    for alg in ["rsa", "dsa"] {
+        let (c, hex) = cert("signed", false, false, "2040-01-01T00:00:00Z");
+        let facts = file("certs/a.pem", PathClass::Prod, vec![c, cert_use(&hex, "signature", alg, None)]);
+        for (day, want) in [("2035-12-31", Compliance::Interim), ("2036-01-01", Compliance::NonCompliant)] {
+            let a = nist_only(&facts, day);
+            let f = one(&a, "alg-transition");
+            assert_eq!(requirement(&f), ["nist-ir-8547/qv-rsa-ffc"], "{alg} {day}");
+            assert_eq!(f.compliance, want, "{alg} {day}");
+            assert_eq!(f.confidence, Confidence::Proven, "{alg} {day}");
+            assert_eq!(a.counts.signature_sizes_at_issuer, 1, "{alg} {day}: below-112 waits for the issuer");
+        }
+    }
 }
 
 #[test]
