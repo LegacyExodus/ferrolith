@@ -300,16 +300,17 @@ fn algorithm_asset(u: &CryptoUse) -> (String, Value) {
         return ("algorithm unknown unresolved".to_owned(), component);
     };
     let alg = id.info();
-    let primitive = primitive(alg, u.role.value);
+    // Lowercased once, so `GCM` and `gcm` are one component.
+    let mode = text_param(u, "mode").map(str::to_ascii_lowercase);
+    let primitive = primitive(alg, u.role.value, mode.as_deref());
     let bits = int_param(u, "key-bits");
-    let mode = text_param(u, "mode");
     let mut bom_ref = format!("algorithm {primitive} {}", alg.id);
     let mut name = alg.id.to_owned();
     if let Some(b) = bits {
         bom_ref.push_str(&format!(" bits={b}"));
         name.push_str(&format!("-{b}"));
     }
-    if let Some(m) = mode {
+    if let Some(m) = &mode {
         bom_ref.push_str(&format!(" mode={m}"));
         name.push_str(&format!("-{m}"));
     }
@@ -325,7 +326,6 @@ fn algorithm_asset(u: &CryptoUse) -> (String, Value) {
         props.insert("ellipticCurve".to_owned(), json!(c));
     }
     if let Some(m) = mode {
-        let m = m.to_ascii_lowercase();
         let known = ["cbc", "ecb", "ccm", "gcm", "cfb", "ofb", "ctr"];
         props.insert(
             "mode".to_owned(),
@@ -348,8 +348,11 @@ fn algorithm_asset(u: &CryptoUse) -> (String, Value) {
 }
 
 /// CycloneDX's primitive, from the role the fact gives (or the only role the
-/// registry allows).
-fn primitive(alg: &Algorithm, role: Option<Role>) -> &'static str {
+/// registry allows), and the mode. A block cipher in an authenticated mode is
+/// `ae`: CycloneDX 1.7's own example of `ae` is AES-GCM; CCM is NIST's
+/// authenticated-encryption mode (SP 800-38C), `ccm-8` the same with an 8-byte
+/// tag; `aead` is what the extractors write for a suite's AEAD.
+fn primitive(alg: &Algorithm, role: Option<Role>, mode: Option<&str>) -> &'static str {
     let role = role.or(match alg.roles {
         [only] => Some(*only),
         _ => None,
@@ -359,6 +362,7 @@ fn primitive(alg: &Algorithm, role: Option<Role>) -> &'static str {
             "rc4" | "chacha20" => "stream-cipher",
             "chacha20-poly1305" => "ae",
             "null-cipher" => "other",
+            _ if matches!(mode, Some("gcm" | "ccm" | "ccm-8" | "aead")) => "ae",
             _ => "block-cipher",
         },
         Some(Role::Hash) if alg.id.starts_with("shake") => "xof",

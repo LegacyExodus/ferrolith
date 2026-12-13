@@ -1674,6 +1674,53 @@ fn sarif_kind_and_level_follow_the_verdict() {
 }
 
 #[test]
+fn cbom_primitive_falls_back_to_the_only_role_the_registry_allows() {
+    // Review of #87 (M2): an unresolved role takes the algorithm's only role;
+    // an algorithm with several roles stays unknown.
+    let unsure = |alg: &str| {
+        let mut u = use_(alg, Role::Hash, &[]);
+        u.role = unknown(UnresolvedReason::DynamicValue);
+        d(Payload::CryptoUse(u), UsageContext::Custom)
+    };
+    let mut facts = file(
+        "src/any.rs",
+        PathClass::Prod,
+        false,
+        vec![unsure("sha-256"), unsure("aes-256"), unsure("rsa")],
+    );
+    facts.sort_by_key(|f| f.id);
+    let (v, _, _) = cbom(&facts);
+    let primitive = |r: &str| component(&v, r)["cryptoProperties"]["algorithmProperties"]["primitive"].clone();
+    assert_eq!(primitive("algorithm hash sha-256"), "hash");
+    assert_eq!(primitive("algorithm block-cipher aes-256"), "block-cipher");
+    assert_eq!(primitive("algorithm unknown rsa"), "unknown");
+}
+
+#[test]
+fn sarif_refuses_an_unknown_clause_wherever_it_sits() {
+    // Review of #87 (M4): a finding whose first clause is known and whose
+    // second is not is refused too, before a byte is written.
+    let a = judge(&scan());
+    let rules = sarif_rules(&a);
+    let mut f = a.findings[0].clone();
+    let known = f.requirement[0].clone();
+    let stray = fx_core::ClauseId::new("nsa-pp-26-4956/zz-no-such-clause").expect("clause");
+    assert!(known < stray, "the requirement stays sorted");
+    f.requirement = vec![known, stray];
+    let err = sarif(std::slice::from_ref(&f), &rules).expect_err("unknown second clause");
+    assert!(
+        matches!(&err, ReportError::Unknown { what: "clause", id, .. } if id == "nsa-pp-26-4956/zz-no-such-clause"),
+        "{err}"
+    );
+    let r: Vec<SarifRule<'_>> = rules.iter().map(|(id, summary)| SarifRule { id, summary }).collect();
+    let packs = fx_packs::builtin().expect("packs");
+    let clauses: Vec<_> = packs.iter().flat_map(|p| p.records()).cloned().collect();
+    let mut out = Vec::new();
+    assert!(write_sarif(&mut out, "0.1.0", &r, &clauses, &[f]).is_err());
+    assert!(out.is_empty());
+}
+
+#[test]
 fn sarif_refuses_what_it_cannot_describe() {
     let a = judge(&scan());
     let rules = sarif_rules(&a);
@@ -1738,16 +1785,38 @@ fn cbom_modes_map_to_the_enum_or_other() {
                 UsageContext::Custom,
             ),
             d(
+                Payload::CryptoUse(use_("aes-256", Role::SymmetricEncryption, &[("mode", text("gcm"))])),
+                UsageContext::Custom,
+            ),
+            d(
                 Payload::CryptoUse(use_("aes-256", Role::SymmetricEncryption, &[("mode", text("xts"))])),
+                UsageContext::Custom,
+            ),
+            d(
+                Payload::CryptoUse(use_("aes-128", Role::SymmetricEncryption, &[("mode", text("ccm-8"))])),
+                UsageContext::Custom,
+            ),
+            d(
+                Payload::CryptoUse(use_("aes-128", Role::SymmetricEncryption, &[("mode", text("cbc"))])),
                 UsageContext::Custom,
             ),
         ],
     );
     facts.sort_by_key(|f| f.id);
     let (v, counts, _) = cbom(&facts);
-    assert_eq!(counts.algorithms, 2, "a mode is part of the asset");
-    let gcm = component(&v, "algorithm block-cipher aes-256 mode=GCM");
-    assert_eq!(gcm["name"], "aes-256-GCM");
+    assert_eq!(counts.algorithms, 4, "a mode is part of the asset; GCM and gcm are one");
+    // CycloneDX 1.7: "authenticated encryption (ae, e.g. AES-GCM)".
+    let gcm = component(&v, "algorithm ae aes-256 mode=gcm");
+    assert_eq!(gcm["name"], "aes-256-gcm");
+    assert_eq!(gcm["cryptoProperties"]["algorithmProperties"]["primitive"], "ae");
+    assert_eq!(
+        component(&v, "algorithm ae aes-128 mode=ccm-8")["cryptoProperties"]["algorithmProperties"]["primitive"],
+        "ae"
+    );
+    assert_eq!(
+        component(&v, "algorithm block-cipher aes-128 mode=cbc")["cryptoProperties"]["algorithmProperties"]["mode"],
+        "cbc"
+    );
     let p = &gcm["cryptoProperties"]["algorithmProperties"];
     assert_eq!(
         (&p["mode"], &p["parameterSetIdentifier"], &p["nistQuantumSecurityLevel"]),
