@@ -4,6 +4,8 @@ Every rule and pack record added, changed or retired, with its effect on finding
 
 ## Unreleased
 
+- **Added** rule `alg-transition` and packs `nist-ir-8547` 0.1.0 (3 records) and `nist-sp-800-131a` 0.1.0 (3 records), profile `nist`, unreviewed (A-04). Quantum-vulnerable public-key algorithms are interim until 2035 and non-compliant from 2036-01-01; RSA, DH and DSA under 2048 bits, SHA-1 in signatures and TDEA are non-compliant now. **Finding ids:** only new findings under `alg-transition`; no existing finding id changes.
+- **Changed** `cnsa-alg-not-approved` and `alg-transition` count a certificate signature whose record bounds the key size at the issuer, as `cert-alg-not-approved` already did (A-04); no built-in NSA record was affected.
 - **Changed** pack `nsa-pp-26-4956` 0.1.0 → 0.2.0 (A-48, audit GA-11, GA-12, GA-26):
   - `a4-reissue-rsa` covers every role RSA plays (key establishment, signatures, encryption), not signatures only, so an RSA-2048 key-transport certificate is flagged;
   - **added** `a1-flag-weak-hashes` (MD5 and SHA-1 in TLS, SSH, JOSE, SAML, IPsec, X.509 and code signing, `cnsa-alg-not-approved`) and `a4-reissue-weak-hash` (certificates signed with MD5 or SHA-1, `cert-alg-not-approved`);
