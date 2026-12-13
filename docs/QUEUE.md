@@ -154,7 +154,8 @@ From [audits/2026-12-11-gemini-blind.md](audits/2026-12-11-gemini-blind.md), whe
 | B-04d | `fx-deps`: Gradle (`gradle.lockfile`) and Maven (`pom.xml` needs an XML reader: a question first) | B-04 | `crates/fx-deps`, `probes/deps/` | Same bar as B-04 | ready |
 | B-05 | Readiness DB v0: 30 libraries, each claim with a source URL and a checked date | — | `data/readiness/` | Schema-checked | ready |
 | B-06 | Corpus run; every finding triaged by hand | W0-5, A-06, A-32, B-01, B-02, B-04 | `corpus/` | Triage log committed | blocked: B-01, B-02 |
-| B-07 | `fx-lang-js` on `oxc` (beta) | W0-1; Q-E1, Q-T5 | `crates/fx-lang-js`, `probes/js/` | Probe pairs per API | blocked: Q-E1 |
+| B-07 | `fx-lang-js` (beta): `oxc` with `oxc_semantic` behind the guard, tree-sitter JS/TS as the fallback ([ADR-0012](adr/0012-source-parsers.md)). Taken by lane C with the owner's OK (2026-12-13) | W0-1; Q-E1, Q-T5 | `crates/fx-lang-js`, `probes/js/` | Probe pairs per API; the ADR-0012 hostile suite passes; every file routed to the fallback is listed | claimed |
+| B-07b | (v0.2) `fx-lang-tree`: one tree-sitter extractor for Java first, then Python and Go ([ADR-0012](adr/0012-source-parsers.md)): a grammar, a node-kind map and an API map per language, and a corpus parse-failure rate per grammar | B-07 | `crates/fx-lang-tree`, `probes/` | Probe pairs per API; parse-failure rates in the README | blocked: B-07 |
 | B-08 | Held-out run for Track A's code | W0-6, A-11 | `ferrolith-heldout` | Results recorded separately | ready |
 | B-09 | JS/TS precision on the triaged corpus, with denominators | B-06, B-07 | `docs/numbers.json` via CI | In the scorecard | blocked: B-06, B-07 |
 
