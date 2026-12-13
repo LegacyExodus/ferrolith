@@ -15,13 +15,14 @@ Same input, same bytes: every report will be reproducible and carry a digest.
 
 ## What works today
 
-Last updated 2026-12-12. Every PR that changes what the engine can do, or where it has run, updates this section ([PR-REVIEW](docs/PR-REVIEW.md) checklist). The `queue` CI job checks that every crate in the workspace has exactly one row here, marked as on `main`.
+Last updated 2026-12-13. Every PR that changes what the engine can do, or where it has run, updates this section ([PR-REVIEW](docs/PR-REVIEW.md) checklist). The `queue` CI job checks that every crate in the workspace has exactly one row here, marked as on `main`.
 
 **On real repositories: the corpus run of 2026-12-12 (A-58).** The 26-repository corpus (252,344 files read; 14 UTF-16 files are listed as not read, A-54) gives 27,019 facts, 2,432 of them certificates, and 4,946 findings with the NSA pack 0.2.0: 1,279 in production paths, 442 vendored, 3,185 test, 15 example, 25 docs. The independent OpenSSL check ran on the 2026-12-11 run (A-38) and agreed with all 3,178 certificate verdicts it could judge; it was not rerun. Two limits: recall outside certificates is not measured, and production counts include test-fixture folders intake does not yet know (Q-E36). The first run (A-32, 2026-12-05), before certificates, gave 10 TLS findings, all correct on a hand check ([fx-report README](crates/fx-report/README.md)).
 
 | Part | Crate | On `main` | Run on real repositories |
 |---|---|---|---|
 | The shared contract: ids, facts, findings, schemas | `fx-core` | Yes, schema 1.3 | Does not apply |
+| Windows file IDs from the folder listing: the one audited `unsafe` call ([ADR-0011](docs/adr/0011-one-audited-unsafe-call.md), A-65) | `fx-winfs` | Yes | Through `fx-intake`, in the A-65 Node.js run |
 | Intake: walk, path classes, budgets, skip ledger | `fx-intake` | Yes | Yes: the 26-repository corpus, a local run ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)). Test-fixture folders such as `vectors/` and `test-ca/` are classed as production (Q-E36) |
 | Pipeline: workers, sorted runs, merge; the same bytes for any thread count | `fx-pipeline` | Yes | Yes: with the lockfile extractors (A-06), then with every merged extractor (A-32 and A-38) |
 | Lockfiles: npm, Cargo, Go, Poetry, uv, pylock, Pipfile, requirements | `fx-deps` | Yes | Yes, in the same run |
