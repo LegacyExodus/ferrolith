@@ -1,42 +1,44 @@
 //! Phase 1: one walk of the tree. Nothing is followed and nothing is read.
 //!
-//! Every non-root directory is opened without following links before and after
-//! `fs::read_dir`, and its file identity is checked against both the identity
-//! recorded when its parent listed it and its own pre-listing identity (audit
-//! GA-06). The pre-listing handle stays open across `read_dir`, child identity
-//! checks, and the second check so the OS cannot recycle the inode or file
-//! index during the listing.
+//! Every non-root directory is opened without following links, and its file
+//! identity is checked against the identity recorded when its parent listed it,
+//! then again after it is listed (audit GA-06). The first handle stays open
+//! across the listing and the second check, so the OS cannot recycle the inode
+//! or file ID meanwhile.
+//!
+//! Each child's identity comes from the listing. On Unix it is each entry's
+//! `lstat`. On Windows it is `FileIdExtdDirectoryInfo`, read through the
+//! directory's open handle (`fx-winfs`, ADR-0011, QUEUE A-65), so no child is
+//! opened. Where a Windows file system refuses that class, the walk falls back
+//! to `fs::read_dir` and one no-follow open per child.
 //!
 //! When the caller allows more than one worker thread ([`plan_with_threads`]),
-//! subdirectories — and on Windows, batches of per-file identity opens in large
-//! directories — are walked in parallel with `std::thread::scope`, then `files`
-//! and `skipped` are sorted at the end so the resulting [`Plan`] is
-//! byte-for-byte identical at every thread count (D3, QUEUE A-62).
+//! directories are walked in parallel with `std::thread::scope`, then `files`
+//! and `skipped` are sorted, so the [`Plan`] is byte-for-byte identical at
+//! every thread count (D3, QUEUE A-62).
 //!
 //! Primary sources:
 //! - POSIX `open(2)` (`O_NOFOLLOW`, `O_DIRECTORY`) and `stat(2)` (`st_dev`, `st_ino`).
 //! - Win32 `CreateFileW` (`FILE_FLAG_BACKUP_SEMANTICS = 0x0200_0000`,
-//!   `FILE_FLAG_OPEN_REPARSE_POINT = 0x0020_0000`) and `GetFileInformationByHandle`
-//!   (`dwVolumeSerialNumber`, `nFileIndexHigh`/`nFileIndexLow`, via `winapi-util`,
-//!   since std's `windows_by_handle` is unstable:
-//!   <https://github.com/rust-lang/rust/issues/63010>).
+//!   `FILE_FLAG_OPEN_REPARSE_POINT = 0x0020_0000`, `FILE_LIST_DIRECTORY = 0x1`);
+//!   `GetFileInformationByHandleEx` (`FileIdInfo`, `FileIdExtdDirectoryInfo`)
+//!   through `fx-winfs`; `GetFileInformationByHandle` through `winapi-util` as
+//!   the fallback. std's `windows_by_handle` is unstable:
+//!   <https://github.com/rust-lang/rust/issues/63010>.
 
 use crate::{Config, IntakeError, Plan, PlannedFile, join, record, root_is_dir};
 use fx_core::{RelPath, SkipReason, SkipRecord};
+use std::ffi::OsString;
 use std::fs::{self, DirEntry, File, OpenOptions};
 use std::io;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-#[cfg(windows)]
-use std::sync::Arc;
-#[cfg(windows)]
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 use unicode_normalization::UnicodeNormalization;
 
-/// File or directory identity: `(dev, ino)` on Unix, `(volume_serial_number,
-/// file_index)` on Windows, `None` elsewhere.
-pub(crate) type FileId = Option<(u64, u64)>;
+/// File or directory identity: `(dev, ino)` on Unix, `(volume serial number,
+/// 128-bit file ID)` on Windows, `None` elsewhere.
+pub(crate) type FileId = Option<(u64, u128)>;
 
 /// Version-control metadata: listed once, never entered or read. A file
 /// counts too (a submodule's or worktree's `.git`).
@@ -45,16 +47,16 @@ const VCS: &[&str] = &[".git", ".hg", ".svn", ".bzr"];
 /// Maximum parallel walk workers; bounded so open directory handles stay tiny.
 const MAX_WALK_WORKERS: usize = 16;
 
-/// On Windows, directories with more regular files than this split their
-/// per-file identity opens into parallel chunks while holding `before_file`
-/// open (avoids single-folder stragglers such as Node.js's 5,309-file
-/// `test/parallel/`).
-const DEFAULT_FILE_CHUNK_SIZE: usize = 64;
-
 #[cfg(windows)]
-const FILE_ATTRIBUTE_DIRECTORY: u64 = 0x10;
+const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 #[cfg(windows)]
-const FILE_ATTRIBUTE_REPARSE_POINT: u64 = 0x0400;
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+#[cfg(windows)]
+const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+#[cfg(windows)]
+const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+#[cfg(windows)]
+const FILE_LIST_DIRECTORY: u32 = 0x1;
 
 /// A directory waiting to be listed.
 struct Dir {
@@ -74,37 +76,54 @@ struct Dir {
     identity: FileId,
 }
 
+/// How the walk lists a directory and learns each child's identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Listing {
+    /// On Windows, `FileIdExtdDirectoryInfo` through the directory's open
+    /// handle: every child's identity without opening it (A-65), or
+    /// [`Listing::ReadDir`] where the file system refuses the class. The same
+    /// as `ReadDir` elsewhere.
+    Ids,
+    /// `fs::read_dir`; on Windows each child is then opened once, without
+    /// following links, for its identity. Tests only: production reaches it
+    /// through `Ids` when a file system refuses the ID listing.
+    #[cfg(test)]
+    ReadDir,
+}
+
+/// A directory's children as listed: each name and what the listing said about it.
+type Children = Vec<(OsString, Seen)>;
+
+/// What the listing said about one child.
+enum Seen {
+    /// From `fs::read_dir`: type, metadata and identity are read on demand.
+    /// Boxed: a Windows `DirEntry` holds a whole `WIN32_FIND_DATAW`.
+    ReadDir(Box<DirEntry>),
+    /// From the Windows ID listing: all of it at once.
+    #[cfg(windows)]
+    Listed { kind: Kind, size: u64, identity: FileId },
+}
+
+/// A child's type, read as `std::fs::FileType` reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// A symbolic link, or on Windows any name-surrogate reparse point (junction).
+    Link,
+    Dir,
+    File,
+    /// A FIFO, socket or device.
+    Other,
+}
+
 /// An entry whose name can be a [`RelPath`] segment.
 struct Entry {
-    entry: DirEntry,
+    /// The name as listed, for the path on disk.
+    name: OsString,
+    seen: Seen,
     nfc: String,
     rel: RelPath,
     raw: String,
     case_collision: bool,
-}
-
-/// A regular file awaiting its Windows file identity in a parallel chunk.
-#[cfg(windows)]
-struct PendingFile {
-    disk: PathBuf,
-    rel: RelPath,
-    raw: String,
-    size: u64,
-    case_collision: bool,
-}
-
-/// Holds a directory's pre-listing handle open while worker threads resolve
-/// its regular files' identities in parallel chunks. The last chunk to finish
-/// runs the post-listing identity check while `before` is still open, and
-/// commits or discards the whole directory's results.
-#[cfg(windows)]
-struct PendingDir {
-    disk: PathBuf,
-    raw: String,
-    case_collision: bool,
-    before: Option<(File, FileId)>,
-    remaining: AtomicUsize,
-    results: Mutex<DirResults>,
 }
 
 #[derive(Default)]
@@ -114,16 +133,16 @@ struct DirResults {
     subdirs: Vec<Dir>,
 }
 
-/// Points inside [`process_dir`] and chunk finalization where deterministic
-/// tests inject concurrent swaps or panics. Zero-cost in production because
-/// the hook-less path passes a no-op closure.
+/// Points inside [`process_dir`] where deterministic tests inject concurrent
+/// swaps or panics. Zero-cost in production: the hook-less path passes a
+/// no-op closure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WalkHook {
     /// Before `process_dir` opens a non-root directory.
     BeforeOpen,
-    /// After the pre-listing identity check, before `fs::read_dir`.
+    /// After the pre-listing identity check, before the listing.
     BeforeReadDir,
-    /// After `fs::read_dir` (and child identity reads) complete, before the
+    /// After the listing and any child identity opens, before the
     /// post-listing identity check.
     AfterReadDir,
 }
@@ -136,17 +155,8 @@ enum ListError {
     Skip(SkipReason),
 }
 
-enum Task {
-    Dir(Dir),
-    #[cfg(windows)]
-    FileChunk {
-        parent: Arc<PendingDir>,
-        files: Vec<PendingFile>,
-    },
-}
-
 struct QueueState {
-    tasks: Vec<Task>,
+    tasks: Vec<Dir>,
     in_flight: usize,
     aborted: bool,
 }
@@ -157,7 +167,7 @@ struct WorkQueue {
 }
 
 impl WorkQueue {
-    fn new(initial: Vec<Task>) -> Self {
+    fn new(initial: Vec<Dir>) -> Self {
         let in_flight = initial.len();
         Self {
             state: Mutex::new(QueueState {
@@ -169,7 +179,7 @@ impl WorkQueue {
         }
     }
 
-    fn push_many(&self, tasks: impl IntoIterator<Item = Task>) {
+    fn push_many(&self, tasks: impl IntoIterator<Item = Dir>) {
         let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.aborted {
             return;
@@ -187,8 +197,8 @@ impl WorkQueue {
         }
     }
 
-    /// Pops the next task, or returns `None` once all work completes or aborts.
-    fn pop(&self) -> Option<Task> {
+    /// Pops the next directory, or returns `None` once all work completes or aborts.
+    fn pop(&self) -> Option<Dir> {
         let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
             if s.aborted {
@@ -266,21 +276,18 @@ pub fn plan(root: &Path, config: &Config) -> Result<Plan, IntakeError> {
 pub fn plan_with_threads(root: &Path, config: &Config, threads: NonZeroUsize) -> Result<Plan, IntakeError> {
     let workers = threads.get().min(MAX_WALK_WORKERS);
     if workers <= 1 {
-        return plan_with_hook(root, config, |_, _| {});
+        return plan_with_hook(root, config, Listing::Ids, |_, _| {});
     }
-    plan_parallel_with_hook(root, config, workers, DEFAULT_FILE_CHUNK_SIZE, &|_, _| {})
+    plan_parallel_with_hook(root, config, workers, Listing::Ids, &|_, _| {})
 }
 
 fn plan_parallel_with_hook(
     root: &Path,
     config: &Config,
     workers: usize,
-    chunk_size: usize,
+    listing: Listing,
     hook: &(impl Fn(WalkHook, &str) + Sync),
 ) -> Result<Plan, IntakeError> {
-    #[cfg(not(windows))]
-    let _ = chunk_size;
-
     root_is_dir(root)?;
     let root_dir = Dir {
         disk: root.to_path_buf(),
@@ -293,63 +300,40 @@ fn plan_parallel_with_hook(
 
     let mut files = Vec::new();
     let mut skipped = Vec::new();
-    let mut initial_tasks = Vec::new();
-
-    let chunk_opt = Some(chunk_size.max(1));
-    match process_dir(root_dir, config, chunk_opt, hook) {
-        Ok(DirOutcome::Done(res)) => {
+    let initial = match process_dir(root_dir, config, listing, hook) {
+        Ok(res) => {
             files.extend(res.files);
             skipped.extend(res.skipped);
-            initial_tasks.extend(res.subdirs.into_iter().map(Task::Dir));
-        }
-        #[cfg(windows)]
-        Ok(DirOutcome::Chunked(chunks)) => {
-            initial_tasks.extend(chunks);
+            res.subdirs
         }
         Err(ListError::Root(e)) => return Err(IntakeError::Root(e)),
-        Err(ListError::Skip(reason)) => skipped.push(record("", reason)),
-    }
+        Err(ListError::Skip(reason)) => {
+            skipped.push(record("", reason));
+            Vec::new()
+        }
+    };
 
-    if !initial_tasks.is_empty() {
-        let queue = WorkQueue::new(initial_tasks);
+    if !initial.is_empty() {
+        let queue = WorkQueue::new(initial);
         let shared = Mutex::new((files, skipped));
         std::thread::scope(|s| {
             for _ in 0..workers {
                 s.spawn(|| {
                     let mut local_files = Vec::new();
                     let mut local_skipped = Vec::new();
-                    while let Some(task) = queue.pop() {
+                    while let Some(dir) = queue.pop() {
                         let guard = TaskGuard::new(&queue);
-                        match task {
-                            Task::Dir(dir) => {
-                                let raw = dir.raw.clone();
-                                match process_dir(dir, config, chunk_opt, hook) {
-                                    Ok(DirOutcome::Done(res)) => {
-                                        local_files.extend(res.files);
-                                        local_skipped.extend(res.skipped);
-                                        queue.push_many(res.subdirs.into_iter().map(Task::Dir));
-                                    }
-                                    #[cfg(windows)]
-                                    Ok(DirOutcome::Chunked(chunks)) => {
-                                        queue.push_many(chunks);
-                                    }
-                                    Err(ListError::Skip(reason)) => local_skipped.push(record(&raw, reason)),
-                                    Err(ListError::Root(_)) => {
-                                        // Only depth 0 returns ListError::Root, handled above.
-                                        local_skipped.push(record(&raw, SkipReason::Unreadable));
-                                    }
-                                }
+                        let raw = dir.raw.clone();
+                        match process_dir(dir, config, listing, hook) {
+                            Ok(res) => {
+                                local_files.extend(res.files);
+                                local_skipped.extend(res.skipped);
+                                queue.push_many(res.subdirs);
                             }
-                            #[cfg(windows)]
-                            Task::FileChunk {
-                                parent,
-                                files: chunk_files,
-                            } => {
-                                if let Some(subdirs) =
-                                    run_file_chunk(parent, chunk_files, &mut local_files, &mut local_skipped, hook)
-                                {
-                                    queue.push_many(subdirs.into_iter().map(Task::Dir));
-                                }
+                            Err(ListError::Skip(reason)) => local_skipped.push(record(&raw, reason)),
+                            Err(ListError::Root(_)) => {
+                                // Only depth 0 returns ListError::Root, handled above.
+                                local_skipped.push(record(&raw, SkipReason::Unreadable));
                             }
                         }
                         guard.complete();
@@ -370,71 +354,12 @@ fn plan_parallel_with_hook(
     Ok(finalize_plan(root, config, files, skipped))
 }
 
-/// Processes one parallel Windows file-identity chunk. When this is the last
-/// chunk for `parent`, runs the post-listing identity check while
-/// `parent.before` is still open and returns any child directories to enqueue
-/// if the check passes.
-#[cfg(windows)]
-fn run_file_chunk(
-    parent: Arc<PendingDir>,
-    chunk_files: Vec<PendingFile>,
-    local_files: &mut Vec<PlannedFile>,
-    local_skipped: &mut Vec<SkipRecord>,
-    hook: &(impl Fn(WalkHook, &str) + Sync),
-) -> Option<Vec<Dir>> {
-    let mut chunk_planned = Vec::with_capacity(chunk_files.len());
-    let mut chunk_skipped = Vec::new();
-    for pf in chunk_files {
-        match file_identity_at_path(&pf.disk) {
-            Ok(identity) => {
-                if pf.case_collision {
-                    chunk_skipped.push(record(&pf.raw, SkipReason::CaseCollision));
-                }
-                chunk_planned.push(PlannedFile {
-                    raw: (pf.raw != pf.rel.as_str()).then_some(pf.raw),
-                    path: pf.rel,
-                    size: pf.size,
-                    identity,
-                });
-            }
-            Err(reason) => chunk_skipped.push(record(&pf.raw, reason)),
-        }
-    }
-    {
-        let mut guard = parent.results.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.files.extend(chunk_planned);
-        guard.skipped.extend(chunk_skipped);
-    }
-    if parent.remaining.fetch_sub(1, Ordering::AcqRel) == 1 {
-        // Last chunk for this directory: verify `after_id == before_id`
-        // while `parent.before` is still open.
-        let verified = match &parent.before {
-            Some((_, before_id)) => {
-                hook(WalkHook::AfterReadDir, &parent.raw);
-                verify_after_open(&parent.disk, *before_id).is_ok()
-            }
-            None => true,
-        };
-        let subdirs = if verified {
-            let mut guard = parent.results.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if parent.case_collision {
-                local_skipped.push(record(&parent.raw, SkipReason::CaseCollision));
-            }
-            local_files.extend(std::mem::take(&mut guard.files));
-            local_skipped.extend(std::mem::take(&mut guard.skipped));
-            Some(std::mem::take(&mut guard.subdirs))
-        } else {
-            local_skipped.push(record(&parent.raw, SkipReason::ChangedDuringScan));
-            None
-        };
-        drop(parent);
-        subdirs
-    } else {
-        None
-    }
-}
-
-fn plan_with_hook(root: &Path, config: &Config, hook: impl Fn(WalkHook, &str)) -> Result<Plan, IntakeError> {
+fn plan_with_hook(
+    root: &Path,
+    config: &Config,
+    listing: Listing,
+    hook: impl Fn(WalkHook, &str),
+) -> Result<Plan, IntakeError> {
     root_is_dir(root)?;
     let mut files = Vec::new();
     let mut skipped = Vec::new();
@@ -449,14 +374,12 @@ fn plan_with_hook(root: &Path, config: &Config, hook: impl Fn(WalkHook, &str)) -
     // An explicit stack, not recursion: a deep tree cannot overflow it.
     while let Some(dir) = stack.pop() {
         let raw = dir.raw.clone();
-        match process_dir(dir, config, None, &hook) {
-            Ok(DirOutcome::Done(res)) => {
+        match process_dir(dir, config, listing, &hook) {
+            Ok(res) => {
                 files.extend(res.files);
                 skipped.extend(res.skipped);
                 stack.extend(res.subdirs);
             }
-            #[cfg(windows)]
-            Ok(DirOutcome::Chunked(_)) => unreachable!("serial mode never chunks"),
             Err(ListError::Root(e)) => return Err(IntakeError::Root(e)),
             Err(ListError::Skip(reason)) => skipped.push(record(&raw, reason)),
         }
@@ -478,28 +401,18 @@ fn finalize_plan(root: &Path, config: &Config, mut files: Vec<PlannedFile>, mut 
     }
 }
 
-enum DirOutcome {
-    Done(DirResults),
-    #[cfg(windows)]
-    Chunked(Vec<Task>),
-}
-
 /// Lists and visits one directory.
 ///
 /// For every non-root directory (`dir.depth > 0`), opens the directory without
-/// following links before and after `fs::read_dir` (and child identity reads),
-/// checking its identity against `dir.identity` and itself, discarding all
-/// entries and child skip records if the directory changed during the listing
-/// (audit GA-06).
+/// following links before and after the listing (and any child identity
+/// opens), checking its identity against `dir.identity` and itself; if it
+/// changed, every entry and child skip record is discarded (audit GA-06).
 fn process_dir(
     dir: Dir,
     config: &Config,
-    chunk_size: Option<usize>,
+    listing: Listing,
     hook: &impl Fn(WalkHook, &str),
-) -> Result<DirOutcome, ListError> {
-    #[cfg(not(windows))]
-    let _ = chunk_size;
-
+) -> Result<DirResults, ListError> {
     let before = if dir.depth > 0 {
         hook(WalkHook::BeforeOpen, &dir.raw);
         let (file, is_dir, id) =
@@ -516,24 +429,10 @@ fn process_dir(
         None
     };
 
-    let read_dir = match fs::read_dir(&dir.disk) {
-        Ok(rd) => rd,
-        Err(e) if dir.depth == 0 => return Err(ListError::Root(e)),
-        Err(_) => return Err(ListError::Skip(after_failed_dir_open(&dir.disk))),
-    };
+    let (children, mut dir_skipped) = list(&dir, before.as_ref().map(|(f, _)| f), listing)?;
 
     let mut entries = Vec::new();
-    let mut dir_skipped = Vec::new();
-    for item in read_dir {
-        let entry = match item {
-            Ok(entry) => entry,
-            Err(e) if dir.depth == 0 => return Err(ListError::Root(e)),
-            Err(_) => {
-                dir_skipped.push(record(&dir.raw, SkipReason::Unreadable));
-                continue;
-            }
-        };
-        let os_name = entry.file_name();
+    for (os_name, seen) in children {
         let Some(name) = os_name.to_str() else {
             let lossy = join(&dir.raw, &os_name.to_string_lossy());
             dir_skipped.push(record(&lossy, SkipReason::UnrepresentablePath));
@@ -547,7 +446,8 @@ fn process_dir(
         };
         match RelPath::new(&join(&dir.rel, &nfc)) {
             Ok(rel) => entries.push(Entry {
-                entry,
+                name: os_name,
+                seen,
                 nfc,
                 rel,
                 raw,
@@ -586,11 +486,6 @@ fn process_dir(
         kept
     };
 
-    #[cfg(windows)]
-    let chunk_limit = chunk_size.filter(|&lim| kept.len() > lim);
-    #[cfg(windows)]
-    let mut pending_files = Vec::new();
-
     let mut results = DirResults {
         files: Vec::new(),
         skipped: dir_skipped,
@@ -598,118 +493,208 @@ fn process_dir(
     };
 
     for e in kept {
-        let ft = match e.entry.file_type() {
-            Ok(ft) => ft,
-            Err(err) => {
-                results.skipped.push(record(&e.raw, gone_or_unreadable(&err)));
-                continue;
-            }
+        let kind = match &e.seen {
+            Seen::ReadDir(entry) => match entry.file_type() {
+                // On Windows, `is_symlink` covers junctions and other name surrogates.
+                Ok(ft) if ft.is_symlink() => Kind::Link,
+                Ok(ft) if ft.is_dir() => Kind::Dir,
+                Ok(ft) if ft.is_file() => Kind::File,
+                Ok(_) => Kind::Other,
+                Err(err) => {
+                    results.skipped.push(record(&e.raw, gone_or_unreadable(&err)));
+                    continue;
+                }
+            },
+            #[cfg(windows)]
+            Seen::Listed { kind, .. } => *kind,
         };
         let vcs = VCS.iter().any(|v| e.nfc.eq_ignore_ascii_case(v));
-        // On Windows, `is_symlink` covers junctions and other name surrogates.
-        if ft.is_symlink() {
-            results.skipped.push(record(&e.raw, SkipReason::Symlink));
-        } else if vcs && (ft.is_dir() || ft.is_file()) {
-            results.skipped.push(record(&e.raw, SkipReason::VcsMetadata));
-        } else if ft.is_dir() {
-            if dir.depth >= config.max_depth {
-                results.skipped.push(record(&e.raw, SkipReason::TooDeep));
-            } else {
-                let disk = e.entry.path();
-                match dir_identity_at(&e.entry, &disk) {
-                    Ok(id) => results.subdirs.push(Dir {
+        match kind {
+            Kind::Link => results.skipped.push(record(&e.raw, SkipReason::Symlink)),
+            Kind::Dir | Kind::File if vcs => results.skipped.push(record(&e.raw, SkipReason::VcsMetadata)),
+            Kind::Dir if dir.depth >= config.max_depth => results.skipped.push(record(&e.raw, SkipReason::TooDeep)),
+            Kind::Dir => {
+                let disk = dir.disk.join(&e.name);
+                let identity = match &e.seen {
+                    Seen::ReadDir(entry) => dir_identity_at(entry, &disk),
+                    #[cfg(windows)]
+                    Seen::Listed { identity, .. } => Ok(*identity),
+                };
+                match identity {
+                    Ok(identity) => results.subdirs.push(Dir {
                         disk,
                         rel: e.rel.as_str().to_owned(),
                         raw: e.raw,
                         depth: dir.depth + 1,
                         case_collision: e.case_collision,
-                        identity: id,
+                        identity,
                     }),
                     Err(reason) => results.skipped.push(record(&e.raw, reason)),
                 }
             }
-        } else if ft.is_file() {
-            // `DirEntry::metadata` does not follow links.
-            match e.entry.metadata() {
-                Err(err) => results.skipped.push(record(&e.raw, gone_or_unreadable(&err))),
-                Ok(md) if !md.is_file() => results.skipped.push(record(&e.raw, SkipReason::ChangedDuringScan)),
-                Ok(md) if md.len() > config.max_file_bytes => {
-                    results.skipped.push(record(&e.raw, SkipReason::TooLarge))
-                }
-                Ok(md) => {
+            Kind::File => {
+                let planned = match &e.seen {
+                    Seen::ReadDir(entry) => read_dir_file(entry, config),
                     #[cfg(windows)]
-                    if chunk_limit.is_some() {
-                        pending_files.push(PendingFile {
-                            disk: e.entry.path(),
-                            rel: e.rel,
-                            raw: e.raw,
-                            size: md.len(),
-                            case_collision: e.case_collision,
-                        });
-                        continue;
-                    }
-                    match file_identity_at(&e.entry, &md) {
-                        Ok(identity) => {
-                            if e.case_collision {
-                                // Every ledger path is the name on disk (SkipRecord::path), notices too.
-                                results.skipped.push(record(&e.raw, SkipReason::CaseCollision));
-                            }
-                            results.files.push(PlannedFile {
-                                raw: (e.raw != e.rel.as_str()).then_some(e.raw),
-                                path: e.rel,
-                                size: md.len(),
-                                identity,
-                            });
+                    Seen::Listed { size, identity, .. } => {
+                        if *size > config.max_file_bytes {
+                            Err(SkipReason::TooLarge)
+                        } else {
+                            Ok((*size, *identity))
                         }
-                        Err(reason) => results.skipped.push(record(&e.raw, reason)),
                     }
+                };
+                match planned {
+                    Ok((size, identity)) => {
+                        if e.case_collision {
+                            // Every ledger path is the name on disk (SkipRecord::path), notices too.
+                            results.skipped.push(record(&e.raw, SkipReason::CaseCollision));
+                        }
+                        results.files.push(PlannedFile {
+                            raw: (e.raw != e.rel.as_str()).then_some(e.raw),
+                            path: e.rel,
+                            size,
+                            identity,
+                        });
+                    }
+                    Err(reason) => results.skipped.push(record(&e.raw, reason)),
                 }
             }
-        } else {
-            results.skipped.push(record(&e.raw, SkipReason::NotRegularFile));
+            Kind::Other => results.skipped.push(record(&e.raw, SkipReason::NotRegularFile)),
         }
-    }
-
-    #[cfg(windows)]
-    if let Some(lim) = chunk_limit
-        && !pending_files.is_empty()
-    {
-        let chunk_count = pending_files.len().div_ceil(lim);
-        let parent = Arc::new(PendingDir {
-            disk: dir.disk,
-            raw: dir.raw,
-            case_collision: dir.case_collision,
-            before,
-            remaining: AtomicUsize::new(chunk_count),
-            results: Mutex::new(results),
-        });
-        let mut tasks = Vec::with_capacity(chunk_count);
-        let mut iter = pending_files.into_iter();
-        loop {
-            let chunk: Vec<PendingFile> = iter.by_ref().take(lim).collect();
-            if chunk.is_empty() {
-                break;
-            }
-            tasks.push(Task::FileChunk {
-                parent: Arc::clone(&parent),
-                files: chunk,
-            });
-        }
-        return Ok(DirOutcome::Chunked(tasks));
     }
 
     if let Some((before_file, before_id)) = before {
         hook(WalkHook::AfterReadDir, &dir.raw);
         verify_after_open(&dir.disk, before_id)?;
         // Keep `before_file` open until after `after_id == before_id` so the OS
-        // cannot recycle the inode or file index during the listing.
+        // cannot recycle the inode or file ID during the listing.
         drop(before_file);
     }
 
     if dir.case_collision {
         results.skipped.push(record(&dir.raw, SkipReason::CaseCollision));
     }
-    Ok(DirOutcome::Done(results))
+    Ok(results)
+}
+
+/// Lists `dir`: each child's name and what the listing says about it, plus
+/// the ledger records of entries the OS could not list. `handle` is the
+/// directory's open no-follow handle; `None` for the root.
+fn list(dir: &Dir, handle: Option<&File>, listing: Listing) -> Result<(Children, Vec<SkipRecord>), ListError> {
+    #[cfg(windows)]
+    if listing == Listing::Ids {
+        let listed = list_with_ids(&dir.disk, handle).map_err(|e| {
+            if dir.depth == 0 {
+                ListError::Root(e)
+            } else {
+                ListError::Skip(after_failed_dir_open(&dir.disk))
+            }
+        })?;
+        if let Some(children) = listed {
+            return Ok((children, Vec::new()));
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (handle, listing);
+
+    let read_dir = match fs::read_dir(&dir.disk) {
+        Ok(rd) => rd,
+        Err(e) if dir.depth == 0 => return Err(ListError::Root(e)),
+        Err(_) => return Err(ListError::Skip(after_failed_dir_open(&dir.disk))),
+    };
+    let mut children = Vec::new();
+    let mut skipped = Vec::new();
+    for item in read_dir {
+        match item {
+            Ok(entry) => children.push((entry.file_name(), Seen::ReadDir(Box::new(entry)))),
+            Err(e) if dir.depth == 0 => return Err(ListError::Root(e)),
+            Err(_) => skipped.push(record(&dir.raw, SkipReason::Unreadable)),
+        }
+    }
+    Ok((children, skipped))
+}
+
+/// Lists a directory through `handle` (the root is opened here, following a
+/// link the user named) with every child's identity. `Ok(None)` when the file
+/// system refuses the classes or lists without IDs: the caller falls back to
+/// `fs::read_dir`.
+#[cfg(windows)]
+fn list_with_ids(disk: &Path, handle: Option<&File>) -> io::Result<Option<Children>> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let opened;
+    let h = if let Some(h) = handle {
+        h
+    } else {
+        opened = OpenOptions::new()
+            .access_mode(FILE_LIST_DIRECTORY)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(disk)?;
+        &opened
+    };
+    let volume = match fx_winfs::file_id(h) {
+        Ok(id) => id.volume,
+        Err(e) if fx_winfs::is_refused(&e) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    match fx_winfs::list(h) {
+        Ok(listed) => Ok(children_from_ids(volume, listed)),
+        Err(e) if fx_winfs::is_refused(&e) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Turns an ID listing into children; `None` if any child's ID is 0, which a
+/// file system that lists without IDs reports (the walk then opens each child).
+#[cfg(windows)]
+fn children_from_ids(volume: u64, listed: Vec<fx_winfs::Listed>) -> Option<Children> {
+    use std::os::windows::ffi::OsStringExt;
+    if listed.iter().any(|l| l.file == 0) {
+        return None;
+    }
+    Some(
+        listed
+            .into_iter()
+            .map(|l| {
+                let seen = Seen::Listed {
+                    kind: kind_of(l.attributes, l.reparse_tag),
+                    size: l.size,
+                    identity: Some((volume, l.file)),
+                };
+                (OsString::from_wide(&l.name), seen)
+            })
+            .collect(),
+    )
+}
+
+/// A listed child's type, as std's `FileType` reads it on Windows: a reparse
+/// point whose tag is a name surrogate (symbolic link, junction, mount point)
+/// is a link; any other reparse point (a OneDrive placeholder, a deduplicated
+/// file) is the directory or file it holds.
+#[cfg(windows)]
+fn kind_of(attributes: u32, reparse_tag: u32) -> Kind {
+    /// Bit 29 of a reparse tag: the reparse point names another file (`IsReparseTagNameSurrogate`).
+    const NAME_SURROGATE: u32 = 0x2000_0000;
+    if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 && reparse_tag & NAME_SURROGATE != 0 {
+        Kind::Link
+    } else if attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
+        Kind::Dir
+    } else {
+        Kind::File
+    }
+}
+
+/// A regular file seen by `fs::read_dir`: its size and identity, or why it is skipped.
+fn read_dir_file(entry: &DirEntry, config: &Config) -> Result<(u64, FileId), SkipReason> {
+    // `DirEntry::metadata` does not follow links.
+    let md = entry.metadata().map_err(|e| gone_or_unreadable(&e))?;
+    if !md.is_file() {
+        return Err(SkipReason::ChangedDuringScan);
+    }
+    if md.len() > config.max_file_bytes {
+        return Err(SkipReason::TooLarge);
+    }
+    Ok((md.len(), file_identity_at(entry, &md)?))
 }
 
 fn verify_after_open(disk: &Path, before_id: FileId) -> Result<(), ListError> {
@@ -778,7 +763,8 @@ pub(crate) fn after_failed_file_open(path: &Path) -> SkipReason {
 }
 
 /// Opens `path` as a directory without following a link in the last component,
-/// returning `(handle, is_dir, identity)` in one metadata syscall on Windows.
+/// returning `(handle, is_dir, identity)`. On Windows the handle can also list
+/// the directory (`FILE_LIST_DIRECTORY`).
 #[cfg(unix)]
 fn open_dir_no_follow(path: &Path) -> io::Result<(File, bool, FileId)> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -787,26 +773,20 @@ fn open_dir_no_follow(path: &Path) -> io::Result<(File, bool, FileId)> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
         .open(path)?;
     let md = f.metadata()?;
-    Ok((f, md.is_dir(), Some((md.dev(), md.ino()))))
+    Ok((f, md.is_dir(), Some((md.dev(), u128::from(md.ino())))))
 }
 
 #[cfg(windows)]
 fn open_dir_no_follow(path: &Path) -> io::Result<(File, bool, FileId)> {
     use std::os::windows::fs::OpenOptionsExt;
-    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
-    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     let f = OpenOptions::new()
-        .access_mode(0)
+        .access_mode(FILE_LIST_DIRECTORY)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)?;
-    let info = winapi_util::file::information(&f)?;
-    let attrs = info.file_attributes();
-    let is_dir = if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        f.metadata()?.is_dir()
-    } else {
-        attrs & FILE_ATTRIBUTE_DIRECTORY != 0
-    };
-    Ok((f, is_dir, info_identity(&info)))
+    // std's `is_dir` is false for a junction or a directory symbolic link.
+    let is_dir = f.metadata()?.is_dir();
+    let id = handle_identity(&f)?;
+    Ok((f, is_dir, id))
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -816,7 +796,7 @@ fn open_dir_no_follow(path: &Path) -> io::Result<(File, bool, FileId)> {
     Ok((f, md.is_dir(), None))
 }
 
-/// Reads the identity of a child directory seen during the walk.
+/// Reads the identity of a child directory seen by `fs::read_dir`.
 #[cfg(unix)]
 fn dir_identity_at(entry: &DirEntry, _disk: &Path) -> Result<FileId, SkipReason> {
     use std::os::unix::fs::MetadataExt;
@@ -824,11 +804,13 @@ fn dir_identity_at(entry: &DirEntry, _disk: &Path) -> Result<FileId, SkipReason>
     if !md.is_dir() {
         return Err(SkipReason::ChangedDuringScan);
     }
-    Ok(Some((md.dev(), md.ino())))
+    Ok(Some((md.dev(), u128::from(md.ino()))))
 }
 
 #[cfg(windows)]
 fn dir_identity_at(_entry: &DirEntry, disk: &Path) -> Result<FileId, SkipReason> {
+    #[cfg(test)]
+    tests::CHILD_OPENS.set(tests::CHILD_OPENS.get() + 1);
     let (_f, is_dir, id) = open_dir_no_follow(disk).map_err(|_| after_failed_dir_open(disk))?;
     if !is_dir {
         return Err(SkipReason::ChangedDuringScan);
@@ -841,38 +823,28 @@ fn dir_identity_at(_entry: &DirEntry, _disk: &Path) -> Result<FileId, SkipReason
     Ok(None)
 }
 
-/// Reads the identity of a regular file seen during the walk.
+/// Reads the identity of a regular file seen by `fs::read_dir`.
 #[cfg(unix)]
 fn file_identity_at(_entry: &DirEntry, md: &fs::Metadata) -> Result<FileId, SkipReason> {
     use std::os::unix::fs::MetadataExt;
-    Ok(Some((md.dev(), md.ino())))
+    Ok(Some((md.dev(), u128::from(md.ino()))))
 }
 
 #[cfg(windows)]
 fn file_identity_at(entry: &DirEntry, _md: &fs::Metadata) -> Result<FileId, SkipReason> {
-    file_identity_at_path(&entry.path())
-}
-
-#[cfg(windows)]
-fn file_identity_at_path(disk: &Path) -> Result<FileId, SkipReason> {
     use std::os::windows::fs::OpenOptionsExt;
-    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    #[cfg(test)]
+    tests::CHILD_OPENS.set(tests::CHILD_OPENS.get() + 1);
+    let disk = entry.path();
     let f = OpenOptions::new()
         .access_mode(0)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(disk)
-        .map_err(|_| after_failed_file_open(disk))?;
-    let info = winapi_util::file::information(&f).map_err(|_| SkipReason::Unreadable)?;
-    let attrs = info.file_attributes();
-    let is_file = if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        f.metadata().map_err(|_| SkipReason::Unreadable)?.is_file()
-    } else {
-        attrs & FILE_ATTRIBUTE_DIRECTORY == 0
-    };
-    if !is_file {
+        .open(&disk)
+        .map_err(|_| after_failed_file_open(&disk))?;
+    if !f.metadata().map_err(|_| SkipReason::Unreadable)?.is_file() {
         return Err(SkipReason::ChangedDuringScan);
     }
-    Ok(info_identity(&info))
+    handle_identity(&f).map_err(|_| SkipReason::Unreadable)
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -881,8 +853,7 @@ fn file_identity_at(_entry: &DirEntry, _md: &fs::Metadata) -> Result<FileId, Ski
 }
 
 /// Opens `path` for [`Plan::read`] without following a link in the last
-/// component, returning `(handle, identity)` in a single metadata syscall on
-/// Windows.
+/// component, returning `(handle, identity)`.
 #[cfg(unix)]
 pub(crate) fn open_file_for_read(path: &Path) -> Result<(File, FileId), SkipReason> {
     use std::os::unix::fs::MetadataExt;
@@ -890,35 +861,31 @@ pub(crate) fn open_file_for_read(path: &Path) -> Result<(File, FileId), SkipReas
     if !md.is_file() {
         return Err(SkipReason::ChangedDuringScan);
     }
-    Ok((f, Some((md.dev(), md.ino()))))
+    Ok((f, Some((md.dev(), u128::from(md.ino())))))
 }
 
 #[cfg(windows)]
 pub(crate) fn open_file_for_read(path: &Path) -> Result<(File, FileId), SkipReason> {
-    use std::os::windows::fs::OpenOptionsExt;
-    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     let f = OpenOptions::new()
         .read(true)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
         .map_err(|_| after_failed_file_open(path))?;
-    let info = winapi_util::file::information(&f).map_err(|_| SkipReason::Unreadable)?;
-    let attrs = info.file_attributes();
-    if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        let md = f.metadata().map_err(|_| SkipReason::Unreadable)?;
-        if !md.is_file() {
-            return Err(SkipReason::ChangedDuringScan);
-        }
+    let md = f.metadata().map_err(|_| SkipReason::Unreadable)?;
+    // std's `is_file` is false for a directory, a symbolic link or a junction.
+    if !md.is_file() {
+        return Err(SkipReason::ChangedDuringScan);
+    }
+    if md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         // Non-link reparse point (OneDrive placeholder / deduplicated file):
         // re-open normally so the filesystem filter serves its content.
         let f = File::open(path).map_err(|_| after_failed_file_open(path))?;
-        let info = winapi_util::file::information(&f).map_err(|_| SkipReason::Unreadable)?;
-        return Ok((f, info_identity(&info)));
+        let id = handle_identity(&f).map_err(|_| SkipReason::Unreadable)?;
+        return Ok((f, id));
     }
-    if attrs & FILE_ATTRIBUTE_DIRECTORY != 0 {
-        return Err(SkipReason::ChangedDuringScan);
-    }
-    Ok((f, info_identity(&info)))
+    let id = handle_identity(&f).map_err(|_| SkipReason::Unreadable)?;
+    Ok((f, id))
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -930,14 +897,32 @@ pub(crate) fn open_file_for_read(path: &Path) -> Result<(File, FileId), SkipReas
     Ok((f, None))
 }
 
+/// The identity of an open handle: `FileIdInfo` (128-bit, so unique on ReFS
+/// too), or `GetFileInformationByHandle`'s 64-bit index where the file system
+/// refuses `FileIdInfo`. A file system answers one way for every handle, so
+/// the walk and the read always compare like with like; where `FileIdInfo` is
+/// refused, the walk lists with `fs::read_dir` and opens each child.
 #[cfg(windows)]
-fn info_identity(info: &winapi_util::file::Information) -> FileId {
-    Some((info.volume_serial_number(), info.file_index()))
+fn handle_identity(f: &File) -> io::Result<FileId> {
+    match fx_winfs::file_id(f) {
+        Ok(id) => Ok(Some((id.volume, id.file))),
+        Err(e) if fx_winfs::is_refused(&e) => {
+            let info = winapi_util::file::information(f)?;
+            Ok(Some((info.volume_serial_number(), u128::from(info.file_index()))))
+        }
+        Err(e) => Err(e),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// Windows child opens for an identity on this thread (A-65).
+        pub(super) static CHILD_OPENS: Cell<usize> = const { Cell::new(0) };
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Scratch(PathBuf);
@@ -1000,31 +985,40 @@ mod tests {
         p.skipped().iter().map(|r| (r.path.as_str(), r.reason)).collect()
     }
 
-    /// Runs a walk assertion in both serial mode (`plan_with_hook`) and
-    /// parallel mode (`plan_parallel_with_hook` with `workers = 4, chunk_size = 2`)
-    /// so every A-57 swap check covers the production parallel and chunked paths.
-    fn run_serial_and_parallel(f: impl Fn(bool)) {
-        f(false);
-        f(true);
+    #[derive(Clone, Copy, Debug)]
+    struct Mode {
+        parallel: bool,
+        listing: Listing,
+    }
+
+    /// Runs a walk assertion serially and on 4 workers, each with the ID
+    /// listing (A-65) and with `fs::read_dir`, its fallback, so every A-57 swap
+    /// check covers both listings on the production paths.
+    fn run_every_mode(f: impl Fn(Mode)) {
+        for parallel in [false, true] {
+            for listing in [Listing::Ids, Listing::ReadDir] {
+                f(Mode { parallel, listing });
+            }
+        }
     }
 
     fn run_walk(
         root: &Path,
         config: &Config,
-        parallel: bool,
+        mode: Mode,
         hook: &(impl Fn(WalkHook, &str) + Sync),
     ) -> Result<Plan, IntakeError> {
-        if parallel {
-            plan_parallel_with_hook(root, config, 4, 2, hook)
+        if mode.parallel {
+            plan_parallel_with_hook(root, config, 4, mode.listing, hook)
         } else {
-            plan_with_hook(root, config, hook)
+            plan_with_hook(root, config, mode.listing, hook)
         }
     }
 
     #[cfg(any(unix, windows))]
     #[test]
     fn a57_dir_swapped_for_link_before_open_is_caught() {
-        run_serial_and_parallel(|parallel| {
+        run_every_mode(|mode| {
             let s = Scratch::new("before-open-link");
             let outside = Scratch::new("before-open-outside");
             outside.write("sub/secret.rs", b"secret");
@@ -1033,7 +1027,7 @@ mod tests {
             s.write("sub/in2.rs", b"in2");
             s.write("sub/in3.rs", b"in3");
 
-            let p = run_walk(&s.0, &Config::default(), parallel, &|stage, raw| {
+            let p = run_walk(&s.0, &Config::default(), mode, &|stage, raw| {
                 if stage == WalkHook::BeforeOpen && raw == "sub" {
                     fs::rename(s.path("sub"), s.path("sub-old")).expect("rename");
                     link_dir(&outside.path("sub"), &s.path("sub"));
@@ -1041,19 +1035,15 @@ mod tests {
             })
             .expect("plan");
 
-            assert_eq!(planned_paths(&p), ["ok.rs"], "parallel={parallel}");
-            assert_eq!(
-                skip_pairs(&p),
-                [("sub", SkipReason::ChangedDuringScan)],
-                "parallel={parallel}"
-            );
+            assert_eq!(planned_paths(&p), ["ok.rs"], "{mode:?}");
+            assert_eq!(skip_pairs(&p), [("sub", SkipReason::ChangedDuringScan)], "{mode:?}");
         });
     }
 
     #[cfg(any(unix, windows))]
     #[test]
     fn a57_dir_moved_and_linked_to_same_identity_is_caught() {
-        run_serial_and_parallel(|parallel| {
+        run_every_mode(|mode| {
             let s = Scratch::new("same-id-link");
             s.write("ok.rs", b"ok");
             s.write("sub/in1.rs", b"in1");
@@ -1063,7 +1053,7 @@ mod tests {
             // Move `sub` to `sub-moved` (same volume, so same inode / file index!)
             // and replace `sub` with a link pointing to `sub-moved`. Following the
             // link would see the exact same identity; only no-follow catches it.
-            let p = run_walk(&s.0, &Config::default(), parallel, &|stage, raw| {
+            let p = run_walk(&s.0, &Config::default(), mode, &|stage, raw| {
                 if stage == WalkHook::BeforeOpen && raw == "sub" {
                     fs::rename(s.path("sub"), s.path("sub-moved")).expect("rename");
                     link_dir(&s.path("sub-moved"), &s.path("sub"));
@@ -1071,19 +1061,15 @@ mod tests {
             })
             .expect("plan");
 
-            assert_eq!(planned_paths(&p), ["ok.rs"], "parallel={parallel}");
-            assert_eq!(
-                skip_pairs(&p),
-                [("sub", SkipReason::ChangedDuringScan)],
-                "parallel={parallel}"
-            );
+            assert_eq!(planned_paths(&p), ["ok.rs"], "{mode:?}");
+            assert_eq!(skip_pairs(&p), [("sub", SkipReason::ChangedDuringScan)], "{mode:?}");
         });
     }
 
     #[cfg(any(unix, windows))]
     #[test]
     fn a57_ancestor_swapped_for_link_before_open_is_caught() {
-        run_serial_and_parallel(|parallel| {
+        run_every_mode(|mode| {
             let s = Scratch::new("ancestor-link");
             let outside = Scratch::new("ancestor-outside");
             outside.write("a/b/secret.rs", b"secret");
@@ -1095,7 +1081,7 @@ mod tests {
             // When `a/b` is about to be opened, swap its parent `a` for a link to
             // `outside/a`. The last component `b` is still a real directory, so only
             // the `dir.identity` check catches the escape.
-            let p = run_walk(&s.0, &Config::default(), parallel, &|stage, raw| {
+            let p = run_walk(&s.0, &Config::default(), mode, &|stage, raw| {
                 if stage == WalkHook::BeforeOpen && raw == "a/b" {
                     fs::rename(s.path("a"), s.path("a-old")).expect("rename");
                     link_dir(&outside.path("a"), &s.path("a"));
@@ -1103,19 +1089,15 @@ mod tests {
             })
             .expect("plan");
 
-            assert_eq!(planned_paths(&p), ["ok.rs"], "parallel={parallel}");
-            assert_eq!(
-                skip_pairs(&p),
-                [("a/b", SkipReason::ChangedDuringScan)],
-                "parallel={parallel}"
-            );
+            assert_eq!(planned_paths(&p), ["ok.rs"], "{mode:?}");
+            assert_eq!(skip_pairs(&p), [("a/b", SkipReason::ChangedDuringScan)], "{mode:?}");
         });
     }
 
     #[cfg(any(unix, windows))]
     #[test]
     fn a57_dir_swapped_for_link_during_read_dir_is_caught() {
-        run_serial_and_parallel(|parallel| {
+        run_every_mode(|mode| {
             let s = Scratch::new("during-read-dir");
             let outside = Scratch::new("during-read-dir-outside");
             outside.write("sub/secret1.rs", b"secret1");
@@ -1127,17 +1109,17 @@ mod tests {
             s.write("sub/in2.rs", b"in2");
             s.write("sub/in3.rs", b"in3");
 
-            // Swap happens AFTER the pre-listing check and BEFORE `fs::read_dir`,
-            // so `read_dir` actually reads `outside/sub` (and in parallel mode
-            // chunks its 3 files). The post-listing check must catch the swap and
-            // discard every outside entry and skip record.
+            // Swap happens AFTER the pre-listing check and BEFORE the listing. With
+            // `fs::read_dir` the listing reads `outside/sub`; the ID listing reads
+            // the handle already open on the old `sub`. Either way the post-listing
+            // check must catch the swap and discard every entry and skip record.
             let p = run_walk(
                 &s.0,
                 &Config {
                     max_file_bytes: 16,
                     max_depth: 64,
                 },
-                parallel,
+                mode,
                 &|stage, raw| {
                     if stage == WalkHook::BeforeReadDir && raw == "sub" {
                         fs::rename(s.path("sub"), s.path("sub-old")).expect("rename");
@@ -1147,19 +1129,15 @@ mod tests {
             )
             .expect("plan");
 
-            assert_eq!(planned_paths(&p), ["ok.rs"], "parallel={parallel}");
-            assert_eq!(
-                skip_pairs(&p),
-                [("sub", SkipReason::ChangedDuringScan)],
-                "parallel={parallel}"
-            );
+            assert_eq!(planned_paths(&p), ["ok.rs"], "{mode:?}");
+            assert_eq!(skip_pairs(&p), [("sub", SkipReason::ChangedDuringScan)], "{mode:?}");
         });
     }
 
     #[cfg(any(unix, windows))]
     #[test]
     fn a57_dir_swapped_for_other_real_dir_after_read_dir_is_caught() {
-        run_serial_and_parallel(|parallel| {
+        run_every_mode(|mode| {
             let s = Scratch::new("after-read-dir-real");
             s.write("ok.rs", b"ok");
             s.write("sub/in1.rs", b"in1");
@@ -1167,10 +1145,9 @@ mod tests {
             s.write("sub/in3.rs", b"in3");
 
             // Swap `sub` for a fresh real directory right before the post-listing
-            // check (in parallel mode, inside the last `FileChunk`). Only
-            // `after_id != before_id` catches it, and keeping `before` open
+            // check. Only `after_id != before_id` catches it, and keeping `before` open
             // prevents inode/file-index reuse.
-            let p = run_walk(&s.0, &Config::default(), parallel, &|stage, raw| {
+            let p = run_walk(&s.0, &Config::default(), mode, &|stage, raw| {
                 if stage == WalkHook::AfterReadDir && raw == "sub" {
                     fs::rename(s.path("sub"), s.path("sub-old")).expect("rename");
                     fs::create_dir(s.path("sub")).expect("mkdir replacement");
@@ -1178,24 +1155,20 @@ mod tests {
             })
             .expect("plan");
 
-            assert_eq!(planned_paths(&p), ["ok.rs"], "parallel={parallel}");
-            assert_eq!(
-                skip_pairs(&p),
-                [("sub", SkipReason::ChangedDuringScan)],
-                "parallel={parallel}"
-            );
+            assert_eq!(planned_paths(&p), ["ok.rs"], "{mode:?}");
+            assert_eq!(skip_pairs(&p), [("sub", SkipReason::ChangedDuringScan)], "{mode:?}");
         });
     }
 
     #[test]
     fn a57_dir_swapped_for_file_or_deleted_before_open_is_changed() {
-        run_serial_and_parallel(|parallel| {
+        run_every_mode(|mode| {
             let s = Scratch::new("dir-to-file-or-gone");
             s.write("ok.rs", b"ok");
             s.write("to-file/in.rs", b"in");
             s.write("gone/in.rs", b"in");
 
-            let p = run_walk(&s.0, &Config::default(), parallel, &|stage, raw| {
+            let p = run_walk(&s.0, &Config::default(), mode, &|stage, raw| {
                 if stage == WalkHook::BeforeOpen && raw == "to-file" {
                     fs::remove_dir_all(s.path("to-file")).expect("rm dir");
                     fs::write(s.path("to-file"), b"not a dir").expect("write file");
@@ -1206,14 +1179,14 @@ mod tests {
             })
             .expect("plan");
 
-            assert_eq!(planned_paths(&p), ["ok.rs"], "parallel={parallel}");
+            assert_eq!(planned_paths(&p), ["ok.rs"], "{mode:?}");
             assert_eq!(
                 skip_pairs(&p),
                 [
                     ("gone", SkipReason::ChangedDuringScan),
                     ("to-file", SkipReason::ChangedDuringScan),
                 ],
-                "parallel={parallel}"
+                "{mode:?}"
             );
         });
     }
@@ -1221,11 +1194,11 @@ mod tests {
     #[cfg(any(unix, windows))]
     #[test]
     fn a57_dir_swapped_during_read_dir_discards_outside_list_skips() {
-        run_serial_and_parallel(|parallel| {
+        run_every_mode(|mode| {
             let s = Scratch::new("discard-skips");
             let outside = Scratch::new("discard-skips-outside");
             // U+0085 is a C1 control character: valid on NTFS/ext4/APFS, rejected by
-            // RelPath::new inside `for item in read_dir`, so it records into `dir_skipped`
+            // RelPath::new while the listing is read, so it records into `dir_skipped`
             // before the post-listing identity check runs.
             outside.write("sub/ctrl\u{85}.rs", b"1");
             outside.write("sub/s1.rs", b"1");
@@ -1236,7 +1209,7 @@ mod tests {
             s.write("sub/in2.rs", b"in2");
             s.write("sub/in3.rs", b"in3");
 
-            let p = run_walk(&s.0, &Config::default(), parallel, &|stage, raw| {
+            let p = run_walk(&s.0, &Config::default(), mode, &|stage, raw| {
                 if stage == WalkHook::BeforeReadDir && raw == "sub" {
                     fs::rename(s.path("sub"), s.path("sub-old")).expect("rename");
                     link_dir(&outside.path("sub"), &s.path("sub"));
@@ -1244,19 +1217,15 @@ mod tests {
             })
             .expect("plan");
 
-            assert_eq!(planned_paths(&p), ["ok.rs"], "parallel={parallel}");
-            assert_eq!(
-                skip_pairs(&p),
-                [("sub", SkipReason::ChangedDuringScan)],
-                "parallel={parallel}"
-            );
+            assert_eq!(planned_paths(&p), ["ok.rs"], "{mode:?}");
+            assert_eq!(skip_pairs(&p), [("sub", SkipReason::ChangedDuringScan)], "{mode:?}");
         });
     }
 
     #[test]
     fn a62_parallel_walk_matches_serial_walk_byte_for_byte() {
         let s = Scratch::new("a62-par-vs-serial");
-        // Exercise multi-level subdirs AND a >64-file flat directory (chunked path on Windows).
+        // Multi-level subdirs and a 140-file flat directory.
         for i in 0..140 {
             s.write(&format!("big/f{i:03}.txt"), b"hello");
         }
@@ -1297,7 +1266,7 @@ mod tests {
             s.write(&format!("d{d}/a.rs"), b"a");
         }
         let res = std::panic::catch_unwind(|| {
-            let _ = plan_parallel_with_hook(&s.0, &Config::default(), 4, 2, &|stage, raw| {
+            let _ = plan_parallel_with_hook(&s.0, &Config::default(), 4, Listing::Ids, &|stage, raw| {
                 if stage == WalkHook::BeforeOpen && raw == "d2" {
                     panic!("injected walker panic");
                 }
@@ -1326,44 +1295,135 @@ mod tests {
         assert!(!is_dir, "NTFS junction must not pass as a real directory");
     }
 
+    /// Every kind of entry the walk meets, in one tree.
+    fn mixed_tree(name: &str) -> Scratch {
+        let s = Scratch::new(name);
+        for i in 0..70 {
+            s.write(&format!("big/f{i:02}.txt"), &vec![b'a'; i % 5]);
+        }
+        s.write("a/b/c/deep.rs", b"fn d() {}");
+        s.write("a/b/c/d/e/too-deep.rs", b"x");
+        s.write("a/too-large.bin", &[0u8; 32]);
+        s.write("caf\u{e9}/\u{e9}t\u{e9}.rs", b"accents");
+        s.write("x/.git/config", b"vcs");
+        s.write("x/.svn", b"vcs file");
+        s.write("x/ctrl\u{85}.rs", b"unrepresentable");
+        #[cfg(any(unix, windows))]
+        link_dir(&s.path("a"), &s.path("link-to-a"));
+        s
+    }
+
+    fn mixed_config() -> Config {
+        Config {
+            max_file_bytes: 16,
+            max_depth: 4,
+        }
+    }
+
+    #[test]
+    fn a65_id_listing_plans_exactly_what_read_dir_plans() {
+        // The fallback opens each child and reads its identity from that handle;
+        // the ID listing reads every identity from the directory. Equal plans,
+        // identities included, mean the two agree on every file and directory.
+        let s = mixed_tree("a65-equal");
+        for parallel in [false, true] {
+            let run = |listing| run_walk(&s.0, &mixed_config(), Mode { parallel, listing }, &|_, _| {}).expect("plan");
+            let ids = run(Listing::Ids);
+            let read_dir = run(Listing::ReadDir);
+            assert_eq!(ids.files(), read_dir.files(), "parallel={parallel}");
+            assert_eq!(ids.skipped(), read_dir.skipped(), "parallel={parallel}");
+            assert!(
+                ids.files()
+                    .iter()
+                    .all(|f| f.identity.is_some() || cfg!(not(any(unix, windows))))
+            );
+        }
+        let p = plan(&s.0, &mixed_config()).expect("plan");
+        assert_eq!(p.files().len(), 72, "{:?}", planned_paths(&p));
+        let mut want = vec![
+            ("a/b/c/d/e", SkipReason::TooDeep),
+            ("a/too-large.bin", SkipReason::TooLarge),
+            ("x/.git", SkipReason::VcsMetadata),
+            ("x/.svn", SkipReason::VcsMetadata),
+            ("x/ctrl\u{85}.rs", SkipReason::UnrepresentablePath),
+        ];
+        if cfg!(any(unix, windows)) {
+            want.push(("link-to-a", SkipReason::Symlink));
+            want.sort();
+        }
+        assert_eq!(skip_pairs(&p), want);
+    }
+
+    #[test]
+    fn a65_every_planned_file_reads_back_as_planned() {
+        // Plan::read compares the opened file's identity with the planned one,
+        // so any disagreement between the listing and the open handle is a
+        // changed-during-scan skip here.
+        let s = mixed_tree("a65-read");
+        let p = plan(&s.0, &mixed_config()).expect("plan");
+        for f in p.files() {
+            assert!(p.read(f).is_ok(), "{}", f.path().as_str());
+        }
+    }
+
     #[cfg(windows)]
     #[test]
-    fn a62_chunked_case_collision_notices_are_emitted() {
-        // NTFS is case-insensitive, so exercise `run_file_chunk`'s file and
-        // folder case-collision notice emission directly on a real scratch dir.
-        let s = Scratch::new("a62-chunk-case");
-        s.write("Sub/File.rs", b"x");
-        let (before_file, is_dir, before_id) = open_dir_no_follow(&s.path("Sub")).expect("open Sub");
-        assert!(is_dir);
-        let parent = Arc::new(PendingDir {
-            disk: s.path("Sub"),
-            raw: "Sub".to_owned(),
-            case_collision: true,
-            before: Some((before_file, before_id)),
-            remaining: AtomicUsize::new(1),
-            results: Mutex::new(DirResults::default()),
-        });
-        let chunk = vec![PendingFile {
-            disk: s.path("Sub/File.rs"),
-            rel: RelPath::new("Sub/File.rs").expect("rel"),
-            raw: "Sub/File.rs".to_owned(),
-            size: 1,
-            case_collision: true,
-        }];
-        let mut local_files = Vec::new();
-        let mut local_skipped = Vec::new();
-        let subdirs = run_file_chunk(parent, chunk, &mut local_files, &mut local_skipped, &|_, _| {});
-        assert!(subdirs.is_some(), "unchanged folder must commit");
-        assert_eq!(local_files.len(), 1);
-        let mut got: Vec<(&str, SkipReason)> = local_skipped.iter().map(|r| (r.path.as_str(), r.reason)).collect();
-        got.sort();
-        assert_eq!(
-            got,
-            [
-                ("Sub", SkipReason::CaseCollision),
-                ("Sub/File.rs", SkipReason::CaseCollision),
-            ]
-        );
+    fn a65_the_id_listing_opens_no_child() {
+        // The point of A-65: a serial walk with the ID listing opens only
+        // directories; the fallback opens every file and directory it lists.
+        let s = mixed_tree("a65-opens");
+        let opens = |listing| {
+            CHILD_OPENS.set(0);
+            plan_with_hook(&s.0, &mixed_config(), listing, |_, _| {}).expect("plan");
+            CHILD_OPENS.get()
+        };
+        assert_eq!(opens(Listing::Ids), 0);
+        // 72 planned files, the directories a, a/b, a/b/c, a/b/c/d, big, caf\u{e9}, x;
+        // a/too-large.bin is skipped on its size before any open.
+        assert_eq!(opens(Listing::ReadDir), 72 + 7);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a65_kind_follows_std_file_type() {
+        // (attributes, reparse tag): directory 0x10, reparse point 0x400.
+        // Tags: symlink 0xA000_000C and mount point 0xA000_0003 are name
+        // surrogates; the OneDrive cloud tag 0x9000_001A and dedup 0x8000_0013 are not.
+        for (attributes, tag, want) in [
+            (0x20, 0, Kind::File),
+            (0x10, 0, Kind::Dir),
+            (0x400, 0xA000_000C, Kind::Link),
+            (0x410, 0xA000_000C, Kind::Link),
+            (0x410, 0xA000_0003, Kind::Link),
+            (0x420, 0x9000_001A, Kind::File),
+            (0x410, 0x9000_001A, Kind::Dir),
+            (0x400, 0x8000_0013, Kind::File),
+            // A tag without the reparse attribute means nothing.
+            (0x20, 0xA000_000C, Kind::File),
+            (0x10, 0xA000_0003, Kind::Dir),
+        ] {
+            assert_eq!(kind_of(attributes, tag), want, "{attributes:#x} {tag:#x}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a65_a_listing_without_ids_falls_back() {
+        let listed = |file| fx_winfs::Listed {
+            name: "a.rs".encode_utf16().collect(),
+            attributes: 0x20,
+            reparse_tag: 0,
+            size: 3,
+            file,
+        };
+        assert!(children_from_ids(7, vec![listed(5), listed(0)]).is_none());
+        let kids = children_from_ids(7, vec![listed(5)]).expect("ids");
+        assert_eq!(kids.len(), 1);
+        assert_eq!(kids[0].0, "a.rs");
+        let Seen::Listed { kind, size, identity } = &kids[0].1 else {
+            panic!("listed");
+        };
+        assert_eq!((*kind, *size, *identity), (Kind::File, 3, Some((7, 5))));
     }
 
     #[test]

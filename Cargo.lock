@@ -290,6 +290,7 @@ name = "fx-intake"
 version = "0.0.0"
 dependencies = [
  "fx-core",
+ "fx-winfs",
  "libc",
  "unicode-normalization",
  "winapi-util",
@@ -343,6 +344,16 @@ dependencies = [
  "fx-core",
  "fx-intake",
  "regex",
+]
+
+[[package]]
+name = "fx-winfs"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "toml",
+ "winapi-util",
+ "windows-sys",
 ]
 
 [[package]]

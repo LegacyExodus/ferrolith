@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b4223a05a5c89dc2583b445bed6d1cf512af7ad28be4b4a4c10ac3a69df84291 # shrinks to listed = [Listed { name: [0], attributes: 0, reparse_tag: 0, size: 0, file: 4294967296 }]

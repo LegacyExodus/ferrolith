@@ -15,8 +15,8 @@ for job in plan.jobs() {
 
 | Phase | What it does | Memory |
 |---|---|---|
-| `plan` | Walks the tree once (parallel across directories and large Windows file batches, without recursion and without following links); opens each non-root folder without following links and checks its identity before and after listing it and reading child identities, then sorts | The sorted path list |
-| `Plan::read` | Opens the file without following links and checks its identity (`(dev, ino)` on Unix, `(volume_serial_number, file_index)` on Windows) matches the planned file; reads it up to the byte budget and classifies it | One file |
+| `plan` | Walks the tree once (parallel across directories, without recursion and without following links); opens each non-root folder without following links and checks its identity before and after listing it, then sorts. Each child's identity comes from the listing, so on Windows no child is opened (A-65) | The sorted path list |
+| `Plan::read` | Opens the file without following links and checks its identity (`(dev, ino)` on Unix, the volume serial number and 128-bit file ID on Windows) matches the planned file; reads it up to the byte budget and classifies it | One file |
 
 `Plan::read` takes `&self`, so the pipeline (A-06) can read on several threads if measurement says it helps.
 
@@ -46,7 +46,10 @@ Ledger paths are names as they are on disk. Paths in facts are NFC. A name on di
 
 ## Known limits
 
-- **Windows file identities** come from `GetFileInformationByHandle` (`(volume_serial_number, file_index)`) via `winapi-util`, because stable Rust's `windows_by_handle` API is still unstable (`rust-lang/rust#63010`) and this workspace forbids `unsafe`. On file systems that do not report stable volume serials or file indices (for example some network shares), identity checks depend on what the volume returns.
+- **Windows file identities** come from [fx-winfs](../fx-winfs/README.md), the one audited `unsafe` call ([ADR-0011](../../docs/adr/0011-one-audited-unsafe-call.md)); stable Rust's `windows_by_handle` is unstable (`rust-lang/rust#63010`).
+  - **The walk** reads every child's ID from `FileIdExtdDirectoryInfo`, through the handle it holds open on the folder. **`Plan::read`** reads the opened file's `FileIdInfo`. Both are 128 bits, so unique on ReFS too.
+  - **Fallback:** where a file system refuses those classes or lists without IDs (FAT, exFAT, some network shares), the walk uses `fs::read_dir` and opens each child once, and IDs come from `GetFileInformationByHandle` via `winapi-util`. Not tested on such a volume.
+  - **Speed (2026-12-13, local, one session):** a Node.js scan at 16 threads, 7 interleaved rounds, took a median 2.57 s, against 4.23 s for main `b8deb39` and 2.75 s for `ee0e327`, before #75 added the per-file open. Outputs equal main's, and equal at 1 and 16 threads. Log: workbench `runs/2026-12-13-a65-final.log`.
 - **Directory listing is check-list-check, not `openat`:** `std::fs::read_dir` takes a path rather than a directory handle, so the walk opens each non-root folder without following links, checks its identity against the parent listing, keeps that handle open across `read_dir` (preventing inode or file-index reuse), and re-opens and re-checks the identity after `read_dir`, discarding any outside entries if it changed. OS-level confinement (Linux `openat2`/sandbox, ADR-0004) comes later.
 - **OneDrive and deduplicated files** are reparse points that are not links. They are reopened normally so the file system serves their content. CI does not test this path.
 - **The plan holds every path:** about 100 bytes per file. At millions of files, spill the sorted list to disk (v0.3, ARCHITECTURE §6).

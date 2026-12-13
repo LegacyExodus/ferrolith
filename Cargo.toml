@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/fx-assess", "crates/fx-cli", "crates/fx-config", "crates/fx-core", "crates/fx-deps", "crates/fx-intake", "crates/fx-packs", "crates/fx-pipeline", "crates/fx-report", "crates/fx-vocab", "crates/fx-x509"]
+members = ["crates/fx-assess", "crates/fx-cli", "crates/fx-config", "crates/fx-core", "crates/fx-deps", "crates/fx-intake", "crates/fx-packs", "crates/fx-pipeline", "crates/fx-report", "crates/fx-vocab", "crates/fx-winfs", "crates/fx-x509"]
 
 [workspace.package]
 version = "0.0.0"
@@ -19,6 +19,7 @@ fx-pipeline = { path = "crates/fx-pipeline" }
 fx-report = { path = "crates/fx-report" }
 fx-x509 = { path = "crates/fx-x509" }
 fx-config = { path = "crates/fx-config" }
+fx-winfs = { path = "crates/fx-winfs" }
 # The CLI ships it; the pipeline's tests also run it.
 fx-deps = { path = "crates/fx-deps" }
 aho-corasick = "1.1.5"
@@ -32,6 +33,12 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 sha2 = "0.11.3"
 unicode-normalization = "0.1.25"
+# Windows only. File IDs through one audited call (fx-winfs, ADR-0011): Microsoft's
+# bindings, already in Cargo.lock through anstyle and winapi-util. And winapi-util
+# (BurntSushi): safe GetFileInformationByHandle, the fallback where a file system
+# refuses FileIdInfo.
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+winapi-util = "0.1.11"
 # The fx command line only (ARCHITECTURE §3): arguments, and colour that
 # anstream strips when stdout is not a terminal or NO_COLOR is set.
 clap = { version = "4.6.7", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "color"] }

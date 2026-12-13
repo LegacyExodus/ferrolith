@@ -51,6 +51,7 @@ out/
 |---|---|---|
 | `fx-core` | Ids, `Fact`, `Finding`, `Evidence`, `Derivation`, `Confidence`, `PathClass`, schemas | Shared (two-person review) |
 | `fx-intake` | Walking, budgets, path classes, skip ledger, digests | A |
+| `fx-winfs` | Windows file IDs: the one audited `unsafe` call (ADR-0011) | A |
 | `fx-vocab` | Aho-Corasick prefilter: API names, OIDs, PEM headers, algorithm strings | A |
 | `fx-x509` | Certificates, keys, CSRs | B |
 | `fx-config` | Server, SSH, VPN, Kubernetes, Java and Spring configs | B |
