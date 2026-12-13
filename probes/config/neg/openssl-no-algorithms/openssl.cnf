@@ -1,0 +1,21 @@
+openssl_conf = openssl_init
+
+[openssl_init]
+ssl_conf = ssl_sect
+providers = provider_sect
+
+[ssl_sect]
+system_default = system_default_sect
+
+[system_default_sect]
+Certificate = /etc/ssl/server.pem
+PrivateKey = /etc/ssl/server.key
+VerifyMode = Request
+Options = ServerPreference,SessionTicket
+RecordPadding = 64
+
+[provider_sect]
+default = default_sect
+
+[default_sect]
+# activate = 1

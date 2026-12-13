@@ -590,3 +590,100 @@ fn a51_haproxy_escaped_quote_server_template_and_option_values() {
     assert!(!fx_config::HaproxyCfg.accepts(&FileInput::text(&h_path, PathClass::Prod, srv_named)));
     assert_eq!(haproxy(srv_named, &LIMITS).expect("parses").len(), 0);
 }
+
+// ---------- OpenSSL (B-02b) ----------
+
+fn openssl(raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
+    let path = RelPath::new("openssl.cnf").expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    let mut sink = FactSink::new(&file);
+    let out = fx_config::OpensslConf
+        .extract(&mut sink, limits)
+        .and_then(|()| sink.finish().map_err(ExtractError::from));
+    checked("openssl.cnf", out)
+}
+
+#[test]
+fn openssl_budgets_bom_and_broken_text() {
+    // BOM on line 1 does not break accepts or shift line numbers.
+    let bom = b"\xef\xbb\xbfopenssl_conf = init\n[init]\nssl_conf = ssl\n[ssl]\nsystem_default = def\n[def]\nMinProtocol = TLSv1.2\n";
+    let p = RelPath::new("openssl.cnf").expect("path");
+    assert!(fx_config::OpensslConf.accepts(&FileInput::text(&p, PathClass::Prod, bom)));
+    let bf = openssl(bom, &LIMITS).expect("BOM parses");
+    assert_eq!(bf.len(), 1);
+    assert_eq!(bf[0].span.lines.map(|l| l.start.line), Some(7));
+
+    // Byte budget.
+    assert_eq!(
+        openssl(
+            bom,
+            &Limits {
+                max_bytes: 10,
+                ..LIMITS
+            }
+        ),
+        Err(ExtractError::LimitExceeded(LimitKind::Bytes))
+    );
+
+    // Node budget stops on many lines and on long value lists.
+    let list = b"openssl_conf = i\n[i]\nssl_conf = s\n[s]\nd = c\n[c]\nGroups = X25519:x448:P-256:P-384\n";
+    assert_eq!(
+        openssl(list, &Limits { max_nodes: 8, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+    assert_eq!(
+        openssl(
+            list,
+            &Limits {
+                max_nodes: 20,
+                ..LIMITS
+            }
+        )
+        .map(|f| f.len()),
+        Ok(4)
+    );
+
+    // Variable expansion bomb exceeding MAX_CONF_VALUE_LENGTH (65,536) stops with LimitExceeded(Bytes).
+    let mut bomb = String::from("a = ");
+    bomb.push_str(&"x".repeat(1024));
+    bomb.push('\n');
+    bomb.push_str("b = $a$a$a$a$a$a$a$a\n");
+    bomb.push_str("c = $b$b$b$b$b$b$b$b$b\n");
+    assert_eq!(
+        openssl(bomb.as_bytes(), &LIMITS),
+        Err(ExtractError::LimitExceeded(LimitKind::Bytes))
+    );
+
+    // Malformed syntax: missing `]`, missing `=`, unclosed quote, unclosed `${`, bad `.pragma`.
+    assert_eq!(openssl(b"[unclosed\n", &LIMITS), Err(ExtractError::Malformed { at: 0 }));
+    assert_eq!(
+        openssl(b"no_equals_here\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 14 })
+    );
+    assert_eq!(
+        openssl(b"k = \"unclosed\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 4 })
+    );
+    assert_eq!(
+        openssl(b"k = ${unclosed\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 4 })
+    );
+    assert_eq!(
+        openssl(b".pragma dollarid:maybe\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 8 })
+    );
+}
+
+proptest! {
+    #[test]
+    fn openssl_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = openssl(&raw, &LIMITS);
+        prop_assert_eq!(openssl(&raw, &LIMITS), first);
+    }
+
+    #[test]
+    fn openssl_structural_noise_never_panics(raw in "[\\[\\]=:#\"'`\\\\${}() \\n.a-zA-Z0-9_+-]{0,200}") {
+        let first = openssl(raw.as_bytes(), &LIMITS);
+        prop_assert_eq!(openssl(raw.as_bytes(), &LIMITS), first);
+    }
+}

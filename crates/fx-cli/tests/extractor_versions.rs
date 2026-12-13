@@ -38,6 +38,11 @@ const PINS: &[(&str, u32, &str)] = &[
         "ef0ca38ff8e27b982ee260a677af1d5b905e9c4fc6550588330a31b3f25d97b6",
     ),
     (
+        "config-openssl",
+        2,
+        "114d86a1394f8e6210ebab2ec4cb13693844607d384cd868353295fe9db31346",
+    ),
+    (
         "deps-cargo",
         2,
         "3e3a5d3c20f3bed61571a6d4712dbbce048a4eec1b549a9a1d49bd64c2b26f72",

@@ -91,6 +91,7 @@ fn the_report_digest_is_the_same_at_one_and_four_threads() {
             ("config-nginx", 2),
             ("config-apache", 2),
             ("config-haproxy", 2),
+            ("config-openssl", 2),
             ("x509-cert", 2),
         ]
     );

@@ -103,7 +103,7 @@ pub(crate) fn enabled(
 /// (`versions`); otherwise `-X` entries alone (or after `ALL`/`+ALL`) give
 /// `disabled-versions`. Anything else (enabling alone has no effect; an empty
 /// result; an unknown name) is listed.
-fn protocol_command(sink: &mut FactSink<'_>, d: &Draft<'_>, value: &Token<'_>) -> Result<(), ExtractError> {
+pub(crate) fn protocol_command(sink: &mut FactSink<'_>, d: &Draft<'_>, value: &Token<'_>) -> Result<(), ExtractError> {
     let entries: Vec<&str> = value.text.split([',', ' ']).filter(|e| !e.is_empty()).collect();
     let is_all =
         |e: &str| e.eq_ignore_ascii_case("all") || e.eq_ignore_ascii_case("+all") || e.eq_ignore_ascii_case("-all");
@@ -272,6 +272,72 @@ pub(crate) fn suites(sink: &mut FactSink<'_>, d: &Draft<'_>, list: &Token<'_>) -
             UnresolvedReason::ParseError
         };
         d.listed(sink, &list.range, why, None)?;
+    }
+    Ok(())
+}
+
+/// TLS signature algorithm lists (`SignatureAlgorithms`,
+/// `ClientSignatureAlgorithms`): `:`-separated names, optional `?` prefix,
+/// matched without case as OpenSSL reads them (`ssl/t1_lib.c:3902-4024` at
+/// `fc9cc24`). Duplicates add nothing; each known scheme emits its signature
+/// algorithm and (when non-intrinsic) its hash at the same `position`. Unknown
+/// entries (including `?nonex`) are listed as `unsupported-syntax`, never
+/// dropped.
+pub(crate) fn sigalgs(sink: &mut FactSink<'_>, d: &Draft<'_>, list: &Token<'_>) -> Result<(), ExtractError> {
+    if list.text.contains('$') {
+        return d.listed(sink, &list.range, UnresolvedReason::ConfigIndirection, None);
+    }
+    if list.text.trim().is_empty() {
+        return d.listed(sink, &list.range, UnresolvedReason::UnsupportedSyntax, None);
+    }
+    let mut position: u64 = 0;
+    let mut seen: BTreeSet<&'static str> = BTreeSet::new();
+    let mut emitted = false;
+    for name_range in tls::elements(&list.text, 0..list.text.len(), b':') {
+        let Some(part) = list.text.get(name_range.clone()).filter(|p| !p.is_empty()) else {
+            continue;
+        };
+        let (inner_range, inner) = if let Some(rest) = part.strip_prefix('?') {
+            (name_range.start + 1..name_range.end, rest)
+        } else {
+            (name_range.clone(), part)
+        };
+        let range = list.inner(&name_range);
+        if inner.len() > tls::SIGALG_NAME_MAX || inner.ends_with('+') || inner.starts_with('+') {
+            emitted = true;
+            d.listed(sink, &range, UnresolvedReason::ParseError, Some(part))?;
+            continue;
+        }
+        match tls::sigalg(inner) {
+            Some((key, sig_id, hash_id)) => {
+                if !seen.insert(key) {
+                    continue;
+                }
+                position = position.saturating_add(1);
+                emitted = true;
+                let inner_span = list.inner(&inner_range);
+                let make = |id, role| Use {
+                    id,
+                    role,
+                    name: inner,
+                    position: Some(position),
+                    tuple: None,
+                    mode: None,
+                    key_bits: None,
+                };
+                d.used(sink, &inner_span, &make(sig_id, Role::DigitalSignature))?;
+                if let Some(h) = hash_id {
+                    d.used(sink, &inner_span, &make(h, Role::Hash))?;
+                }
+            }
+            None => {
+                emitted = true;
+                d.listed(sink, &range, UnresolvedReason::UnsupportedSyntax, Some(part))?;
+            }
+        }
+    }
+    if !emitted {
+        d.listed(sink, &list.range, UnresolvedReason::ParseError, None)?;
     }
     Ok(())
 }

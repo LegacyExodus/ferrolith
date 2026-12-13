@@ -1,0 +1,11 @@
+facts = [
+  { setting = "min-version", values = ["tls1.2"], symbol = "MinProtocol", line = 10 },
+  { setting = "max-version", values = ["tls1.3"], symbol = "MaxProtocol", line = 11 },
+  { setting = "versions", values = ["tls1.2"], symbol = "Protocol", line = 12 },
+  { setting = "cipher-selector", values = ["HIGH", "!aNULL", "@SECLEVEL=2"], symbol = "CipherString", line = 13 },
+  { algorithm = "aes-256", symbol = "Ciphersuites", name = "TLS_AES_256_GCM_SHA384", position = 1, line = 14 },
+  { algorithm = "sha-384", symbol = "Ciphersuites", name = "TLS_AES_256_GCM_SHA384", position = 1, line = 14 },
+  { algorithm = "null-cipher", symbol = "Ciphersuites", name = "TLS_SHA256_SHA256", position = 2, line = 14 },
+  { algorithm = "sha-256", symbol = "Ciphersuites", name = "TLS_SHA256_SHA256", position = 2, line = 14 },
+  { reason = "unsupported-syntax", symbol = "DHParameters", name = "/etc/ssl/dhparam.pem", line = 15 },
+]
