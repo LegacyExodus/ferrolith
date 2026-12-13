@@ -14,10 +14,17 @@ use serde::Deserialize;
 use std::fmt;
 
 /// The packs compiled into the binary, by file name.
-const BUILTIN: &[(&str, &str)] = &[(
-    "nsa/pp-26-4956.toml",
-    include_str!("../../../packs/nsa/pp-26-4956.toml"),
-)];
+const BUILTIN: &[(&str, &str)] = &[
+    ("nist/ir-8547.toml", include_str!("../../../packs/nist/ir-8547.toml")),
+    (
+        "nist/sp-800-131a.toml",
+        include_str!("../../../packs/nist/sp-800-131a.toml"),
+    ),
+    (
+        "nsa/pp-26-4956.toml",
+        include_str!("../../../packs/nsa/pp-26-4956.toml"),
+    ),
+];
 
 /// A loaded, checked pack.
 #[derive(Clone, Debug, PartialEq, Eq)]

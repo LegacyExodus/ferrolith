@@ -1118,11 +1118,22 @@ fn records_on_the_same_facts_merge_into_one_finding() {
     assert_eq!(requirement(&f), ["probe/a-sized", "probe/dated"]);
     assert_eq!(f.compliance, Compliance::NonCompliant, "the worse verdict wins");
     assert_eq!(
-        f.confidence,
-        Confidence::Proven,
-        "one sure record makes the finding sure"
+        f.confidence, NOT_PROVEN,
+        "only the unsure record says non-compliant: the sure interim one cannot prove it"
     );
     assert_eq!(a.counts.unknown_key_size, 1, "the unsure record still counts its fact");
+    // A sure record with the same worst verdict does make it proven.
+    let plain = record("b-plain", "cnsa-alg-not-approved", "\"dsa\"", "");
+    let f = one(
+        &run_with(&facts, &[pack(&format!("{sized}{plain}"))], AS_OF),
+        "cnsa-alg-not-approved",
+    );
+    assert_eq!(f.compliance, Compliance::NonCompliant);
+    assert_eq!(
+        f.confidence,
+        Confidence::Proven,
+        "a sure non-compliant record proves it"
+    );
     // The worse verdict wins whichever record comes first.
     let later = record("z-plain", "cnsa-alg-not-approved", "\"dsa\"", "");
     let p = pack(&format!("{dated}{later}"));
@@ -1302,4 +1313,222 @@ fn a_certificate_found_twice_in_a_file_is_joined_by_its_first_fact_id() {
         assert!(f.evidence.facts.contains(&first), "the lower id joins");
         assert!(!f.evidence.facts.contains(&second));
     }
+}
+
+// ---- alg-transition: the NIST packs (A-04) ----
+
+fn nist_only(facts: &[Fact], as_of: &str) -> Assessment {
+    let packs: Vec<Pack> = nsa().into_iter().filter(|p| p.id().starts_with("nist-")).collect();
+    assert_eq!(packs.len(), 2, "nist-ir-8547 and nist-sp-800-131a");
+    run_with(facts, &packs, as_of)
+}
+
+fn one_use(alg: &str, role: Role, bits: Option<u64>, context: UsageContext) -> Vec<Fact> {
+    let params: Vec<(&str, ParamValue)> = bits.map(|b| vec![("key-bits", int(b))]).unwrap_or_default();
+    prod(vec![d(use_(alg, role, &params), context)])
+}
+
+#[test]
+fn every_quantum_vulnerable_registry_id_has_ir_8547_dates_and_no_pq_id_does() {
+    let packs = nsa();
+    let ir = packs.iter().find(|p| p.id() == "nist-ir-8547").expect("present");
+    let dated: BTreeSet<&str> = ir
+        .records()
+        .iter()
+        .filter(|r| r.id.as_str().starts_with("nist-ir-8547/qv-"))
+        .flat_map(|r| r.applies_to.algorithms.iter().map(AlgorithmId::as_str))
+        .collect();
+    let shor: BTreeSet<&str> = fx_core::ALGORITHMS
+        .iter()
+        .filter(|a| a.shor_vulnerable)
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(dated, shor, "IR 8547 §4 dates every quantum-vulnerable public-key id");
+    // ML-KEM-512 included: IR 8547 allows every FIPS 203 parameter set.
+    for r in packs
+        .iter()
+        .filter(|p| p.id().starts_with("nist-"))
+        .flat_map(Pack::records)
+    {
+        for alg in &r.applies_to.algorithms {
+            let id = alg.as_str();
+            assert!(
+                shor.contains(id) || ["3des", "sha-1"].contains(&id),
+                "{} names {id}",
+                r.id
+            );
+        }
+    }
+}
+
+#[test]
+fn a_curve_is_interim_until_2035_and_disallowed_from_2036() {
+    let p256 = one_use("ecdsa-p256", Role::DigitalSignature, None, UsageContext::Jose);
+    for (day, want) in [
+        ("2026-12-13", Compliance::Interim),
+        ("2031-01-01", Compliance::Interim),
+        ("2035-12-31", Compliance::Interim),
+        ("2036-01-01", Compliance::NonCompliant),
+    ] {
+        let f = one(&nist_only(&p256, day), "alg-transition");
+        assert_eq!(f.compliance, want, "{day}");
+        assert_eq!(requirement(&f), ["nist-ir-8547/qv-curves"]);
+        assert_eq!(f.confidence, Confidence::Proven);
+        let profiles: Vec<(&str, Severity)> = f.severity_by_profile.iter().map(|(p, s)| (p.as_str(), *s)).collect();
+        assert_eq!(
+            profiles,
+            [("nist", Severity::High)],
+            "Q-E14: high, as cnsa-alg-not-approved"
+        );
+    }
+    let x25519 = one_use("x25519", Role::KeyEstablishment, None, UsageContext::Tls);
+    assert_eq!(
+        one(&nist_only(&x25519, "2036-01-01"), "alg-transition").compliance,
+        Compliance::NonCompliant
+    );
+}
+
+#[test]
+fn rsa_under_2048_bits_is_disallowed_now_and_2048_waits_for_2036() {
+    let at = |bits: Option<u64>| {
+        let facts = one_use("rsa", Role::DigitalSignature, bits, UsageContext::X509Pki);
+        one(&nist_only(&facts, "2026-12-13"), "alg-transition")
+    };
+    let weak = at(Some(2047));
+    assert_eq!(
+        requirement(&weak),
+        ["nist-ir-8547/qv-rsa-ffc", "nist-sp-800-131a/below-112"],
+        "every size is on the transition; under 2048 bits is disallowed already"
+    );
+    assert_eq!(weak.compliance, Compliance::NonCompliant);
+    assert_eq!(weak.confidence, Confidence::Proven);
+    let ok = at(Some(2048));
+    assert_eq!(
+        requirement(&ok),
+        ["nist-ir-8547/qv-rsa-ffc"],
+        "the 2047 bound is inclusive"
+    );
+    assert_eq!(ok.compliance, Compliance::Interim);
+    let blind = at(None);
+    assert_eq!(
+        requirement(&blind),
+        ["nist-ir-8547/qv-rsa-ffc", "nist-sp-800-131a/below-112"]
+    );
+    assert_eq!(
+        blind.compliance,
+        Compliance::NonCompliant,
+        "an unknown size never reads as compliant"
+    );
+    // The sure Interim of qv-rsa-ffc must not make the unsure NonCompliant proven.
+    assert_eq!(blind.confidence, NOT_PROVEN);
+    let dh = one_use("dh", Role::KeyEstablishment, Some(1024), UsageContext::Tls);
+    assert_eq!(
+        requirement(&one(&nist_only(&dh, "2026-12-13"), "alg-transition")),
+        ["nist-ir-8547/qv-rsa-ffc", "nist-sp-800-131a/below-112"]
+    );
+}
+
+#[test]
+fn rsa_2048_is_interim_through_2035_and_disallowed_from_2036() {
+    let at = |as_of: &str| {
+        let facts = one_use("rsa", Role::KeyEstablishment, Some(2048), UsageContext::Tls);
+        one(&nist_only(&facts, as_of), "alg-transition").compliance
+    };
+    for day in ["2030-12-31", "2031-01-01", "2035-12-31"] {
+        assert_eq!(at(day), Compliance::Interim, "{day}");
+    }
+    assert_eq!(at("2036-01-01"), Compliance::NonCompliant);
+}
+
+#[test]
+fn rsa_and_dsa_certificate_signatures_are_on_the_transition_without_a_size() {
+    // The signature names no size (the issuer's key holds it), but no RSA or
+    // DSA size escapes IR 8547, so the transition applies; the size question
+    // (SP 800-131A under 2048 bits) waits for the issuer's key.
+    for alg in ["rsa", "dsa"] {
+        let (c, hex) = cert("signed", false, false, "2040-01-01T00:00:00Z");
+        let facts = file(
+            "certs/a.pem",
+            PathClass::Prod,
+            vec![c, cert_use(&hex, "signature", alg, None)],
+        );
+        for (day, want) in [
+            ("2035-12-31", Compliance::Interim),
+            ("2036-01-01", Compliance::NonCompliant),
+        ] {
+            let a = nist_only(&facts, day);
+            let f = one(&a, "alg-transition");
+            assert_eq!(requirement(&f), ["nist-ir-8547/qv-rsa-ffc"], "{alg} {day}");
+            assert_eq!(f.compliance, want, "{alg} {day}");
+            assert_eq!(f.confidence, Confidence::Proven, "{alg} {day}");
+            assert_eq!(
+                a.counts.signature_sizes_at_issuer, 1,
+                "{alg} {day}: below-112 waits for the issuer"
+            );
+        }
+    }
+}
+
+#[test]
+fn sha1_and_3des_follow_their_own_schedules() {
+    let tls = one_use("sha-1", Role::Hash, None, UsageContext::Tls);
+    let f = one(&nist_only(&tls, "2030-12-31"), "alg-transition");
+    assert_eq!(
+        requirement(&f),
+        ["nist-ir-8547/sha1"],
+        "outside signatures, only IR 8547"
+    );
+    assert_eq!(f.compliance, Compliance::Interim);
+    assert_eq!(
+        one(&nist_only(&tls, "2031-01-01"), "alg-transition").compliance,
+        Compliance::NonCompliant
+    );
+    let signed = one_use("sha-1", Role::Hash, None, UsageContext::CodeSigning);
+    let f = one(&nist_only(&signed, "2026-12-13"), "alg-transition");
+    assert_eq!(
+        requirement(&f),
+        ["nist-ir-8547/sha1", "nist-sp-800-131a/sha1-signatures"]
+    );
+    assert_eq!(f.compliance, Compliance::NonCompliant);
+    let tdea = one_use("3des", Role::SymmetricEncryption, None, UsageContext::Tls);
+    assert_eq!(
+        one(&nist_only(&tdea, "2026-12-13"), "alg-transition").compliance,
+        Compliance::NonCompliant
+    );
+}
+
+#[test]
+fn post_quantum_and_strong_symmetric_algorithms_raise_no_transition_finding() {
+    for (alg, role) in [
+        ("ml-kem-512", Role::KeyEstablishment),
+        ("ml-kem-768", Role::KeyEstablishment),
+        ("ml-kem-1024", Role::KeyEstablishment),
+        ("x25519mlkem768", Role::KeyEstablishment),
+        ("ml-dsa-65", Role::DigitalSignature),
+        ("aes-256", Role::SymmetricEncryption),
+        ("sha-256", Role::Hash),
+    ] {
+        let facts = one_use(alg, role, None, UsageContext::Tls);
+        none(&nist_only(&facts, "2036-01-01"), "alg-transition");
+    }
+}
+
+#[test]
+fn the_nist_packs_leave_the_nsa_findings_unchanged() {
+    let facts = prod(vec![
+        d(use_("dsa", Role::DigitalSignature, &[]), UsageContext::CodeSigning),
+        d(use_("ecdsa-p256", Role::DigitalSignature, &[]), UsageContext::Jose),
+        d(
+            use_("rsa", Role::KeyEstablishment, &[("key-bits", int(2048))]),
+            UsageContext::Tls,
+        ),
+        d(use_("sha-1", Role::Hash, &[]), UsageContext::X509Pki),
+    ]);
+    let nsa_only: Vec<Pack> = nsa().into_iter().filter(|p| p.id() == "nsa-pp-26-4956").collect();
+    let alone = run_with(&facts, &nsa_only, AS_OF);
+    let all = run(&facts);
+    for rule in IMPLEMENTED.iter().filter(|r| **r != "alg-transition") {
+        assert_eq!(of(&alone, rule), of(&all, rule), "{rule}");
+    }
+    assert_eq!(of(&all, "alg-transition").len(), 4);
 }

@@ -17,7 +17,7 @@
   - agencies support **TLS 1.3 by 2030-01-02** (also EO 14306).
 - The 2030 to 2035 window does not relax those earlier deadlines (§4, §4.1.1, §4.1.2).
 
-**Reading:** "after 2030" means from 2031-01-01, and "after 2035" from 2036-01-01. Support: §4.1.1 says SP 800-57 had planned to disallow 112-bit public-key schemes on 2031-01-01, and NIST "will instead deprecate" them after 2030. To confirm with the advisor before A-04 writes dates into a pack.
+**Confirmed (2026-12-13):** "after 2030" means from 2031-01-01, and "after 2035" from 2036-01-01. SP 800-131A Rev 2, which is in force, writes "Disallowed after 2023" for a row its text disallows "after December 31, 2023" (Table 1); see [nist-sp-800-131a.md](nist-sp-800-131a.md) §1. §4.1.1 here agrees: SP 800-57 had planned to disallow 112-bit public-key schemes on 2031-01-01.
 
 ## 2. Status terms (§4.1, from SP 800-131A)
 
@@ -77,7 +77,7 @@ NIST will revise SP 800-131A with detailed schedules (§4.1).
 
 - Approved symmetric primitives with at least 128 bits of classical security are believed to meet at least category 1.
 - **A few 112-bit symmetric standards will be disallowed in 2030.** IR 8547 does not name them or give a day; SP 800-131A will.
-  - **Reading:** the 112-bit collision rows of Table 8 are SHA-224, SHA-512/224 and SHA3-224. Whether "disallowed in 2030" covers every use of them, or only uses that rely on collision resistance, is for SP 800-131A. Until then a rule may flag them only as "scheduled for disallowance in 2030 (IR 8547 §4.1.3)".
+  - **Reading:** the 112-bit collision rows of Table 8 are SHA-224, SHA-512/224 and SHA3-224. Whether "disallowed in 2030" covers every use of them, or only uses that rely on collision resistance, is for SP 800-131A. Until then a rule may flag them only as "scheduled for disallowance in 2030 (IR 8547 §4.1.3)". The Rev 3 draft (October 2024) disallows them after 2030 for applying protection; it is not final, so A-04 encodes nothing for them ([nist-sp-800-131a.md](nist-sp-800-131a.md) §5).
 - **SHA-1** (Table 8, footnote 4): deprecated for all remaining uses; disallowed in FIPS-validated modules after 2030. Collision strength under 80 bits.
 - **Table 6:** AES-128, AES-192, AES-256: categories 1, 3, 5.
 - **Table 7:** Ascon-AEAD128 (SP 800-232): 128 bits, category 1.
@@ -115,7 +115,7 @@ NIST will revise SP 800-131A with detailed schedules (§4.1).
 
 | Use | Where |
 |---|---|
-| Records with dates: quantum-vulnerable signatures and key establishment (§3 above), SHA-1, the 112-bit symmetric schedule | QUEUE A-04 (`packs/`), after the Reading notes are confirmed |
+| Records with dates: quantum-vulnerable signatures and key establishment (§3 above), SHA-1, the 112-bit symmetric schedule | QUEUE A-04 (`packs/`). The date Reading is confirmed (§1); the 224-bit hashes wait for SP 800-131A Rev 3 (§5) |
 | ML-KEM-768 as NIST's default, ML-KEM-512 allowed but below it | A-04 records; findings must not call ML-KEM-512 "disallowed" |
 | A hybrid with an approved component is acceptable; running algorithms side by side is not a hybrid | A-05 rules for hybrid groups (RFC 10024) and dual signatures |
 | The federal deadlines (2030-12-31 key establishment, 2031-12-31 signatures, 2030-01-02 TLS 1.3) | A profile for federal high-impact systems, sourced to OMB M-26-15. **Read the memo itself first**; we only have IR 8547's summary |

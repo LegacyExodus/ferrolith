@@ -8,6 +8,7 @@ use fx_core::{Compliance, Confidence, PathClass, Severity};
 pub(crate) const fn severity(rule: Rule) -> Severity {
     match rule {
         Rule::CnsaAlgNotApproved
+        | Rule::AlgTransition
         | Rule::WeakGroupsOffered
         | Rule::CertAlgNotApproved
         | Rule::RootBaseBelow3kP384
