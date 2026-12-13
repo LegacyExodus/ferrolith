@@ -1124,9 +1124,16 @@ fn records_on_the_same_facts_merge_into_one_finding() {
     assert_eq!(a.counts.unknown_key_size, 1, "the unsure record still counts its fact");
     // A sure record with the same worst verdict does make it proven.
     let plain = record("b-plain", "cnsa-alg-not-approved", "\"dsa\"", "");
-    let f = one(&run_with(&facts, &[pack(&format!("{sized}{plain}"))], AS_OF), "cnsa-alg-not-approved");
+    let f = one(
+        &run_with(&facts, &[pack(&format!("{sized}{plain}"))], AS_OF),
+        "cnsa-alg-not-approved",
+    );
     assert_eq!(f.compliance, Compliance::NonCompliant);
-    assert_eq!(f.confidence, Confidence::Proven, "a sure non-compliant record proves it");
+    assert_eq!(
+        f.confidence,
+        Confidence::Proven,
+        "a sure non-compliant record proves it"
+    );
     // The worse verdict wins whichever record comes first.
     let later = record("z-plain", "cnsa-alg-not-approved", "\"dsa\"", "");
     let p = pack(&format!("{dated}{later}"));
@@ -1396,7 +1403,11 @@ fn rsa_under_2048_bits_is_disallowed_now_and_2048_waits_for_2036() {
     assert_eq!(weak.compliance, Compliance::NonCompliant);
     assert_eq!(weak.confidence, Confidence::Proven);
     let ok = at(Some(2048));
-    assert_eq!(requirement(&ok), ["nist-ir-8547/qv-rsa-ffc"], "the 2047 bound is inclusive");
+    assert_eq!(
+        requirement(&ok),
+        ["nist-ir-8547/qv-rsa-ffc"],
+        "the 2047 bound is inclusive"
+    );
     assert_eq!(ok.compliance, Compliance::Interim);
     let blind = at(None);
     assert_eq!(
@@ -1436,14 +1447,24 @@ fn rsa_and_dsa_certificate_signatures_are_on_the_transition_without_a_size() {
     // (SP 800-131A under 2048 bits) waits for the issuer's key.
     for alg in ["rsa", "dsa"] {
         let (c, hex) = cert("signed", false, false, "2040-01-01T00:00:00Z");
-        let facts = file("certs/a.pem", PathClass::Prod, vec![c, cert_use(&hex, "signature", alg, None)]);
-        for (day, want) in [("2035-12-31", Compliance::Interim), ("2036-01-01", Compliance::NonCompliant)] {
+        let facts = file(
+            "certs/a.pem",
+            PathClass::Prod,
+            vec![c, cert_use(&hex, "signature", alg, None)],
+        );
+        for (day, want) in [
+            ("2035-12-31", Compliance::Interim),
+            ("2036-01-01", Compliance::NonCompliant),
+        ] {
             let a = nist_only(&facts, day);
             let f = one(&a, "alg-transition");
             assert_eq!(requirement(&f), ["nist-ir-8547/qv-rsa-ffc"], "{alg} {day}");
             assert_eq!(f.compliance, want, "{alg} {day}");
             assert_eq!(f.confidence, Confidence::Proven, "{alg} {day}");
-            assert_eq!(a.counts.signature_sizes_at_issuer, 1, "{alg} {day}: below-112 waits for the issuer");
+            assert_eq!(
+                a.counts.signature_sizes_at_issuer, 1,
+                "{alg} {day}: below-112 waits for the issuer"
+            );
         }
     }
 }
