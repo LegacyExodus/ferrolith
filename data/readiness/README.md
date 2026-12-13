@@ -10,6 +10,20 @@ Every claim carries at least one primary-source HTTPS URL and a calendar
 `checked` date. A claim without a primary source and date is refused by both
 `readiness.schema.json` and `crates/fx-deps/src/readiness.rs`.
 
+## Scope
+
+This database tracks only NIST-standardized post-quantum algorithms (FIPS 203
+ML-KEM, FIPS 204 ML-DSA, FIPS 205 SLH-DSA) and their protocol uses:
+
+- **Non-NIST post-quantum key exchange is out of scope.** For example, OpenSSH
+  9.0 through 9.9 prefer `sntrup761x25519-sha512` (Streamlined NTRU Prime +
+  X25519), which is not a NIST standard; `libraries.toml` therefore records
+  ML-KEM as `offered` in OpenSSH 9.9 even though the default there is non-NIST
+  post-quantum rather than classical.
+- **SSH ML-KEM hybrid id:** for `ssh-key-exchange` claims, `ml-kem-768` stands
+  for the hybrid `mlkem768x25519-sha256` (`draft-ietf-sshm-mlkem-hybrid-kex`),
+  because `fx-core`'s algorithm registry has no separate SSH hybrid id.
+
 ## Files
 
 | File | Role |
@@ -56,15 +70,15 @@ ML-KEM groups? Checked directly against `ssl/t1_lib.c` at each release tag:
 | **3.5.0** (`< 4.0.0`) | `openssl-3.5.0/ssl/t1_lib.c#L203-L205` (`TLS_DEFAULT_GROUP_LIST`) | **`X25519MLKEM768` only** (`preferred`, alone in tuple 1: `?*X25519MLKEM768 / ?*X25519:?secp256r1 / ...`). `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` are supported by the default provider but `off` by default. |
 | **4.0.0** (and `4.0.x`) | `openssl-4.0.0/ssl/t1_lib.c#L209-L215` (`TLS_DEFAULT_GROUP_LIST`) and `CHANGES.md#L2132` at `fc9cc249` | **`X25519MLKEM768` (`preferred`) and `SecP256r1MLKEM768` (`offered`)** (tuple 1: `?*X25519MLKEM768:?SecP256r1MLKEM768:?curveSM2MLKEM768 / ...`, where `curveSM2MLKEM768` is an SM2 hybrid not in CNSA 2.0). `SecP384r1MLKEM1024` remains `off` by default. |
 
-## Measurements (2026-12-12)
+## Measurements (2026-12-13)
 
 Checked with `cargo test -p fx-deps --test readiness` and the independent
 Python 3.13 `tomllib` oracle:
 
 - **Libraries:** 30 (27 with post-quantum claims; 3 reviewed with 0 standardized post-quantum claims).
-- **Claims:** 103 across 7 feature categories (`tls-key-establishment`: 38, `ml-dsa`: 23, `ml-kem`: 20, `slh-dsa`: 8, `tls-signature`: 8, `ssh-key-exchange`: 5, `ike-key-exchange`: 1).
+- **Claims:** 105 across 7 feature categories (`tls-key-establishment`: 39, `ml-dsa`: 23, `ml-kem`: 20, `tls-signature`: 9, `slh-dsa`: 8, `ssh-key-exchange`: 5, `ike-key-exchange`: 1).
 - **Mapped package refs:** 14 across `cargo`, `go`, `maven`, `npm`, `pypi`.
-- **Unique primary-source URLs:** 119.
+- **Unique primary-source URLs:** 121.
 
 ## Not verified
 

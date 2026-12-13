@@ -506,6 +506,14 @@ fn rejects_claim_without_source_or_date_and_all_malformed_variants() {
         "{VALID_MINIMAL}\n[[library]]\nid = \"beta\"\nname = \"Beta\"\npackages = [\"cargo:alpha\"]\nreviewed = \"1.0\"\nreviewed_source = \"https://example.invalid/b\"\nchecked = \"2026-12-12\"\n"
     );
     assert!(ReadinessDb::parse_toml(&shared_pkg).is_err());
+    let pypi_dup_across_libs = format!(
+        "{}\n[[library]]\nid = \"beta\"\nname = \"Beta\"\npackages = [\"pypi:foo-bar\"]\nreviewed = \"1.0\"\nreviewed_source = \"https://example.invalid/b\"\nchecked = \"2026-12-12\"\n",
+        VALID_MINIMAL.replace("cargo:alpha", "pypi:Foo_Bar")
+    );
+    assert!(
+        ReadinessDb::parse_toml(&pypi_dup_across_libs).is_err(),
+        "PEP 503-equivalent PyPI names across libraries must be refused"
+    );
 
     // 13. below == from, empty version, empty condition, control chars, unknown field, empty DB.
     let same_below = VALID_MINIMAL.replace("from = \"1.0.0\"", "from = \"1.0.0\"\nbelow = \"1.0.0\"");

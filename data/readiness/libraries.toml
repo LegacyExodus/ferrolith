@@ -223,6 +223,15 @@ condition = "the BCJSSE provider (bctls)"
 sources = ["https://github.com/bcgit/bc-java/blob/118a29d930da975e9c7e72126dfbd92c10fdd26f/docs/releasenotes.md"]
 checked = "2026-12-12"
 
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp256r1mlkem768", "secp384r1mlkem1024"]
+from = "1.86"
+default = "offered"
+condition = "the BCJSSE provider (bctls), when jdk.tls.namedGroups is not set"
+sources = ["https://github.com/bcgit/bc-java/blob/118a29d930da975e9c7e72126dfbd92c10fdd26f/docs/releasenotes.md#L676"]
+checked = "2026-12-13"
+
 [[library]]
 id = "circl"
 name = "CIRCL"
@@ -904,11 +913,25 @@ checked = "2026-12-12"
 
 [[library.claim]]
 feature = "tls-signature"
-algorithms = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"]
+algorithms = ["ml-dsa-65"]
 from = "3.5.0"
 default = "preferred"
-sources = ["https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md#L3294"]
-checked = "2026-12-12"
+sources = [
+    "https://github.com/openssl/openssl/blob/openssl-3.5.0/ssl/t1_lib.c#L1914-L1917",
+    "https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md#L3294",
+]
+checked = "2026-12-13"
+
+[[library.claim]]
+feature = "tls-signature"
+algorithms = ["ml-dsa-44", "ml-dsa-87"]
+from = "3.5.0"
+default = "offered"
+sources = [
+    "https://github.com/openssl/openssl/blob/openssl-3.5.0/ssl/t1_lib.c#L1914-L1917",
+    "https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md#L3294",
+]
+checked = "2026-12-13"
 
 [[library]]
 id = "oqs-provider"

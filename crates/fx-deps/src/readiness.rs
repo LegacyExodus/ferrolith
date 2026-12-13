@@ -247,7 +247,7 @@ impl ReadinessDb {
         }
 
         let mut libraries = Vec::with_capacity(raw.library.len());
-        let mut seen_packages: BTreeSet<String> = BTreeSet::new();
+        let mut seen_packages: BTreeSet<(Ecosystem, String)> = BTreeSet::new();
         let mut prev_id: Option<String> = None;
 
         for lib in raw.library {
@@ -277,7 +277,15 @@ impl ReadinessDb {
                         lib.id
                     )));
                 }
-                if !seen_packages.insert(pkg_raw.clone()) {
+                let canonical_pkg = (
+                    parsed.ecosystem,
+                    if parsed.ecosystem == Ecosystem::Pypi {
+                        pep503_normalize(&parsed.name)
+                    } else {
+                        parsed.name.clone()
+                    },
+                );
+                if !seen_packages.insert(canonical_pkg) {
                     return Err(ReadinessError::new(format!(
                         "library {:?}: package {pkg_raw:?} is already claimed by another library",
                         lib.id
