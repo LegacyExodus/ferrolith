@@ -80,18 +80,18 @@ fn the_report_digest_is_the_same_at_one_and_four_threads() {
     assert_eq!(
         extractors,
         [
-            ("deps-npm", 1),
-            ("deps-cargo", 1),
-            ("deps-go", 1),
-            ("deps-poetry", 1),
-            ("deps-uv", 1),
-            ("deps-pylock", 1),
-            ("deps-pipfile", 1),
-            ("deps-requirements", 1),
-            ("config-nginx", 1),
-            ("config-apache", 1),
-            ("config-haproxy", 1),
-            ("x509-cert", 1),
+            ("deps-npm", 2),
+            ("deps-cargo", 2),
+            ("deps-go", 2),
+            ("deps-poetry", 2),
+            ("deps-uv", 2),
+            ("deps-pylock", 2),
+            ("deps-pipfile", 2),
+            ("deps-requirements", 2),
+            ("config-nginx", 2),
+            ("config-apache", 2),
+            ("config-haproxy", 2),
+            ("x509-cert", 2),
         ]
     );
     assert_ne!(

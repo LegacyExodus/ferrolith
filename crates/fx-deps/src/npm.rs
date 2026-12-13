@@ -40,7 +40,7 @@ impl Extractor for NpmLock {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {
