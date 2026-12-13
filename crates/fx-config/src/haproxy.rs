@@ -249,7 +249,7 @@ impl Extractor for HaproxyCfg {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     /// A text file named `*.cfg` or `haproxy.cfg*` with a global TLS keyword

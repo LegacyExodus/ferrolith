@@ -41,7 +41,7 @@ Non-compliant in production code  10 findings at 4 places
   h5bp/tls/policy_balanced.conf:16  tls-version-below-1.3
   h5bp/tls/policy_strict.conf:43    tls-version-below-1.3
 
-Report      e8902f7715c776efa706240b8a51a56f29c5e2c39775182bc609ab7d07d3b5bc
+Report      55681baf9c6c8178d0c1c001c29f555c67021ff434cb1b07b5b5ddc81782e7cb
 Output      ../out/h5bp
 error: policy failed: 10 non-compliant findings in production code
 ```
@@ -56,7 +56,7 @@ Writes six files into `--out`:
 | `findings.ndjson`, `findings.json`, `inventory.csv` | The reports ([fx-report](../fx-report/README.md)); `findings.json` is the one document for other tools ([ADR-0010](../../docs/adr/0010-findings-document.md)) |
 | `manifest.json` | What decided the outputs, and the report digest; written last, so a folder without it holds an incomplete scan |
 
-**The manifest.** Its `digested` object holds the engine version, `as_of`, each pack's id, version, digest and review state (D11), each extractor's id and version, the budgets, the **inputs digest**, the counts, and each output's size and SHA-256. `manifest_version` is 2 since `findings.json`; `verify` refuses another version. The **report digest** is the SHA-256 of `digested` written as compact JSON with sorted keys; a test recomputes it. The `environment` object (thread count, operating system) sits outside the digest, since resources change speed only (D9).
+**The manifest.** Its `digested` object holds the engine version, `as_of`, each pack's id, version, digest and review state (D11), each extractor's id and version (a test pins each version to the digest of everything the extractor gives over `probes/`, so a change to its facts fails until the version grows; A-64), the budgets, the **inputs digest**, the counts, and each output's size and SHA-256. `manifest_version` is 2 since `findings.json`; `verify` refuses another version. The **report digest** is the SHA-256 of `digested` written as compact JSON with sorted keys; a test recomputes it. The `environment` object (thread count, operating system) sits outside the digest, since resources change speed only (D9).
 
 **The inputs digest** is the SHA-256 of the sorted list of files read, one line each in `sha256sum` form (`<hex>  <path>\n`, relative `/` paths), where `<hex>` is the SHA-256 of the view extractors read (the LF-normalized text view for text files, raw bytes for binary files, ADR-0003 D5). So LF and CRLF checkouts give one report digest, while any semantic change to a file read changes it even if it gives no fact.
 
