@@ -4,6 +4,9 @@
 //! - [`write_findings_ndjson`] writes `findings.ndjson`: one [`Finding`] per
 //!   line, in id order. Every line is a record of the schema bundle
 //!   (`fx schema`), so any JSON Schema validator can check it.
+//! - [`write_findings_json`] writes `findings.json` (ADR-0010): the same
+//!   findings in one document, with `as_of`, the packs and the counts that
+//!   give them their denominators.
 //! - [`write_inventory_csv`] writes `inventory.csv`, the cryptography
 //!   inventory that NSA PP-26-4956 Action 1 asks for: where cryptography is
 //!   used, which algorithm in which role, which uses Shor's algorithm breaks,
@@ -66,8 +69,8 @@
 //!   named `-x.conf` reads `'-x.conf`.
 
 use fx_core::{
-    Certificate, Compliance, Confidence, CryptoUse, Fact, FactId, Finding, FindingId, ParamValue, Payload,
-    ProtocolSetting, Resolved, RuleId,
+    Certificate, Compliance, Confidence, ContractError, CryptoUse, DocumentHead, Fact, FactId, Finding, FindingId,
+    ParamValue, Payload, ProtocolSetting, Resolved, RuleId, SchemaVersion,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -120,6 +123,8 @@ pub enum ReportError {
         /// The fact it cites.
         fact: FactId,
     },
+    /// The document broke the contract (ADR-0010 §3).
+    Contract(ContractError),
 }
 
 impl fmt::Display for ReportError {
@@ -136,6 +141,7 @@ impl fmt::Display for ReportError {
             Self::MissingFact { finding, fact } => {
                 write!(f, "finding {finding} cites fact {fact}, which the facts do not hold")
             }
+            Self::Contract(e) => write!(f, "findings.json: {e}"),
         }
     }
 }
@@ -145,6 +151,7 @@ impl Error for ReportError {
         match self {
             Self::Io(e) => Some(e),
             Self::Read(e) => Some(e.as_ref()),
+            Self::Contract(e) => Some(e),
             Self::Unsorted { .. } | Self::MissingFact { .. } => None,
         }
     }
@@ -198,6 +205,38 @@ pub fn write_findings_ndjson<W: Write>(mut w: W, findings: &[Finding]) -> Result
     }
     w.flush()?;
     Ok(lines)
+}
+
+/// Writes `findings.json` (ADR-0010): compact JSON, then `\n`. The bytes
+/// are those of serializing the whole [`fx_core::FindingsDocument`], but the findings
+/// are streamed from `findings`, never copied.
+///
+/// # Errors
+///
+/// [`ReportError::Contract`] if `head` fails [`DocumentHead::check`] against
+/// `findings` (which includes their id order); [`ReportError::Io`] if
+/// writing fails.
+pub fn write_findings_json<W: Write>(mut w: W, head: &DocumentHead, findings: &[Finding]) -> Result<(), ReportError> {
+    head.check(findings).map_err(ReportError::Contract)?;
+    let json = io::Error::from;
+    w.write_all(b"{\"schema_version\":")?;
+    serde_json::to_writer(&mut w, &SchemaVersion).map_err(json)?;
+    w.write_all(b",\"as_of\":")?;
+    serde_json::to_writer(&mut w, &head.as_of).map_err(json)?;
+    w.write_all(b",\"packs\":")?;
+    serde_json::to_writer(&mut w, &head.packs).map_err(json)?;
+    w.write_all(b",\"counts\":")?;
+    serde_json::to_writer(&mut w, &head.counts).map_err(json)?;
+    w.write_all(b",\"findings\":[")?;
+    for (i, finding) in findings.iter().enumerate() {
+        if i > 0 {
+            w.write_all(b",")?;
+        }
+        serde_json::to_writer(&mut w, finding).map_err(json)?;
+    }
+    w.write_all(b"]}\n")?;
+    w.flush()?;
+    Ok(())
 }
 
 /// Writes `inventory.csv` (see the crate documentation for its columns).

@@ -41,24 +41,24 @@ Non-compliant in production code  10 findings at 4 places
   h5bp/tls/policy_balanced.conf:16  tls-version-below-1.3
   h5bp/tls/policy_strict.conf:43    tls-version-below-1.3
 
-Report      5328682e4d7545e41394f11c1e533fb90df23b4acd125b1b00c4d6c8c9925a12
+Report      e8902f7715c776efa706240b8a51a56f29c5e2c39775182bc609ab7d07d3b5bc
 Output      ../out/h5bp
 error: policy failed: 10 non-compliant findings in production code
 ```
 
 ## `fx scan`
 
-Writes five files into `--out`:
+Writes six files into `--out`:
 
 | File | What it holds |
 |---|---|
 | `facts.ndjson`, `skipped.ndjson` | The pipeline's facts and skip ledger ([fx-pipeline](../fx-pipeline/README.md)) |
-| `findings.ndjson`, `inventory.csv` | The reports ([fx-report](../fx-report/README.md)) |
+| `findings.ndjson`, `findings.json`, `inventory.csv` | The reports ([fx-report](../fx-report/README.md)); `findings.json` is the one document for other tools ([ADR-0010](../../docs/adr/0010-findings-document.md)) |
 | `manifest.json` | What decided the outputs, and the report digest; written last, so a folder without it holds an incomplete scan |
 
-**The manifest.** Its `digested` object holds the engine version, `as_of`, each pack's id, version, digest and review state (D11), each extractor's id and version, the budgets, the **inputs digest**, the counts, and each output's size and SHA-256. The **report digest** is the SHA-256 of `digested` written as compact JSON with sorted keys; a test recomputes it. The `environment` object (thread count, operating system) sits outside the digest, since resources change speed only (D9).
+**The manifest.** Its `digested` object holds the engine version, `as_of`, each pack's id, version, digest and review state (D11), each extractor's id and version, the budgets, the **inputs digest**, the counts, and each output's size and SHA-256. `manifest_version` is 2 since `findings.json`; `verify` refuses another version. The **report digest** is the SHA-256 of `digested` written as compact JSON with sorted keys; a test recomputes it. The `environment` object (thread count, operating system) sits outside the digest, since resources change speed only (D9).
 
-**The inputs digest** is the SHA-256 of the sorted list of files read, one line each in `sha256sum` form (`<hex>  <path>\n`, raw bytes, relative `/` paths). So the report digest changes when any file read changes, even one that gives no fact.
+**The inputs digest** is the SHA-256 of the sorted list of files read, one line each in `sha256sum` form (`<hex>  <path>\n`, relative `/` paths), where `<hex>` is the SHA-256 of the view extractors read (the LF-normalized text view for text files, raw bytes for binary files, ADR-0003 D5). So LF and CRLF checkouts give one report digest, while any semantic change to a file read changes it even if it gives no fact.
 
 **Exit codes:** 0 done; 1 an error, usage errors included (clap's own 2 is remapped); 2 the policy failed, which needs `--fail-on non-compliant` and at least one non-compliant finding in a production path (R5: test, vendor, example and docs code are reported, never gating).
 
@@ -78,17 +78,17 @@ Each is checked by a test or a lint:
 
 **What `verify` proves.** Without `--expect`, that the folder is consistent: each output matches the manifest, and the manifest's report digest matches its contents. Someone who rewrites an output and the manifest together passes that check, so record the report digest where the folder cannot change it (a CI log, a ticket) and pass it as `--expect`; then any change is found ([cli.rs](tests/cli.rs), `verify_finds_every_kind_of_change`).
 
-## Measurements, 2026-12-11
+## Measurements, 2026-12-12
 
-One machine (16 threads, 16 GB, Windows 11), one session, release build, the corpus already in the file cache. Not CI numbers.
+One machine (16 threads, 16 GB, Windows 11), one session, release build at `main` (`3dc0534`). Not CI numbers.
 
 | Repository | Files read | `fx scan`, 16 threads |
 |---|---|---|
-| nodejs/node | 57,254 | 2.5 to 2.9 s with certificates (1.9 to 2.0 s without); 5,321 facts; 315 non-compliant findings, 152 of them in production paths at 68 places; report digest `087734f0…` on all six runs |
+| nodejs/node | 57,248 (17 listed as not read, 6 of them UTF-16) | 5.43 and 5.44 s warm, 118 s cold; 5,321 facts; 267 non-compliant findings, 61 of them in production paths at 24 places; report digest `35989ad3…` on all three runs |
 
-The corpus assessment binary, the same chain, measured the five largest repositories warm at 16 and 5 threads, twice each: Node.js 2.7 s and 3.7 to 3.9 s; Kubernetes 2.0 s and 2.2 to 2.9 s; Grafana 1.4 to 1.6 s and 2.0 s; VS Code 1.5 to 1.6 s and 2.4 to 2.5 s; Ghost 0.5 s and 0.7 s. Cold, with every file read from disk for the first time, the same Node.js run took 113 s: on this machine the first read, not the engine, dominates.
-
-What the Node.js findings show: its own Mozilla root store (`src/node_root_certs.h`, RSA roots below 3072 bits) is found, and so are the demo and fuzzing certificates of the OpenSSL copy under `deps/`. Those count as production because intake does not treat `deps/` as vendored code; the class is a label, never a filter (R2), so they are reported either way, and whether `deps/` should be vendored is an open question for intake, not for the CLI.
+- **Slower than before A-57:** in one session at 57,254 files (before A-54), the build before #75 read Node.js in 2.6 to 2.7 s, the build after it in 5.1 to 5.8 s. A-57 opens every planned file on Windows to read its file index; A-62 makes that cheaper.
+- **Cold:** a first run, with the files not in the cache, took 118 s here and 137 s earlier the same day: on this machine the first read, not the engine, dominates.
+- **What the findings show:** all 61 production findings are in Node's built-in copy of the Mozilla root store (`src/node_root_certs.h`): 40 on RSA, 15 on ECDSA P-256 and 6 on SHA-1, none of them a CNSA 2.0 algorithm. The OpenSSL copy under `deps/` is vendored code to intake ([fx-intake README](../fx-intake/README.md)), so its 41 findings count as vendored; 165 are in tests.
 
 ## Not done yet
 

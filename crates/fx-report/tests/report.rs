@@ -11,13 +11,16 @@ mod validator;
 use fx_assess::{Assessment, assess};
 use fx_core::{
     AlgorithmId, BasicConstraints, ByteRange, CertFormat, Certificate, Compliance, Confidence, CryptoUse, Date,
-    Dependency, Digest256, DraftStep, Ecosystem, Fact, FactDraft, FactSink, FileInput, Finding, PackageName,
-    PackageVersion, ParamName, ParamText, ParamValue, PathClass, Payload, ProtocolSetting, ProtocolVersion, RelPath,
-    Resolved, Role, Setting, StepId, Symbol, Timestamp, UnresolvedReason, UsageContext, Via, schema,
+    Dependency, Digest256, DocumentHead, DraftStep, Ecosystem, Fact, FactDraft, FactSink, FileInput, Finding,
+    FindingsDocument, PackageName, PackageVersion, ParamName, ParamText, ParamValue, PathClass, Payload,
+    ProtocolSetting, ProtocolVersion, RelPath, Resolved, Role, RuleId, Setting, StepId, Symbol, Text, Timestamp,
+    UnresolvedReason, UsageContext, Via, schema,
 };
-use fx_report::{INVENTORY_COLUMNS, InventoryCounts, ReportError, write_findings_ndjson, write_inventory_csv};
+use fx_report::{
+    INVENTORY_COLUMNS, InventoryCounts, ReportError, write_findings_json, write_findings_ndjson, write_inventory_csv,
+};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::io::{self, Write};
 
@@ -895,4 +898,314 @@ fn findings_out_of_order_or_repeated_are_refused() {
         };
         assert_eq!((what, p, n), ("finding", previous.to_hex(), next.to_hex()));
     }
+}
+
+// ---- findings.json ----
+
+fn head(a: &Assessment) -> DocumentHead {
+    let packs = fx_packs::builtin().expect("builtin packs");
+    a.document_head(&packs, &Date::new("2026-12-04").expect("date"))
+        .expect("head")
+}
+
+fn rule(id: &str) -> RuleId {
+    RuleId::new(id).expect("rule id")
+}
+
+/// ADR-0010: one compact document, valid against the bundle, that reads back
+/// equal, with the bytes of serializing the whole document.
+#[test]
+fn findings_json_is_one_valid_document_that_reads_back_equal() {
+    let facts = scan();
+    let a = judge(&facts);
+    let head = head(&a);
+    let mut out = Vec::new();
+    write_findings_json(&mut out, &head, &a.findings).expect("findings.json");
+    let whole = FindingsDocument::new(head.clone(), a.findings.clone()).expect("document");
+    let mut want = serde_json::to_vec(&whole).expect("json");
+    want.push(b'\n');
+    assert_eq!(out, want, "streamed bytes equal the whole document's");
+    let text = String::from_utf8(out).expect("utf-8");
+    assert_eq!(text.matches('\n').count(), 1, "compact, one newline at the end");
+    let value: Value = serde_json::from_str(&text).expect("json");
+    let validator = validator::Validator::new(schema::BUNDLE).expect("bundle");
+    assert_eq!(validator.validate("#/$defs/FindingsDocument", &value), Ok(()));
+    let keys: Vec<&str> = value.as_object().expect("object").keys().map(String::as_str).collect();
+    assert_eq!(keys, ["as_of", "counts", "findings", "packs", "schema_version"]);
+    assert!(
+        text.starts_with("{\"schema_version\":\"1.3\",\"as_of\":\"2026-12-04\",\"packs\":[{\"id\":\"nsa-pp-26-4956\"")
+    );
+    let back: FindingsDocument = serde_json::from_str(&text).expect("strict read");
+    assert_eq!(back.check(), Ok(()));
+    assert_eq!(back, whole);
+    assert_eq!(back.findings, a.findings);
+}
+
+/// The denominators of the fixture, counted by hand from `scan()`
+/// (ADR-0009 §3's "Judges" column).
+#[test]
+fn findings_json_counts_each_rule_s_scope_by_hand() {
+    let a = judge(&scan());
+    let c = head(&a).counts;
+    assert_eq!(c.facts, 10);
+    let judged: Vec<(&str, u64)> = c.rules.iter().map(|(r, n)| (r.as_str(), n.judged)).collect();
+    assert_eq!(
+        judged,
+        [
+            // root.pem's key only: root.der's has no certificate in its file.
+            ("cert-alg-not-approved", 1),
+            // Every crypto-use: two groups, the unnamed member, two root keys, DSA.
+            ("cnsa-alg-not-approved", 6),
+            ("hybrid-not-rfc10024", 1),
+            ("root-base-below-3k-p384", 1),
+            // Each group has its own derivation step, so each is a list; the
+            // unnamed member's list names no group.
+            ("tls-pq-off", 2),
+            // `versions`; the cipher selector is not judged.
+            ("tls-version-below-1.3", 1),
+            ("trust-anchor-stale", 1),
+            ("weak-groups-offered", 3),
+        ]
+    );
+    assert_eq!(
+        (
+            c.not_judged.unresolved_algorithms,
+            c.not_judged.unjoined_certificate_uses
+        ),
+        (1, 1)
+    );
+    assert_eq!(c.unsure.open_group_lists, 1);
+    let waiting: Vec<(&str, &str)> = c.waiting.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect();
+    assert_eq!(
+        waiting,
+        [("pq-capable-but-classic-default", "B-05"), ("sup-pqc-unknown", "B-05")]
+    );
+    // Every finding sits in exactly one cell.
+    let cells: u64 = c
+        .rules
+        .values()
+        .flat_map(|r| r.findings.values().flat_map(BTreeMap::values))
+        .sum();
+    assert_eq!(cells, u64::try_from(a.findings.len()).expect("small"));
+    // DSA and X25519, both in production files; RSA is in no CNSA flag list,
+    // and root.der's key is unjoined, so no rule judges it.
+    let cnsa = &c.rules[&rule("cnsa-alg-not-approved")].findings;
+    assert_eq!(
+        cnsa,
+        &BTreeMap::from([(Compliance::NonCompliant, BTreeMap::from([(PathClass::Prod, 2)]))])
+    );
+}
+
+/// ADR-0010 §3: what no schema can express is refused before any byte is
+/// written.
+#[test]
+fn findings_json_refuses_a_head_that_does_not_match_its_findings() {
+    let a = judge(&scan());
+    let good = head(&a);
+    let mut reversed = a.findings.clone();
+    reversed.reverse();
+    let mut off_by_one = good.clone();
+    let cell = off_by_one
+        .counts
+        .rules
+        .values_mut()
+        .flat_map(|r| r.findings.values_mut().flat_map(BTreeMap::values_mut))
+        .next()
+        .expect("a cell");
+    *cell += 1;
+    let mut both = good.clone();
+    both.counts
+        .waiting
+        .insert(rule("tls-pq-off"), Text::new("B-05").expect("text"));
+    let mut missing = good.clone();
+    missing.counts.rules.remove(&a.findings[0].rule);
+    let mut packs = good.clone();
+    packs.packs.push(packs.packs[0].clone());
+    let mut no_packs = good.clone();
+    no_packs.packs.clear();
+    for (name, h, findings) in [
+        ("reversed findings", &good, &reversed),
+        ("a cell off by one", &off_by_one, &a.findings),
+        ("a rule judged and waiting", &both, &a.findings),
+        ("a finding's rule missing", &missing, &a.findings),
+        ("a pack twice", &packs, &a.findings),
+        ("no pack", &no_packs, &a.findings),
+    ] {
+        let mut out = Vec::new();
+        let err = write_findings_json(&mut out, h, findings).expect_err(name);
+        assert!(matches!(err, ReportError::Contract(_)), "{name}: {err}");
+        assert!(out.is_empty(), "{name}: nothing written");
+    }
+    // No findings at all is a valid document: the denominators still say
+    // what was judged.
+    let empty = judge(&[]);
+    let mut out = Vec::new();
+    write_findings_json(&mut out, &head(&empty), &[]).expect("empty");
+    let back: FindingsDocument = serde_json::from_slice(&out).expect("read");
+    assert!(back.findings.is_empty() && back.counts.rules.values().all(|r| r.judged == 0));
+    assert_eq!(back.counts.rules.len(), 8);
+}
+
+/// Each of fx-assess's counters lands in its own field of the document: a
+/// distinct value per counter, so a swap shows.
+#[test]
+fn document_head_carries_every_counter_to_its_field() {
+    let mut a = judge(&scan());
+    let c = &mut a.counts;
+    (c.facts, c.unknown_key_size, c.generic_ids, c.open_group_lists) = (11, 12, 13, 14);
+    (
+        c.unresolved_algorithms,
+        c.unjoined_certificate_uses,
+        c.signature_sizes_at_issuer,
+    ) = (15, 16, 17);
+    (c.tls_files_without_groups, c.disabled_versions_not_judged) = (18, 19);
+    for (i, n) in c.judged.values_mut().enumerate() {
+        *n = 100 + u64::try_from(i).expect("small");
+    }
+    let judged = c.judged.clone();
+    let d = head(&a).counts;
+    assert_eq!(d.facts, 11);
+    assert_eq!(
+        (
+            d.unsure.unknown_key_size,
+            d.unsure.generic_ids,
+            d.unsure.open_group_lists
+        ),
+        (12, 13, 14)
+    );
+    let n = d.not_judged;
+    assert_eq!(
+        (
+            n.unresolved_algorithms,
+            n.unjoined_certificate_uses,
+            n.signature_sizes_at_issuer,
+            n.tls_files_without_groups,
+            n.disabled_versions_not_judged
+        ),
+        (15, 16, 17, 18, 19)
+    );
+    let got: BTreeMap<RuleId, u64> = d.rules.iter().map(|(r, c)| (r.clone(), c.judged)).collect();
+    assert_eq!(got, judged);
+}
+
+fn cert(seed: &str, ca: Option<bool>, version: u8, self_signed: bool) -> D {
+    d(
+        Payload::Certificate(Certificate {
+            sha256: Digest256::of(seed.as_bytes()),
+            format: CertFormat::Pem,
+            not_before: Timestamp::new("2020-01-01T00:00:00Z").expect("time"),
+            not_after: Timestamp::new("2035-06-30T23:59:59Z").expect("time"),
+            basic_constraints: ca.map(|ca| BasicConstraints { ca, path_len: None }),
+            self_issued: true,
+            mtc_proof: false,
+            mtc_authority: false,
+            version: Some(version),
+            self_signed: Some(self_signed),
+        }),
+        UsageContext::X509Pki,
+    )
+}
+
+fn cert_use(seed: &str, role: Role, field: &str) -> D {
+    let hex = Digest256::of(seed.as_bytes()).to_hex();
+    d(
+        Payload::CryptoUse(use_(
+            "rsa",
+            role,
+            &[("cert-sha256", text(&hex)), ("cert-field", text(field))],
+        )),
+        UsageContext::X509Pki,
+    )
+}
+
+/// ADR-0009 §3's "Judges" column at its edges, counted by hand.
+#[test]
+fn judged_counts_follow_the_judges_column_at_its_edges() {
+    let mut facts = file(
+        "etc/ipsec.conf",
+        PathClass::Prod,
+        false,
+        vec![
+            d(
+                Payload::CryptoUse(use_("dh", Role::KeyEstablishment, &[])),
+                UsageContext::Ipsec,
+            ),
+            // A hybrid group outside TLS: weak-groups judges it, hybrid does not.
+            d(
+                Payload::CryptoUse(use_("x25519mlkem768", Role::KeyEstablishment, &[])),
+                UsageContext::Ipsec,
+            ),
+        ],
+    );
+    facts.extend(file(
+        "etc/tls.conf",
+        PathClass::Prod,
+        false,
+        vec![
+            setting(Setting::MinVersion, &[ProtocolVersion::Tls12], &[], "ssl_min"),
+            setting(Setting::DisabledVersions, &[ProtocolVersion::Tls10], &[], "ssl_off"),
+        ],
+    ));
+    facts.extend(file(
+        "pki/certs.pem",
+        PathClass::Prod,
+        false,
+        vec![
+            // A key rollover: a self-issued CA another key signed. A CA, not a root.
+            cert("rollover", Some(true), 3, false),
+            cert_use("rollover", Role::KeyEstablishment, "subject-public-key"),
+            cert_use("rollover", Role::DigitalSignature, "signature"),
+            // A version 1 root without basicConstraints: a CA and a root (A-49).
+            cert("v1", None, 1, true),
+            cert_use("v1", Role::DigitalSignature, "subject-public-key"),
+            cert_use("v1", Role::DigitalSignature, "signature"),
+            // A self-signed leaf: not a CA.
+            cert("leaf", Some(false), 3, true),
+            cert_use("leaf", Role::DigitalSignature, "subject-public-key"),
+        ],
+    ));
+    // DSA in test code: its finding is counted as test, beside IPsec DH in production.
+    facts.extend(file(
+        "tests/sign.conf",
+        PathClass::Test,
+        false,
+        vec![d(
+            Payload::CryptoUse(use_("dsa", Role::DigitalSignature, &[])),
+            UsageContext::CodeSigning,
+        )],
+    ));
+    facts.sort_by_key(|f| f.id);
+    let a = judge(&facts);
+    let cnsa = &head(&a).counts.rules[&rule("cnsa-alg-not-approved")].findings;
+    assert_eq!(
+        cnsa,
+        &BTreeMap::from([(
+            Compliance::NonCompliant,
+            BTreeMap::from([(PathClass::Prod, 1), (PathClass::Test, 1)])
+        )])
+    );
+    let judged: Vec<(&str, u64)> = a.counts.judged.iter().map(|(r, n)| (r.as_str(), *n)).collect();
+    assert_eq!(
+        judged,
+        [
+            // Five certificate uses, all joined.
+            ("cert-alg-not-approved", 5),
+            // Two IPsec groups, five certificate uses and the test DSA.
+            ("cnsa-alg-not-approved", 8),
+            // Its only hybrid group is IPsec.
+            ("hybrid-not-rfc10024", 0),
+            // The version 1 root's subject key only: not its signature, not
+            // the rollover's key, not the leaf's.
+            ("root-base-below-3k-p384", 1),
+            // No TLS group at all.
+            ("tls-pq-off", 0),
+            // min-version; disabled-versions is never judged.
+            ("tls-version-below-1.3", 1),
+            // The rollover CA and the version 1 root, not the leaf.
+            ("trust-anchor-stale", 2),
+            // The two IPsec groups; the rollover's key establishes keys, but in x509-pki.
+            ("weak-groups-offered", 2),
+        ]
+    );
+    assert_eq!(a.counts.disabled_versions_not_judged, 1);
 }

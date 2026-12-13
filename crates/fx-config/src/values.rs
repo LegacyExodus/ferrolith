@@ -249,7 +249,7 @@ pub(crate) fn suites(sink: &mut FactSink<'_>, d: &Draft<'_>, list: &Token<'_>) -
         position = position.saturating_add(1);
         let range = list.inner(&name_range);
         match tls::suite(part) {
-            Some((aead, mode, hash)) => {
+            Some((cipher, mode, hash)) => {
                 let at = |id, role, mode| Use {
                     id,
                     role,
@@ -259,7 +259,7 @@ pub(crate) fn suites(sink: &mut FactSink<'_>, d: &Draft<'_>, list: &Token<'_>) -
                     mode,
                     key_bits: None,
                 };
-                d.used(sink, &range, &at(aead, Role::SymmetricEncryption, Some(mode)))?;
+                d.used(sink, &range, &at(cipher, Role::SymmetricEncryption, mode))?;
                 d.used(sink, &range, &at(hash, Role::Hash, None))?;
             }
             None => d.listed(sink, &range, UnresolvedReason::UnsupportedSyntax, Some(part))?,

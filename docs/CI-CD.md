@@ -51,10 +51,11 @@ GitHub Actions. Every gate in [HARNESS.md](HARNESS.md) has a job here. Action ve
 
 ## 4. Security of CI itself
 
-- `permissions: read-all` by default; jobs request only what they need.
+- `permissions: contents: read` for the whole workflow (`ci.yml`); a job that needs more asks for it.
 - Never `pull_request_target` with a checkout of PR code.
 - No secrets in PR jobs. The held-out repository is read through a read-only deploy key, only on `push` and scheduled runs and on PRs from branches in this repository (never forks).
 - Third-party actions pinned by SHA; Dependabot keeps them current.
+- Tools that `taiki-e/install-action` installs are pinned by version (`cargo-deny@0.22.3`, `osv-scanner@2.7.1`). Dependabot does not see these pins: bump them by hand.
 - Corpus fetching runs in its own setup job with network access. The engine job runs without network (Linux) and reads the cache only.
 
 ---

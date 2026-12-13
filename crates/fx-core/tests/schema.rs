@@ -8,8 +8,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use support::validator::Validator;
 use support::{
-    Rng, finding, fixed_certificate_fact, fixed_fact, fixed_finding, fixed_protocol_setting_fact, fixed_v1_root_fact,
-    pack_record, run, sample,
+    Rng, finding, fixed_certificate_fact, fixed_document, fixed_fact, fixed_finding, fixed_protocol_setting_fact,
+    fixed_v1_root_fact, pack_record, run, sample,
 };
 
 thread_local! {
@@ -955,6 +955,11 @@ fn one_of_each() -> Vec<Kind> {
             serde_json::to_value(pack_record(&mut Rng::new(7))).expect("json"),
             |v| rust_refuses::<PackRecord>(v, PackRecord::check),
         ),
+        (
+            "#/$defs/FindingsDocument",
+            serde_json::to_value(fixed_document()).expect("json"),
+            |v| rust_refuses::<FindingsDocument>(v, FindingsDocument::check),
+        ),
     ]
 }
 
@@ -1070,5 +1075,102 @@ fn other_versions_are_refused_by_both_the_schema_and_fx_core() {
             "schema accepted {def} without a version"
         );
         assert!(fx_core_refuses(&missing), "fx-core accepted {def} without a version");
+    }
+}
+
+/// A change to a document, given the fixed finding's rule.
+type Change = fn(&mut Value, &str);
+
+/// The path class of a document's first finding: the cell it is counted in.
+fn class(v: &Value) -> String {
+    v["findings"][0]["path_class"].as_str().expect("a class").to_owned()
+}
+
+/// ADR-0010: what the schema refuses in a `findings.json`, fx-core refuses
+/// too; what no schema can express, fx-core alone refuses.
+#[test]
+fn a_findings_document_is_refused_where_adr_0010_says() {
+    let good = serde_json::to_value(fixed_document()).expect("json");
+    assert_eq!(validate("#/$defs/FindingsDocument", &good), Ok(()));
+    let refuses = |v: &Value| rust_refuses::<FindingsDocument>(v, FindingsDocument::check);
+    assert!(!refuses(&good));
+    let rule = fixed_finding().rule.as_str().to_owned();
+    assert_eq!(
+        good["counts"]["rules"][&rule]["findings"]["non-compliant"][class(&good)],
+        json!(1)
+    );
+    let both: [(&str, Change); 11] = [
+        ("unknown field", |v, _| v["extra"] = json!(1)),
+        ("no packs", |v, _| v["packs"] = json!([])),
+        ("pack without reviewed", |v, _| {
+            v["packs"][0].as_object_mut().map(|o| o.remove("reviewed"));
+        }),
+        ("pack id with a capital", |v, _| v["packs"][0]["id"] = json!("NSA")),
+        ("negative judged", |v, r| v["counts"]["rules"][r]["judged"] = json!(-1)),
+        ("a zero cell", |v, r| {
+            let c = class(v);
+            v["counts"]["rules"][r]["findings"]["non-compliant"][c] = json!(0);
+        }),
+        ("a compliance that is not one", |v, r| {
+            v["counts"]["rules"][r]["findings"]["bad"] = json!({ "prod": 1 });
+        }),
+        ("a path class that is not one", |v, r| {
+            v["counts"]["rules"][r]["findings"]["non-compliant"]["lib"] = json!(1);
+        }),
+        ("counts without unsure", |v, _| {
+            v["counts"].as_object_mut().map(|o| o.remove("unsure"));
+        }),
+        ("unknown not_judged field", |v, _| {
+            v["counts"]["not_judged"]["other"] = json!(0)
+        }),
+        ("as_of not a date", |v, _| v["as_of"] = json!("2026-02-30x")),
+    ];
+    for (name, change) in both {
+        let mut bad = good.clone();
+        change(&mut bad, &rule);
+        assert!(
+            validate("#/$defs/FindingsDocument", &bad).is_err(),
+            "schema accepted: {name}"
+        );
+        assert!(refuses(&bad), "fx-core accepted: {name}");
+    }
+    let fx_core_only: [(&str, Change); 6] = [
+        ("a finding whose id does not match it", |v, _| {
+            v["findings"][0]["id"] = json!("0123456789abcdef0123456789abcdef");
+        }),
+        ("a cell off by one", |v, r| {
+            let c = class(v);
+            v["counts"]["rules"][r]["findings"]["non-compliant"][c] = json!(2);
+        }),
+        ("a finding's rule missing", |v, r| {
+            v["counts"]["rules"].as_object_mut().map(|o| o.remove(r));
+        }),
+        ("a rule judged and waiting", |v, r| {
+            v["counts"]["waiting"][r] = json!("B-05")
+        }),
+        ("a pack twice", |v, _| {
+            let p = v["packs"][0].clone();
+            if let Some(a) = v["packs"].as_array_mut() {
+                a.push(p);
+            }
+        }),
+        ("the same finding twice", |v, r| {
+            let f = v["findings"][0].clone();
+            if let Some(a) = v["findings"].as_array_mut() {
+                a.push(f);
+            }
+            let c = class(v);
+            v["counts"]["rules"][r]["findings"]["non-compliant"][c] = json!(2);
+        }),
+    ];
+    for (name, change) in fx_core_only {
+        let mut bad = good.clone();
+        change(&mut bad, &rule);
+        assert_eq!(
+            validate("#/$defs/FindingsDocument", &bad),
+            Ok(()),
+            "{name}: the schema cannot tell"
+        );
+        assert!(refuses(&bad), "fx-core accepted: {name}");
     }
 }

@@ -15,8 +15,8 @@ for job in plan.jobs() {
 
 | Phase | What it does | Memory |
 |---|---|---|
-| `plan` | Walks the tree once with an explicit stack, without following links; opens each non-root folder without following links and checks its identity before and after listing it, then sorts | The sorted path list |
-| `Plan::read` | Opens the file without following links and checks its identity (`(dev, ino)` on Unix, `(volume_serial_number, file_index)` on Windows) matches the planned file; reads it up to the byte budget, digests it with SHA-256 and classifies it | One file |
+| `plan` | Walks the tree once (parallel across directories and large Windows file batches, without recursion and without following links); opens each non-root folder without following links and checks its identity before and after listing it and reading child identities, then sorts | The sorted path list |
+| `Plan::read` | Opens the file without following links and checks its identity (`(dev, ino)` on Unix, `(volume_serial_number, file_index)` on Windows) matches the planned file; reads it up to the byte budget and classifies it | One file |
 
 `Plan::read` takes `&self`, so the pipeline (A-06) can read on several threads if measurement says it helps.
 
@@ -36,6 +36,7 @@ for job in plan.jobs() {
 | `normalization-collision` | Sibling names with one NFC form: both skipped, never merged (D14) | skipped |
 | `case-collision` | Sibling names equal but for case: both scanned, and each scanned or entered entry is noted (D13); never emitted beside a skip of the same path | scanned |
 | `changed-during-scan` | Gone, or no longer the regular file or directory that was planned | skipped |
+| `unsupported-encoding` | Starts with a UTF-16 byte order mark (`FF FE` or `FE FF`, RFC 2781 §4.3); never silently treated as binary (GA-17) | skipped |
 
 Ledger paths are names as they are on disk. Paths in facts are NFC. A name on disk can be longer than its NFC path (a decomposed name is), and longer than the 4,096 characters a record holds: `ledger_path` then cuts it at a character boundary and ends it with `…sha256:` and the SHA-256 of the whole name, so the record says it was cut and two long names stay apart. The pipeline's `partial` records use the same function.
 

@@ -6,9 +6,10 @@
 mod policy;
 
 use fx_core::{
-    AppliesTo, Certificate, ClauseId, Compliance, Confidence, ContractError, CryptoUse, Date, Effect, Evidence, Fact,
-    FactId, Finding, FindingDraft, PackRecord, ParamValue, PathClass, Payload, ProfileId, ProtocolVersion, RelPath,
-    Role, Route, RuleId, Setting, Span, Step, StepId, UnresolvedReason, UsageContext,
+    AppliesTo, Certificate, ClauseId, Compliance, Confidence, ContractError, CryptoUse, Date, DocumentCounts,
+    DocumentHead, Effect, Evidence, Fact, FactId, Finding, FindingDraft, NotJudged, PackId, PackRecord, PackRef,
+    ParamValue, PathClass, Payload, ProfileId, ProtocolVersion, RelPath, Role, Route, RuleCounts, RuleId, Setting,
+    Span, Step, StepId, Text, UnresolvedReason, UsageContext,
 };
 use fx_packs::Pack;
 use std::collections::{BTreeMap, BTreeSet};
@@ -96,11 +97,82 @@ pub struct Assessment {
     pub counts: Counts,
 }
 
+impl Assessment {
+    /// The head of `findings.json` (ADR-0010): the packs that judged, with
+    /// the counts tallied over these findings.
+    ///
+    /// # Errors
+    ///
+    /// A pack id that is not a valid [`PackId`], or a head that fails
+    /// [`DocumentHead::check`] against the findings.
+    pub fn document_head(&self, packs: &[Pack], as_of: &Date) -> Result<DocumentHead, ContractError> {
+        let mut refs = packs
+            .iter()
+            .map(|p| {
+                Ok(PackRef {
+                    id: PackId::new(p.id())?,
+                    version: p.version().clone(),
+                    sha256: p.digest(),
+                    reviewed: p.is_reviewed(),
+                })
+            })
+            .collect::<Result<Vec<_>, ContractError>>()?;
+        refs.sort_by(|a, b| a.id.cmp(&b.id));
+        let c = &self.counts;
+        let mut counts = DocumentCounts {
+            facts: c.facts,
+            rules: c
+                .judged
+                .iter()
+                .map(|(rule, &judged)| {
+                    (
+                        rule.clone(),
+                        RuleCounts {
+                            judged,
+                            ..RuleCounts::default()
+                        },
+                    )
+                })
+                .collect(),
+            unsure: fx_core::Unsure {
+                unknown_key_size: c.unknown_key_size,
+                generic_ids: c.generic_ids,
+                open_group_lists: c.open_group_lists,
+            },
+            not_judged: NotJudged {
+                unresolved_algorithms: c.unresolved_algorithms,
+                unjoined_certificate_uses: c.unjoined_certificate_uses,
+                signature_sizes_at_issuer: c.signature_sizes_at_issuer,
+                tls_files_without_groups: c.tls_files_without_groups,
+                disabled_versions_not_judged: c.disabled_versions_not_judged,
+            },
+            waiting: c
+                .waiting
+                .iter()
+                .map(|(rule, item)| Ok((rule.clone(), Text::new(*item)?)))
+                .collect::<Result<_, ContractError>>()?,
+        };
+        counts.tally(&self.findings)?;
+        let head = DocumentHead {
+            as_of: as_of.clone(),
+            packs: refs,
+            counts,
+        };
+        head.check(&self.findings)?;
+        Ok(head)
+    }
+}
+
 /// The denominators and the unjudged (R4).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     /// Facts read.
     pub facts: u64,
+    /// For each rule the packs run, the facts in its scope (ADR-0009 §3),
+    /// each counted once however many records name the rule; for
+    /// `tls-pq-off`, the TLS group lists that name a group. The
+    /// denominators of ADR-0010.
+    pub judged: BTreeMap<RuleId, u64>,
     /// Findings by rule, production and test apart (R5).
     pub findings: BTreeMap<RuleId, BTreeMap<PathClass, u64>>,
     /// Facts a record bounds by key size whose size is unknown; each gave
@@ -172,10 +244,12 @@ where
 {
     let mut counts = Counts::default();
     let mut plan: Vec<(&PackRecord, Rule)> = Vec::new();
+    let mut judged: BTreeMap<Rule, (RuleId, u64)> = BTreeMap::new();
     for record in packs.iter().flat_map(Pack::records) {
         for rule in &record.tests {
             if let Some(r) = Rule::parse(rule.as_str()) {
                 plan.push((record, r));
+                judged.entry(r).or_insert_with(|| (rule.clone(), 0));
             } else if let Some((_, blocker)) = WAITING.iter().find(|(w, _)| *w == rule.as_str()) {
                 counts.waiting.insert(rule.clone(), blocker);
             } else {
@@ -213,7 +287,16 @@ where
         for &(record, rule) in &plan {
             judge.fact(record, rule, &fact);
         }
+        for (&rule, (_, n)) in &mut judged {
+            if judge.in_scope(rule, &fact) {
+                *n = n.saturating_add(1);
+            }
+        }
     }
+    if let Some((_, n)) = judged.get_mut(&Rule::TlsPqOff) {
+        *n = count(index.groups.len());
+    }
+    counts.judged = judged.into_values().collect();
     for &(record, rule) in &plan {
         if rule == Rule::TlsPqOff {
             judge.groups(record);
@@ -757,6 +840,46 @@ impl Judge<'_> {
                 | Rule::HybridNotRfc10024,
             )
             | (Payload::Dependency(_), _) => {}
+        }
+    }
+
+    /// Whether `fact` is in `rule`'s scope: ADR-0009 §3's "Judges" column.
+    /// `tls-pq-off` judges group lists, counted from the index instead.
+    fn in_scope(&self, rule: Rule, fact: &Fact) -> bool {
+        let use_of = || match &fact.payload {
+            Payload::CryptoUse(u) => Some(u),
+            Payload::Certificate(_) | Payload::ProtocolSetting(_) | Payload::Dependency(_) => None,
+        };
+        let context = fact.context.value.as_ref();
+        let key_establishment = |u: &CryptoUse| u.role.value == Some(Role::KeyEstablishment);
+        match rule {
+            Rule::CnsaAlgNotApproved => use_of().is_some(),
+            Rule::WeakGroupsOffered => use_of().is_some_and(|u| {
+                key_establishment(u) && matches!(context, Some(UsageContext::Tls | UsageContext::Ipsec))
+            }),
+            Rule::CertAlgNotApproved | Rule::RootBaseBelow3kP384 => use_of().is_some_and(|u| {
+                let joined = text_param(u, "cert-sha256")
+                    .and_then(|hex| self.index.certs.get(&(fact.file.clone(), hex.to_owned())));
+                joined.is_some_and(|cert| {
+                    rule == Rule::CertAlgNotApproved
+                        || (cert.root && text_param(u, "cert-field") == Some("subject-public-key"))
+                })
+            }),
+            Rule::HybridNotRfc10024 => use_of().is_some_and(|u| {
+                key_establishment(u)
+                    && context == Some(&UsageContext::Tls)
+                    && u.algorithm
+                        .value
+                        .as_ref()
+                        .is_some_and(|a| a.info().family == "hybrid-kem")
+            }),
+            Rule::TrustAnchorStale => matches!(&fact.payload, Payload::Certificate(c) if is_ca(c)),
+            Rule::TlsVersionBelow13 => matches!(
+                &fact.payload,
+                Payload::ProtocolSetting(s) if s.protocol == UsageContext::Tls
+                    && matches!(s.setting, Setting::Versions | Setting::MinVersion | Setting::MaxVersion)
+            ),
+            Rule::TlsPqOff => false,
         }
     }
 

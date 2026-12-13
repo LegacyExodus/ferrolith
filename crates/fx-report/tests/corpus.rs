@@ -24,12 +24,12 @@
 
 use fx_assess::{Counts, assess};
 use fx_core::{
-    Compliance, Confidence, CryptoUse, Date, Digest256, Extractor, Fact, Finding, Limits, ParamName, ParamValue,
-    PathClass, Payload, RelPath, Role, Setting, UsageContext, sha256,
+    Compliance, Confidence, CryptoUse, Date, Digest256, Extractor, Fact, Finding, FindingsDocument, Limits, ParamName,
+    ParamValue, PathClass, Payload, RelPath, Role, RuleId, Setting, UsageContext, sha256,
 };
 use fx_intake::{Config, plan};
 use fx_pipeline::{FACTS_FILE, Options, run};
-use fx_report::{InventoryCounts, write_findings_ndjson, write_inventory_csv};
+use fx_report::{InventoryCounts, write_findings_json, write_findings_ndjson, write_inventory_csv};
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::Write as _;
@@ -61,11 +61,11 @@ const RULES: [&str; 8] = [
 const UNITS: [&str; 8] = [
     "`crypto-use` facts",
     "`crypto-use` in `tls` or `ipsec`, key establishment",
-    "`crypto-use` with `cert-sha256`",
-    "subject keys of CA, self-issued certificates in the same file",
-    "`certificate` facts with `ca = true`",
+    "`crypto-use` with `cert-sha256`, joined to its file's `certificate`",
+    "subject keys of roots (CA and self-signed) in the same file",
+    "CA `certificate` facts (OpenSSL `check_ca`, version 1 roots included)",
     "`protocol-setting`: `tls`, `versions`, `min-version` or `max-version`",
-    "files with TLS key-establishment groups",
+    "TLS group lists that name a group",
     "TLS key-establishment `crypto-use` of family `hybrid-kem`",
 ];
 
@@ -106,13 +106,19 @@ struct Unknown {
 }
 
 /// Facts in each rule's scope, by ADR-0009 §3's "Judges" column, counted
-/// independently of `fx-assess`; and the uses no rule can judge.
+/// independently of `fx-assess` from the ADR's text; and the uses no rule
+/// can judge.
 fn scope(path: &Path) -> ([u64; 8], Vec<Unknown>) {
     let mut n = [0_u64; 8];
     let mut unknown = Vec::new();
+    // (file, fingerprint) of every certificate, and of every CA and root.
+    let mut certs: BTreeSet<(RelPath, String)> = BTreeSet::new();
     let mut roots: BTreeSet<(RelPath, String)> = BTreeSet::new();
-    let mut subject_keys: Vec<(RelPath, String)> = Vec::new();
-    let mut group_files: BTreeSet<RelPath> = BTreeSet::new();
+    // Certificate uses: (file, fingerprint, is the subject key).
+    let mut cert_uses: Vec<(RelPath, String, bool)> = Vec::new();
+    // A TLS group list: the file and the span of the facts' first derivation
+    // step (the directive), or the fact's own span without one.
+    let mut lists: BTreeSet<(RelPath, u64, u64)> = BTreeSet::new();
     for fact in facts(path) {
         let fact = fact.expect("a valid fact");
         let context = fact.context.value;
@@ -135,29 +141,40 @@ fn scope(path: &Path) -> ([u64; 8], Vec<Unknown>) {
                     n[1] += 1;
                 }
                 if let Some(sha) = text(u, "cert-sha256") {
-                    n[2] += 1;
-                    if text(u, "cert-field") == Some("subject-public-key") {
-                        subject_keys.push((fact.file.clone(), sha.to_owned()));
-                    }
+                    let subject = text(u, "cert-field") == Some("subject-public-key");
+                    cert_uses.push((fact.file.clone(), sha.to_owned(), subject));
                 }
-                if ke && context == Some(UsageContext::Tls) {
-                    group_files.insert(fact.file.clone());
-                    if u.algorithm
-                        .value
-                        .as_ref()
-                        .is_some_and(|a| a.info().family == "hybrid-kem")
-                    {
+                if ke
+                    && context == Some(UsageContext::Tls)
+                    && let Some(algorithm) = &u.algorithm.value
+                {
+                    let at = fact
+                        .derivation
+                        .first()
+                        .and_then(|s| s.span.as_ref())
+                        .unwrap_or(&fact.span);
+                    lists.insert((fact.file.clone(), at.start, at.end));
+                    if algorithm.info().family == "hybrid-kem" {
                         n[7] += 1;
                     }
                 }
             }
             Payload::Certificate(c) => {
-                if c.basic_constraints.is_some_and(|b| b.ca) {
+                let key = (fact.file.clone(), c.sha256.to_hex());
+                // A 1.1 record has no self_signed: self-issued stands in.
+                let self_signed = c.self_signed.unwrap_or(c.self_issued);
+                // OpenSSL's check_ca without keyUsage: basicConstraints
+                // decides; without it, a self-signed version 1 certificate.
+                let ca = c
+                    .basic_constraints
+                    .map_or(c.version == Some(1) && self_signed, |b| b.ca);
+                if ca {
                     n[4] += 1;
-                    if c.self_issued {
-                        roots.insert((fact.file.clone(), c.sha256.to_hex()));
+                    if self_signed {
+                        roots.insert(key.clone());
                     }
                 }
+                certs.insert(key);
             }
             Payload::ProtocolSetting(s) => {
                 let judged = match s.setting {
@@ -171,8 +188,16 @@ fn scope(path: &Path) -> ([u64; 8], Vec<Unknown>) {
             Payload::Dependency(_) => {}
         }
     }
-    n[3] = count(subject_keys.iter().filter(|k| roots.contains(*k)));
-    n[6] = count(group_files.iter());
+    for (file, sha, subject) in cert_uses {
+        let key = (file, sha);
+        if certs.contains(&key) {
+            n[2] += 1;
+            if subject && roots.contains(&key) {
+                n[3] += 1;
+            }
+        }
+    }
+    n[6] = count(lists.iter());
     (n, unknown)
 }
 
@@ -313,6 +338,28 @@ fn assess_the_corpus() {
         )
         .expect("inventory.csv");
         let (judged, unknown) = scope(&facts_path);
+        // ADR-0010: fx-assess's denominators equal this independent count.
+        let engine: Vec<u64> = RULES
+            .iter()
+            .map(|r| a.counts.judged[&RuleId::new(*r).expect("a rule id")])
+            .collect();
+        assert_eq!(
+            engine, judged,
+            "{name}: fx-assess's judged counts differ from ADR-0009 §3"
+        );
+        // findings.json at corpus scale: written, then read back strictly.
+        let doc_file = dir.join("findings.json");
+        let head = a.document_head(&packs, &as_of).expect("head");
+        write_findings_json(
+            BufWriter::new(File::create(&doc_file).expect("create")),
+            &head,
+            &a.findings,
+        )
+        .expect("findings.json");
+        let doc: FindingsDocument =
+            serde_json::from_slice(&std::fs::read(&doc_file).expect("read back")).expect("strict read");
+        assert_eq!(doc.check(), Ok(()), "{name}");
+        assert_eq!(doc.findings, a.findings, "{name}");
         for (total, n) in in_scope.iter_mut().zip(judged) {
             *total += n;
         }
