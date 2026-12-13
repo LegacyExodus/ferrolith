@@ -15,7 +15,7 @@ impl Plan {
     ///
     /// - The open never follows a link in the last component (D15). The opened
     ///   file must also match the identity the walk planned (device and inode
-    ///   on Unix; volume serial number and file index on Windows), so a
+    ///   on Unix; volume serial number and 128-bit file ID on Windows), so a
     ///   directory above it swapped for a link is caught too.
     /// - Opening never blocks: a FIFO swapped in is refused, not waited on.
     /// - The byte budget is exact: a file that grew past it is `too-large`.

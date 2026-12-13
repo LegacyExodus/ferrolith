@@ -17,9 +17,11 @@ unicode-normalization.workspace = true
 libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-# Stable std has no Windows volume serial / file index yet (rust-lang/rust#63010)
-# and unsafe_code is forbidden in this workspace; winapi-util wraps GetFileInformationByHandle safely.
-winapi-util = "0.1"
+# Stable std has no Windows file IDs yet (rust-lang/rust#63010). fx-winfs reads
+# them from the directory listing and from open handles (ADR-0011); winapi-util
+# is the fallback where a file system refuses FileIdInfo.
+fx-winfs.workspace = true
+winapi-util.workspace = true
 
 [lints]
 workspace = true

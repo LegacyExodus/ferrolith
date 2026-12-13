@@ -158,7 +158,9 @@ pub trait Extractor: Send + Sync {
     /// A stable id. With [`Extractor::version`] it keys the content cache.
     fn id(&self) -> ExtractorId;
 
-    /// Bump on any change that can change facts.
+    /// Bump on any change that can change facts. `fx-cli`'s
+    /// `tests/extractor_versions.rs` pins each version to the digest of what
+    /// the extractor gives over `probes/`, and fails until it grows (A-64).
     fn version(&self) -> u32;
 
     /// Whether this extractor reads the file, from its path, class and bytes. Pure.

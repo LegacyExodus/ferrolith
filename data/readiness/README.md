@@ -21,8 +21,9 @@ ML-KEM, FIPS 204 ML-DSA, FIPS 205 SLH-DSA) and their protocol uses:
   ML-KEM as `offered` in OpenSSH 9.9 even though the default there is non-NIST
   post-quantum rather than classical.
 - **SSH ML-KEM hybrid id:** for `ssh-key-exchange` claims, `ml-kem-768` stands
-  for the hybrid `mlkem768x25519-sha256` (`draft-ietf-sshm-mlkem-hybrid-kex`),
-  because `fx-core`'s algorithm registry has no separate SSH hybrid id.
+  for the hybrid `mlkem768x25519-sha256` ([RFC 10042](https://www.rfc-editor.org/info/rfc10042),
+  Informational, August 2026), because `fx-core`'s algorithm registry has no
+  separate SSH hybrid id.
 
 ## Files
 
