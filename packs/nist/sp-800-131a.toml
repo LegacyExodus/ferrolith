@@ -1,0 +1,59 @@
+# NIST SP 800-131A Rev 2 (March 2019): Transitioning the Use of Cryptographic
+# Algorithms and Key Lengths. In force; the Rev 3 draft (October 2024) is not
+# cited until final. Summaries are our paraphrase (ADR-0005).
+# Read 2026-12-13; notes in docs/standards/nist-sp-800-131a.md.
+# A configuration or certificate cannot show whether a key generates or only
+# verifies, so summaries name both statuses.
+# Unreviewed until a named cryptographer reviews it (reviewed_by).
+
+[pack]
+id = "nist-sp-800-131a"
+title = "NIST SP 800-131A Rev 2: Transitioning Cryptographic Algorithms and Key Lengths"
+version = "0.1.0"
+
+[[record]]
+id = "nist-sp-800-131a/below-112"
+summary = "RSA, DH and DSA keys under 2048 bits give less than 112 bits of security: disallowed for signature generation and key establishment, legacy use only for verifying signatures."
+tests = ["alg-transition"]
+profiles = ["nist"]
+pack_version = "0.1.0"
+[record.source]
+document = "NIST SP 800-131A"
+version = "Revision 2, March 2019"
+section = "Tables 2, 4 and 5"
+[record.applies_to]
+algorithms = ["dh", "dsa", "rsa"]
+roles = []
+contexts = []
+[record.applies_to.key_bits]
+max = 2047
+
+[[record]]
+id = "nist-sp-800-131a/sha1-signatures"
+summary = "SHA-1 in signatures (certificates, code signing): disallowed for generating signatures, legacy use only for verifying them."
+tests = ["alg-transition"]
+profiles = ["nist"]
+pack_version = "0.1.0"
+[record.source]
+document = "NIST SP 800-131A"
+version = "Revision 2, March 2019"
+section = "Table 8"
+[record.applies_to]
+algorithms = ["sha-1"]
+roles = ["hash"]
+contexts = ["x509-pki", "code-signing"]
+
+[[record]]
+id = "nist-sp-800-131a/tdea"
+summary = "Triple DES encryption: two-key TDEA is disallowed, and three-key TDEA is disallowed after 2023; decryption is legacy use only. The id covers both keying options."
+tests = ["alg-transition"]
+profiles = ["nist"]
+pack_version = "0.1.0"
+[record.source]
+document = "NIST SP 800-131A"
+version = "Revision 2, March 2019"
+section = "Table 1"
+[record.applies_to]
+algorithms = ["3des"]
+roles = []
+contexts = []

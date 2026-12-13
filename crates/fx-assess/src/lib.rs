@@ -17,6 +17,7 @@ use std::fmt;
 
 /// The rule ids this crate implements (ADR-0009 §3).
 pub const IMPLEMENTED: &[&str] = &[
+    "alg-transition",
     "cert-alg-not-approved",
     "cnsa-alg-not-approved",
     "hybrid-not-rfc10024",
@@ -49,6 +50,8 @@ const PRE_STANDARD: &[&str] = &["secp256r1kyber768draft00", "x25519kyber768draft
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Rule {
     CnsaAlgNotApproved,
+    /// A dated transition: the record's milestones decide (ADR-0009 §3).
+    AlgTransition,
     WeakGroupsOffered,
     CertAlgNotApproved,
     RootBaseBelow3kP384,
@@ -62,6 +65,7 @@ impl Rule {
     fn parse(id: &str) -> Option<Self> {
         Some(match id {
             "cnsa-alg-not-approved" => Self::CnsaAlgNotApproved,
+            "alg-transition" => Self::AlgTransition,
             "weak-groups-offered" => Self::WeakGroupsOffered,
             "cert-alg-not-approved" => Self::CertAlgNotApproved,
             "root-base-below-3k-p384" => Self::RootBaseBelow3kP384,
@@ -76,6 +80,7 @@ impl Rule {
     const fn id(self) -> &'static str {
         match self {
             Self::CnsaAlgNotApproved => "cnsa-alg-not-approved",
+            Self::AlgTransition => "alg-transition",
             Self::WeakGroupsOffered => "weak-groups-offered",
             Self::CertAlgNotApproved => "cert-alg-not-approved",
             Self::RootBaseBelow3kP384 => "root-base-below-3k-p384",
@@ -91,6 +96,7 @@ impl Rule {
     const fn summary(self) -> &'static str {
         match self {
             Self::CnsaAlgNotApproved => "Uses an algorithm that CNSA 2.0 does not approve",
+            Self::AlgTransition => "Uses an algorithm on a dated transition: deprecated, then disallowed",
             Self::WeakGroupsOffered => "Offers a TLS or IPsec key-establishment group that is not approved",
             Self::CertAlgNotApproved => "A certificate uses an algorithm that is not approved",
             Self::RootBaseBelow3kP384 => "A root certificate's key is weaker than RSA-3072 or ECDSA P-384",
@@ -763,16 +769,26 @@ impl Judge<'_> {
         });
         acc.requirement.insert(record.id.clone());
         acc.profiles.extend(record.profiles.iter().cloned());
+        // A finding is as sure as the records behind its worst verdict: a
+        // sure lesser verdict from another record never makes it proven.
         if worst(compliance) > worst(acc.compliance) {
             acc.compliance = compliance;
+            acc.unsure = unsure;
+        } else if worst(compliance) == worst(acc.compliance) {
+            acc.unsure &= unsure;
         }
-        acc.unsure &= unsure;
     }
 
     fn fact(&mut self, record: &PackRecord, rule: Rule, fact: &Fact) {
         match (&fact.payload, rule) {
-            (Payload::CryptoUse(u), Rule::CnsaAlgNotApproved | Rule::WeakGroupsOffered) => {
+            (Payload::CryptoUse(u), Rule::CnsaAlgNotApproved | Rule::AlgTransition | Rule::WeakGroupsOffered) => {
                 let m = applies(&record.applies_to, u, fact.context.value.as_ref());
+                // A certificate signature's size is the issuer key's, judged
+                // where that key is found: never an unknown size here.
+                if matches!(m, Match::UnknownSize) && text_param(u, "cert-field") == Some("signature") {
+                    self.at_issuer.insert(fact.id);
+                    return;
+                }
                 self.flag(record, rule, fact, m, Vec::new());
             }
             (Payload::CryptoUse(u), Rule::CertAlgNotApproved | Rule::RootBaseBelow3kP384) => {
@@ -844,6 +860,7 @@ impl Judge<'_> {
             | (
                 Payload::Certificate(_),
                 Rule::CnsaAlgNotApproved
+                | Rule::AlgTransition
                 | Rule::WeakGroupsOffered
                 | Rule::CertAlgNotApproved
                 | Rule::RootBaseBelow3kP384
@@ -854,6 +871,7 @@ impl Judge<'_> {
             | (
                 Payload::ProtocolSetting(_),
                 Rule::CnsaAlgNotApproved
+                | Rule::AlgTransition
                 | Rule::WeakGroupsOffered
                 | Rule::CertAlgNotApproved
                 | Rule::RootBaseBelow3kP384
@@ -875,7 +893,7 @@ impl Judge<'_> {
         let context = fact.context.value.as_ref();
         let key_establishment = |u: &CryptoUse| u.role.value == Some(Role::KeyEstablishment);
         match rule {
-            Rule::CnsaAlgNotApproved => use_of().is_some(),
+            Rule::CnsaAlgNotApproved | Rule::AlgTransition => use_of().is_some(),
             Rule::WeakGroupsOffered => use_of().is_some_and(|u| {
                 key_establishment(u) && matches!(context, Some(UsageContext::Tls | UsageContext::Ipsec))
             }),
