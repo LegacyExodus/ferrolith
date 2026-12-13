@@ -2,7 +2,7 @@
 
 Lockfile extractors (QUEUE B-04, B-04c). A lockfile pins the exact version of every package a project installs. `fx-deps` reads those pins from the file's bytes alone and writes one `dependency` fact per installed package: ecosystem, name and exact version. There is no network, no package manager and no registry lookup (ADR-0004).
 
-Readiness data (B-05) is keyed by these facts. A version alone says nothing about cryptography; it becomes a finding only when a rule joins it to the readiness database.
+Readiness data ([`data/readiness/libraries.toml`](../../data/readiness/libraries.toml), QUEUE B-05) is loaded and validated by `fx_deps::readiness::ReadinessDb` and keyed by these facts (with PEP 503 normalization for PyPI names). A version alone says nothing about cryptography; it becomes a finding only when a rule joins it to the readiness database.
 
 ## What is read
 
