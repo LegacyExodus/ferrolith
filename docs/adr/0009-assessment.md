@@ -19,11 +19,12 @@
    - **A generic id** (`ecdsa`, `ecdh`, `aes`, `ml-kem`, `ml-dsa`, `slh-dsa`: the curve or parameter set is not resolved) matches only where a record lists it, and is never compliant (ADR-0008). Its finding gets confidence `unresolved{not-proven}`, because the curve may be an approved one: `ecdsa-with-SHA384` in a certificate names no curve, and the issuer's key may be P-384. Each such fact is counted.
    - **Which context:** a `protocol-setting` is judged by its `protocol` field, which the contract checks, not by its optional `context`. A certificate's `crypto-use` facts and its `certificate` fact are `x509-pki` by the join, whatever context an extractor gave them.
    - **Unknown key size:** a record bounds the size, but the fact's `key-bits` is missing or unresolved. The finding gets the record's verdict with confidence `unresolved{not-proven}`. An unknown never reads as compliant.
-3. **Rule ids** (the NSA pack's ten):
+3. **Rule ids** (the NSA pack's ten; `alg-transition` added 2026-12-13 for the NIST packs, A-04):
 
    | Rule | Judges | Non-compliant when | Compliant when |
    |---|---|---|---|
    | `cnsa-alg-not-approved` | `crypto-use` | the record applies (§2) | never: the records list only algorithms that are not approved |
+   | `alg-transition` | `crypto-use` | the record applies and its milestones (§4) say disallowed on `as_of`; before then, or while deprecated, the finding is interim | never: the records list only algorithms on a transition schedule |
    | `weak-groups-offered` | `crypto-use` in `tls` or `ipsec`, role key establishment | the record applies | never |
    | `cert-alg-not-approved` | `crypto-use` with `cert-sha256`, joined to its `certificate` | the record applies | never |
    | `root-base-below-3k-p384` | the subject key (`cert-field = subject-public-key`) of a root: a CA (below) that is `self_signed`. A self-issued CA that another key signed (key rollover) is no root (A-49, GA-24). A 1.1 record has no `self_signed`, so `self_issued` stands in | the record applies | never |
@@ -44,7 +45,7 @@
    - **A list is open when a member cannot be named or placed:** `DEFAULT` itself, a name without a registry id (a newer hybrid's spelling may be one), or a group whose `position` is unresolved. An extractor emits such a member as a TLS `crypto-use` with role `key-establishment` known and the algorithm unresolved. This refines Q-E31 ("role unresolved") for members of a group list, whose role the list states (#30 review). An open list never gets a proven "off" verdict. A quantum-safe group is preferred only if no unnamed member has a lower place. An unnamed member is not evidence, and every open list is counted, whatever its verdict, including a list with no named group at all.
    - **OpenSSL group tuples (`/`)** are not judged yet. Whether the server or the client orders the groups inside a tuple is Q-E32, Track B's research item. Until a primary source answers it, `position` alone decides.
    - **A certificate use joins the `certificate` fact of its own file** with the same fingerprint (Q-E8: both come from one certificate). The same certificate twice in one file joins the lower fact id, so the result does not depend on the order facts arrive in. A use whose `certificate` fact is missing from its file (a partial file, or validity RFC 5280 cannot read) is counted as unjoined and never judged.
-   - **A signature's key size is the issuer's.** A record that bounds `key_bits` judges a certificate's `subject-public-key` only. Its `signature` is counted, never guessed: the issuer's key is judged at the issuer's own certificate, when the scan holds it.
+   - **A signature's key size is the issuer's.** A record that bounds `key_bits` judges a certificate's `subject-public-key` only, under every rule (`cert-alg-not-approved`, and since A-04 also `cnsa-alg-not-approved` and `alg-transition`). Its `signature` is counted, never guessed: the issuer's key is judged at the issuer's own certificate, when the scan holds it.
 4. **Dates decide interim.**
    - A record without milestones gives a non-compliant verdict as soon as it applies. That is every NSA record.
    - With milestones, the latest one on or before `as_of` decides:
@@ -60,7 +61,7 @@
 
    | Rule | Severity |
    |---|---|
-   | `cnsa-alg-not-approved`, `weak-groups-offered`, `cert-alg-not-approved`, `root-base-below-3k-p384`, `tls-pq-off` | high |
+   | `cnsa-alg-not-approved`, `alg-transition`, `weak-groups-offered`, `cert-alg-not-approved`, `root-base-below-3k-p384`, `tls-pq-off` | high |
    | `tls-version-below-1.3`, `hybrid-not-rfc10024`, `trust-anchor-stale` | medium |
 
    - `score_permille` multiplies four factors, rounding down after each, in integers only (D7):

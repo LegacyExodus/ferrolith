@@ -25,11 +25,12 @@ The conventions are Cargo's, so they are familiar to anyone who builds Rust:
      Scanned corpus/github-h5bp-server-configs-nginx
         Read 53 files in 0.06s
       Listed in skipped.ndjson: 1 file not read
-    Assessed 9 facts against nsa-pp-26-4956 0.2.0 (unreviewed), as of 2026-12-11
+    Assessed 9 facts against nist-ir-8547 0.1.0 (unreviewed), nist-sp-800-131a 0.1.0 (unreviewed), nsa-pp-26-4956 0.2.0 (unreviewed), as of 2026-12-11
 
-Findings  10 non-compliant, 0 interim, 0 compliant
+Findings  10 non-compliant, 5 interim, 0 compliant
 
   Rule                   Non-compliant  Interim  Compliant
+  alg-transition                     0        5          0
   cnsa-alg-not-approved              3        0          0
   tls-pq-off                         2        0          0
   tls-version-below-1.3              2        0          0
@@ -41,7 +42,7 @@ Non-compliant in production code  10 findings at 4 places
   h5bp/tls/policy_balanced.conf:16  tls-version-below-1.3
   h5bp/tls/policy_strict.conf:43    tls-version-below-1.3
 
-Report      e8902f7715c776efa706240b8a51a56f29c5e2c39775182bc609ab7d07d3b5bc
+Report      12edc7eab035124d8bc97cea67a91a6e72335af2a9aa7be7f199558f786802c8
 Output      ../out/h5bp
 error: policy failed: 10 non-compliant findings in production code
 ```

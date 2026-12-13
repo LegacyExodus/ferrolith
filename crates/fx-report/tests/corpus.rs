@@ -46,7 +46,7 @@ const LIMITS: Limits = Limits {
 };
 
 /// The rules of ADR-0009 §3 that judge facts today, in the table's order.
-const RULES: [&str; 8] = [
+const RULES: [&str; 9] = [
     "cnsa-alg-not-approved",
     "weak-groups-offered",
     "cert-alg-not-approved",
@@ -55,10 +55,11 @@ const RULES: [&str; 8] = [
     "tls-version-below-1.3",
     "tls-pq-off",
     "hybrid-not-rfc10024",
+    "alg-transition",
 ];
 
 /// What each rule's denominator counts.
-const UNITS: [&str; 8] = [
+const UNITS: [&str; 9] = [
     "`crypto-use` facts",
     "`crypto-use` in `tls` or `ipsec`, key establishment",
     "`crypto-use` with `cert-sha256`, joined to its file's `certificate`",
@@ -67,6 +68,7 @@ const UNITS: [&str; 8] = [
     "`protocol-setting`: `tls`, `versions`, `min-version` or `max-version`",
     "TLS group lists that name a group",
     "TLS key-establishment `crypto-use` of family `hybrid-kem`",
+    "`crypto-use` facts",
 ];
 
 type Read = Result<Fact, Box<dyn Error + Send + Sync>>;
@@ -108,8 +110,8 @@ struct Unknown {
 /// Facts in each rule's scope, by ADR-0009 §3's "Judges" column, counted
 /// independently of `fx-assess` from the ADR's text; and the uses no rule
 /// can judge.
-fn scope(path: &Path) -> ([u64; 8], Vec<Unknown>) {
-    let mut n = [0_u64; 8];
+fn scope(path: &Path) -> ([u64; 9], Vec<Unknown>) {
+    let mut n = [0_u64; 9];
     let mut unknown = Vec::new();
     // (file, fingerprint) of every certificate, and of every CA and root.
     let mut certs: BTreeSet<(RelPath, String)> = BTreeSet::new();
@@ -125,6 +127,7 @@ fn scope(path: &Path) -> ([u64; 8], Vec<Unknown>) {
         match &fact.payload {
             Payload::CryptoUse(u) => {
                 n[0] += 1;
+                n[8] += 1;
                 if u.algorithm.value.is_none() {
                     let Confidence::Unresolved { reason, .. } = &u.algorithm.confidence else {
                         panic!("an unknown algorithm is unresolved (fx-core checks it)");
@@ -315,7 +318,7 @@ fn assess_the_corpus() {
     assert!(!names.is_empty(), "no repository folders under FX_CORPUS_ROOT");
 
     let mut repos = Vec::new();
-    let mut in_scope = [0_u64; 8];
+    let mut in_scope = [0_u64; 9];
     let mut counters = Counters::default();
     for name in names {
         let dir = out.join(&name);
@@ -391,7 +394,7 @@ fn assess_the_corpus() {
 #[expect(clippy::too_many_lines, reason = "one report, written top to bottom")]
 fn report(
     repos: &[Repo],
-    in_scope: &[u64; 8],
+    in_scope: &[u64; 9],
     counters: &Counters,
     as_of: &str,
     packs: &[fx_packs::Pack],

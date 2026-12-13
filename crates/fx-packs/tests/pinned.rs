@@ -6,11 +6,23 @@
 use fx_packs::builtin;
 
 /// (pack id, version, digest)
-const PINNED: &[(&str, &str, &str)] = &[(
-    "nsa-pp-26-4956",
-    "0.2.0",
-    "5924fa19624da77612f4cdce74c5e24c310e529e7477d302c731d97415142baa",
-)];
+const PINNED: &[(&str, &str, &str)] = &[
+    (
+        "nist-ir-8547",
+        "0.1.0",
+        "7e8e933ef130681453a4aa0068d985cb834401573e20594c666504482d7f8163",
+    ),
+    (
+        "nist-sp-800-131a",
+        "0.1.0",
+        "0da222b26f730cab72e7b70e81ac8f32f692b8804111b4f978772d025bcc2f67",
+    ),
+    (
+        "nsa-pp-26-4956",
+        "0.2.0",
+        "5924fa19624da77612f4cdce74c5e24c310e529e7477d302c731d97415142baa",
+    ),
+];
 
 #[test]
 fn every_builtin_pack_matches_its_pinned_version_and_digest() {

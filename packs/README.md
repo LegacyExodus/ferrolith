@@ -40,10 +40,22 @@ Optional per record: `dates` (milestones), `reviewed_by`, and `applies_to.key_bi
 
 | Profile | Meaning |
 |---|---|
+| `nist` | Federal systems under NIST's transition schedule (IR 8547, SP 800-131A Rev 2) |
 | `nss` | National Security Systems, under NSA guidance (CNSA 2.0, PP-26-4956) |
 
 ## Packs
 
 | File | Pack | Version | Records | Reviewed |
 |---|---|---|---|---|
+| `nist/ir-8547.toml` | NIST IR 8547 (final, October 2026): quantum-vulnerable public-key cryptography deprecated after 2030, disallowed after 2035; SHA-1 | 0.1.0 | 3 | no |
+| `nist/sp-800-131a.toml` | NIST SP 800-131A Rev 2 (March 2019): keys under 112 bits, SHA-1 in signatures, TDEA | 0.1.0 | 3 | no |
 | `nsa/pp-26-4956.toml` | NSA Cybersecurity Advisory PP-26-4956, six actions | 0.2.0 | 33 | no |
+
+## Known gaps in the NIST packs
+
+Each is stated in [docs/standards/nist-sp-800-131a.md](../docs/standards/nist-sp-800-131a.md); none is skipped silently.
+
+- **ECDSA and ECDH under 224 bits** are disallowed (SP 800-131A Tables 2 and 4), but the registry has no curve that small yet (QUEUE A-50).
+- **Whether brainpool, secp256k1, X25519 and X448 are approved today** is SP 800-186 and SP 800-56A territory, not read. The packs give them only IR 8547's 2031 and 2036 dates.
+- **The SP 800-131A Rev 3 draft** (DSA generation disallowed at every size; SHA-224, SHA-512/224 and SHA3-224 disallowed after 2030; the 128-bit step for block ciphers in 2031) is not encoded until it is final.
+- **Generation and verification** can't be told apart in a configuration or certificate; summaries name both statuses.

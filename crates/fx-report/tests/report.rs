@@ -564,14 +564,22 @@ fn only_non_compliant_and_interim_verdicts_flag_a_row() {
         )],
     );
     let a = judge(&facts);
-    assert_eq!(a.findings.len(), 1, "{:#?}", a.findings);
+    // DSA has an NSA finding and a NIST one (A-04); one rule's row is enough here.
+    let only: Vec<_> = a
+        .findings
+        .iter()
+        .filter(|f| f.rule.as_str() == "cnsa-alg-not-approved")
+        .cloned()
+        .collect();
+    assert_eq!(a.findings.len(), 2, "{:#?}", a.findings);
+    assert_eq!(only.len(), 1);
     for (compliance, flagged) in [
         (Compliance::NonCompliant, 1),
         (Compliance::Interim, 1),
         (Compliance::Compliant, 0),
         (Compliance::NotApplicable, 0),
     ] {
-        let mut findings = a.findings.clone();
+        let mut findings = only.clone();
         findings[0].compliance = compliance;
         let csv = inventory(&facts, &findings);
         assert_eq!(csv.counts.flagged, flagged, "{compliance:?}");
@@ -933,7 +941,7 @@ fn findings_json_is_one_valid_document_that_reads_back_equal() {
     let keys: Vec<&str> = value.as_object().expect("object").keys().map(String::as_str).collect();
     assert_eq!(keys, ["as_of", "counts", "findings", "packs", "schema_version"]);
     assert!(
-        text.starts_with("{\"schema_version\":\"1.3\",\"as_of\":\"2026-12-04\",\"packs\":[{\"id\":\"nsa-pp-26-4956\"")
+        text.starts_with("{\"schema_version\":\"1.3\",\"as_of\":\"2026-12-04\",\"packs\":[{\"id\":\"nist-ir-8547\"")
     );
     let back: FindingsDocument = serde_json::from_str(&text).expect("strict read");
     assert_eq!(back.check(), Ok(()));
@@ -952,6 +960,8 @@ fn findings_json_counts_each_rule_s_scope_by_hand() {
     assert_eq!(
         judged,
         [
+            // Every crypto-use, like cnsa-alg-not-approved.
+            ("alg-transition", 6),
             // root.pem's key only: root.der's has no certificate in its file.
             ("cert-alg-not-approved", 1),
             // Every crypto-use: two groups, the unnamed member, two root keys, DSA.
@@ -1043,7 +1053,7 @@ fn findings_json_refuses_a_head_that_does_not_match_its_findings() {
     write_findings_json(&mut out, &head(&empty), &[]).expect("empty");
     let back: FindingsDocument = serde_json::from_slice(&out).expect("read");
     assert!(back.findings.is_empty() && back.counts.rules.values().all(|r| r.judged == 0));
-    assert_eq!(back.counts.rules.len(), 8);
+    assert_eq!(back.counts.rules.len(), 9);
 }
 
 /// Each of fx-assess's counters lands in its own field of the document: a
@@ -1188,6 +1198,8 @@ fn judged_counts_follow_the_judges_column_at_its_edges() {
     assert_eq!(
         judged,
         [
+            // Every crypto-use, like cnsa-alg-not-approved.
+            ("alg-transition", 8),
             // Five certificate uses, all joined.
             ("cert-alg-not-approved", 5),
             // Two IPsec groups, five certificate uses and the test DSA.
