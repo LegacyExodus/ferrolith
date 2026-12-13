@@ -202,7 +202,14 @@ fn a_fault_after_good_entries_is_still_an_error() {
     let mut b = chain(&[entry(&utf16("a"), 0, 0, 0, 1), entry(&utf16("b"), 0, 0, 0, 2)]);
     let second = entry(&utf16("a"), 0, 0, 0, 1).len();
     set_u32(&mut b, second + OFF_NAME_LENGTH, 0);
-    let mut out = Vec::new();
+    let before = Listed {
+        name: utf16("kept"),
+        attributes: 0,
+        reparse_tag: 0,
+        size: 0,
+        file: 9,
+    };
+    let mut out = vec![before.clone()];
     assert_eq!(
         parse_dir_info(&b, &mut out),
         Err(BadBuffer {
@@ -210,6 +217,7 @@ fn a_fault_after_good_entries_is_still_an_error() {
             why: "empty name"
         })
     );
+    assert_eq!(out, [before], "the good first entry is not left behind");
 }
 
 #[test]

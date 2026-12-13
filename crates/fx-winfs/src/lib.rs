@@ -5,17 +5,19 @@
 //! every file once to read it. `GetFileInformationByHandleEx` returns the ID
 //! of every child of a directory in a few calls on the directory's own handle,
 //! and the ID of one open file:
-//! - [`list`] (`FileIdExtdDirectoryInfo`): name, attributes, reparse tag, size
+//! - `list` (`FileIdExtdDirectoryInfo`): name, attributes, reparse tag, size
 //!   and 128-bit file ID of each child, through the handle intake already
 //!   holds open while it checks the directory.
-//! - [`file_id`] (`FileIdInfo`): the volume serial number and 128-bit file ID
+//! - `file_id` (`FileIdInfo`): the volume serial number and 128-bit file ID
 //!   of an open handle. 128 bits, because on ReFS the 64-bit index of
 //!   `GetFileInformationByHandle` is not guaranteed unique.
 //!
 //! The call is the crate's only `unsafe` code (`src/sys.rs`). Everything it
 //! returns is read here, in safe code that compiles and is tested on every
 //! platform: [`parse_dir_info`] and [`parse_file_id`] check every offset and
-//! length against the buffer and never panic.
+//! length against the buffer and never panic. `list`, `file_id` and
+//! `is_refused` exist on Windows only, so these docs name them without links,
+//! which would not resolve elsewhere.
 //!
 //! Primary sources: Microsoft Learn, `GetFileInformationByHandleEx`,
 //! `FILE_ID_EXTD_DIR_INFO`, `FILE_ID_INFO`, `FILE_INFO_BY_HANDLE_CLASS`;
@@ -101,8 +103,18 @@ fn u32_at(buf: &[u8], at: usize) -> Option<u32> {
 /// is 0. Each entry must fit in `buf` with its name, the name must be a
 /// non-empty whole number of UTF-16 units, the next entry must start past this
 /// one's name on an 8-byte boundary, and the size must not be negative.
-/// Otherwise nothing past the fault is read and the fault is returned.
+/// Otherwise nothing past the fault is read, the fault is returned, and
+/// `out` is left as it was: a chain is taken whole or not at all.
 pub fn parse_dir_info(buf: &[u8], out: &mut Vec<Listed>) -> Result<(), BadBuffer> {
+    let start = out.len();
+    let read = read_chain(buf, out);
+    if read.is_err() {
+        out.truncate(start);
+    }
+    read
+}
+
+fn read_chain(buf: &[u8], out: &mut Vec<Listed>) -> Result<(), BadBuffer> {
     let mut at = 0usize;
     loop {
         let bad = |why| BadBuffer { at, why };

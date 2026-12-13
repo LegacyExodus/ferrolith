@@ -1,6 +1,6 @@
 //! The call itself: the only `unsafe` code in Ferrolith (ADR-0011).
 
-use crate::{FileId, Listed, parse_dir_info, parse_file_id};
+use crate::{DIR_INFO_HEADER, FileId, Listed, parse_dir_info, parse_file_id};
 use std::fs::File;
 use std::io;
 use std::os::windows::io::AsRawHandle;
@@ -60,6 +60,9 @@ pub fn list(dir: &File) -> io::Result<Vec<Listed>> {
     let mut out = Vec::new();
     let mut class = FileIdExtdDirectoryRestartInfo;
     loop {
+        // A call that succeeds without writing would leave the last page
+        // here; a cleared header reads as an empty name, so `InvalidData`.
+        buf[..DIR_INFO_HEADER / 8].fill(0);
         match query(dir, class, &mut buf) {
             Ok(()) => {}
             Err(e) if e.raw_os_error() == Some(ERROR_NO_MORE_FILES) => return Ok(out),
