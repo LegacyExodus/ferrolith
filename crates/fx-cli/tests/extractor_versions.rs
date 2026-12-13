@@ -1,0 +1,210 @@
+//! A-64: an extractor's version changes whenever its facts change
+//! (`Extractor::version` in `fx-core`). A manifest names each extractor by id
+//! and version, and the planned content cache keys facts by them, so two
+//! behaviours under one version would be told apart by nothing.
+//!
+//! Each extractor reads every file under `probes/`, planned and read as a
+//! scan reads them, at the scan's limits. Everything it gives is hashed: for
+//! each file it accepts, the path, its facts (partial ones too) and its error.
+//! The hash is pinned beside the version.
+
+use fx_cli::{LIMITS, extractors};
+use fx_core::{Digest256, FactSink};
+use fx_intake::{Config, plan};
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::Path;
+
+/// `(extractor id, version, SHA-256 of its probe output)`, oldest first.
+///
+/// **Append only.** When a test here fails, bump the extractor's `version()`
+/// and add the row the failure prints; never edit a row. Counting starts at
+/// 2 (A-64): every manifest that says 1 predates this pin, and may hold any
+/// earlier behaviour.
+const PINS: &[(&str, u32, &str)] = &[
+    (
+        "config-apache",
+        2,
+        "97a6f636db1f08a318aa9f331434d7cd06ce0a89be19c4860857b93a9836e459",
+    ),
+    (
+        "config-haproxy",
+        2,
+        "87476128cf5cb3974698e721b6190088997d42cc34f980fe3a016224bdcc0366",
+    ),
+    (
+        "config-nginx",
+        2,
+        "ef0ca38ff8e27b982ee260a677af1d5b905e9c4fc6550588330a31b3f25d97b6",
+    ),
+    (
+        "deps-cargo",
+        2,
+        "3e3a5d3c20f3bed61571a6d4712dbbce048a4eec1b549a9a1d49bd64c2b26f72",
+    ),
+    (
+        "deps-go",
+        2,
+        "c5b616696036ed3c1fc6c4164f57f301fccaecf7159ac951e31abf34f38e1167",
+    ),
+    (
+        "deps-npm",
+        2,
+        "f960aa8185540179ecae425fe4f10c8615a3f306c15b27b2aff7c608039cf82f",
+    ),
+    (
+        "deps-pipfile",
+        2,
+        "cb3ccfa8dfaa02aadccf3c3ffa40a10d8562838ca958dd99559831d6675c6d78",
+    ),
+    (
+        "deps-poetry",
+        2,
+        "4c3524d16b2c9b511a3dcc6ae9fef12fd99f641d9f5c8f971b7ef8e66fdf37ce",
+    ),
+    (
+        "deps-pylock",
+        2,
+        "927ec78c51c98ea23089849cc69ad8e84896020ccee52b23661d344b3c7509f4",
+    ),
+    (
+        "deps-requirements",
+        2,
+        "3a997c284bfff05d41e8bb5af9db09ec1d85df49fe1a93c3a1d9d30f0b79a3c9",
+    ),
+    (
+        "deps-uv",
+        2,
+        "891f530d42f531cfb6e9478a1d2b0838833bb1fdddc3ba5ddd9bb5430f358344",
+    ),
+    (
+        "x509-cert",
+        2,
+        "2407495826792c4ac774e17097cfe7f7bcd0c1a7e131d6b7ef1c78bed9c88508",
+    ),
+];
+
+/// What `extractor` gives over the probes, and how many files it accepted.
+fn output(x: &dyn fx_core::Extractor, jobs: &[fx_intake::FileJob]) -> (String, usize) {
+    let mut out = String::new();
+    let mut accepted = 0;
+    for job in jobs {
+        let input = job.input();
+        if !x.accepts(&input) {
+            continue;
+        }
+        accepted += 1;
+        let _ = writeln!(out, "file\t{}", job.path().as_str());
+        let mut sink = FactSink::new(&input);
+        let result = x.extract(&mut sink, &LIMITS);
+        match sink.finish() {
+            Ok(facts) => {
+                for f in facts {
+                    let _ = writeln!(out, "{}", serde_json::to_string(&f).expect("a fact serializes"));
+                }
+            }
+            Err(e) => {
+                let _ = writeln!(out, "contract\t{e}");
+            }
+        }
+        if let Err(e) = result {
+            let _ = writeln!(out, "error\t{e}");
+        }
+    }
+    (out, accepted)
+}
+
+/// Every extractor's `(version, digest)`, by id.
+fn current() -> BTreeMap<String, (u32, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../probes");
+    let p = plan(&root, &Config::default()).expect("probes/ plans");
+    assert!(p.skipped().is_empty(), "a probe was skipped: {:?}", p.skipped());
+    let jobs: Vec<_> = p
+        .jobs()
+        .map(|j| j.unwrap_or_else(|s| panic!("a probe could not be read: {s:?}")))
+        .collect();
+    assert!(jobs.len() >= 100, "only {} probe files", jobs.len());
+    extractors()
+        .into_iter()
+        .map(|x| {
+            let (out, accepted) = output(x, &jobs);
+            let id = x.id().as_str().to_owned();
+            assert!(accepted > 0, "{id} accepts no probe, so its pin would prove nothing");
+            (id, (x.version(), Digest256::of(out.as_bytes()).to_hex()))
+        })
+        .collect()
+}
+
+/// The newest row of each id, after checking the history's shape.
+fn newest(pins: &[(&str, u32, &str)]) -> Result<BTreeMap<String, (u32, String)>, String> {
+    let mut last: BTreeMap<String, (u32, String)> = BTreeMap::new();
+    for &(id, version, digest) in pins {
+        if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
+            return Err(format!("{id} {version}: {digest:?} is not a lowercase SHA-256"));
+        }
+        if let Some((before, _)) = last.get(id)
+            && version <= *before
+        {
+            return Err(format!("{id}: version {version} follows {before}; versions only grow"));
+        }
+        if version < 2 {
+            return Err(format!("{id}: counting starts at 2"));
+        }
+        last.insert(id.to_owned(), (version, digest.to_owned()));
+    }
+    Ok(last)
+}
+
+/// The rows to append, or why the pins disagree with this build.
+fn compare(pinned: &BTreeMap<String, (u32, String)>, now: &BTreeMap<String, (u32, String)>) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (id, (version, digest)) in now {
+        match pinned.get(id) {
+            None => problems.push(format!("{id} is not pinned; append (\"{id}\", {version}, \"{digest}\")")),
+            Some((v, d)) if v == version && d == digest => {}
+            Some((v, _)) if v == version => problems.push(format!(
+                "{id}'s facts changed under version {v}: bump its version() to {} and append (\"{id}\", {}, \"{digest}\")",
+                v + 1,
+                v + 1
+            )),
+            Some((v, _)) if version < v => {
+                problems.push(format!("{id}'s version went back from {v} to {version}"));
+            }
+            Some(_) => problems.push(format!("{id} is at version {version}; append (\"{id}\", {version}, \"{digest}\")")),
+        }
+    }
+    for id in pinned.keys().filter(|id| !now.contains_key(*id)) {
+        problems.push(format!("{id} is pinned but this build has no such extractor"));
+    }
+    problems
+}
+
+#[test]
+fn a64_each_extractor_version_pins_its_probe_facts() {
+    let pinned = newest(PINS).unwrap_or_else(|e| panic!("PINS: {e}"));
+    let problems = compare(&pinned, &current());
+    assert!(problems.is_empty(), "extractor pins:\n  {}", problems.join("\n  "));
+}
+
+#[test]
+fn a64_the_pin_refuses_each_kind_of_drift() {
+    let row = |v: u32, d: &str| (v, d.to_owned());
+    let a = "a".repeat(64);
+    let b = "b".repeat(64);
+    let pinned = BTreeMap::from([("x".to_owned(), row(2, &a))]);
+    let now = |v, d: &str| BTreeMap::from([("x".to_owned(), row(v, d))]);
+    assert!(compare(&pinned, &now(2, &a)).is_empty());
+    assert!(compare(&pinned, &now(2, &b))[0].contains("bump its version() to 3"));
+    assert!(compare(&pinned, &now(3, &b))[0].contains("append (\"x\", 3,"));
+    assert!(compare(&pinned, &now(3, &a))[0].contains("append (\"x\", 3,"));
+    assert!(compare(&pinned, &now(1, &a))[0].contains("went back"));
+    assert!(compare(&pinned, &BTreeMap::new())[0].contains("no such extractor"));
+    assert!(compare(&BTreeMap::new(), &now(2, &a))[0].contains("is not pinned"));
+    assert!(newest(&[("x", 2, &a), ("x", 2, &b)]).is_err(), "a repeated version");
+    assert!(newest(&[("x", 3, &a), ("x", 2, &b)]).is_err(), "a version going back");
+    assert!(newest(&[("x", 1, &a)]).is_err(), "version 1");
+    assert!(newest(&[("x", 2, "A")]).is_err(), "not a digest");
+    assert!(newest(&[("x", 2, &a.to_uppercase())]).is_err(), "uppercase");
+    let history = newest(&[("x", 2, &a), ("x", 3, &b)]).expect("a valid history");
+    assert_eq!(history["x"], row(3, &b), "the newest row decides");
+}

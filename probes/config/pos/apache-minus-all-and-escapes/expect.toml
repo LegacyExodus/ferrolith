@@ -1,0 +1,8 @@
+# Commented `; ssl on` does not trigger nginx; `\\` escapes work in quotes;
+# `-all +X` gives the exact enabled set; `\` continuations join without a space.
+facts = [
+  { setting = "versions", values = ["tls1.2"], symbol = "SSLProtocol", line = 3 },
+  { setting = "versions", values = ["tls1.3"], symbol = "SSLProtocol", line = 4 },
+  { algorithm = "x25519mlkem768", name = "X25519MLKEM768", position = 1, line = 5 },
+  { algorithm = "x25519", name = "X25519", position = 2, line = 5 },
+]

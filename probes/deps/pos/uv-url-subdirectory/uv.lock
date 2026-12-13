@@ -1,0 +1,6 @@
+version = 1
+
+[[package]]
+name = "subpkg"
+version = "1.0.0"
+source = { url = "https://example.com/mono.tar.gz", subdirectory = "packages/subpkg" }

@@ -44,6 +44,7 @@ pub(crate) struct Spilled {
     pub(crate) runs: VecDeque<PathBuf>,
     pub(crate) skips: Vec<fx_core::SkipRecord>,
     pub(crate) read: u64,
+    pub(crate) inputs: Vec<(fx_core::RelPath, fx_core::Digest256)>,
 }
 
 /// The writer's loop: keeps batches until they hold `run_bytes`, then merges
@@ -53,12 +54,14 @@ pub(crate) fn spill(rx: Receiver<Batch>, runs: &mut Runs, run_bytes: usize) -> R
         runs: VecDeque::new(),
         skips: Vec::new(),
         read: 0,
+        inputs: Vec::new(),
     };
     let mut pending: Vec<Batch> = Vec::new();
     let mut bytes: usize = 0;
     for mut batch in rx {
         out.read = out.read.saturating_add(batch.read);
         out.skips.append(&mut batch.skips);
+        out.inputs.append(&mut batch.inputs);
         if batch.index.is_empty() {
             continue;
         }
@@ -205,6 +208,11 @@ impl Source for BatchSource<'_> {
     }
 }
 
+/// Largest serialized fact line allowed in a `.run` file (16 MiB). Bounds
+/// allocation in [`RunReader`] so a corrupt or truncated `.run` header cannot
+/// request gigabytes of RAM (audit GA-29).
+const MAX_RECORD_BYTES: usize = 16 * 1024 * 1024;
+
 /// Writes one run.
 struct RunWriter {
     path: PathBuf,
@@ -225,6 +233,11 @@ impl RunWriter {
     }
 
     fn write(&mut self, id: FactId, line: &[u8]) -> Result<(), PipelineError> {
+        if line.len() > MAX_RECORD_BYTES {
+            return Err(PipelineError::Contract(format!(
+                "fact {id} exceeds maximum run record size ({MAX_RECORD_BYTES} bytes)"
+            )));
+        }
         let len = u32::try_from(line.len())
             .map_err(|_| PipelineError::Contract(format!("fact {id} is over 4 GiB of JSON")))?;
         self.w
@@ -272,9 +285,21 @@ impl RunReader {
         self.r.read_exact(&mut id)?;
         self.r.read_exact(&mut len)?;
         let len = usize::try_from(u32::from_le_bytes(len)).map_err(io::Error::other)?;
+        if len > MAX_RECORD_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("run record length {len} exceeds maximum {MAX_RECORD_BYTES}"),
+            ));
+        }
         self.line.clear();
-        self.line.resize(len, 0);
-        self.r.read_exact(&mut self.line)?;
+        let read = self
+            .r
+            .by_ref()
+            .take(u64::try_from(len).unwrap_or(u64::MAX))
+            .read_to_end(&mut self.line)?;
+        if read != len {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "truncated run record"));
+        }
         Ok(Some(FactId::from_bytes(id)))
     }
 }
@@ -348,6 +373,36 @@ mod tests {
             ]
         );
         assert_eq!(runs.written(), 1);
+    }
+
+    #[test]
+    fn a55_run_reader_rejects_oversized_record_length() {
+        let s = Scratch::new("a55-oversized-len");
+        let path = s.0.join("corrupt.run");
+        let mut raw = Vec::new();
+        raw.extend_from_slice(&[1u8; 16]);
+        // Claim 64 MiB (well past any valid Fact JSON line, yet safe to catch
+        // before allocating — on unpatched code this would allocate 64 MiB and
+        // hit UnexpectedEof instead of InvalidData).
+        raw.extend_from_slice(&(64u32 * 1024 * 1024).to_le_bytes());
+        fs::write(&path, &raw).expect("write corrupt run");
+        let err = match RunReader::open(path) {
+            Ok(_) => panic!("oversized record length must be refused"),
+            Err(e) => e,
+        };
+        let PipelineError::Output { error, .. } = err else {
+            panic!("expected PipelineError::Output, got {err:?}");
+        };
+        assert_eq!(
+            error.kind(),
+            io::ErrorKind::InvalidData,
+            "expected InvalidData before allocation, got {error:?}"
+        );
+        // Writer also enforces MAX_RECORD_BYTES as a contract error.
+        let mut runs = Runs::new(s.0.clone());
+        let mut w = runs.create().expect("create run");
+        let huge = vec![b'a'; MAX_RECORD_BYTES + 1];
+        assert!(matches!(w.write(id(1), &huge), Err(PipelineError::Contract(_))));
     }
 
     #[test]

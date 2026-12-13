@@ -8,8 +8,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use support::validator::Validator;
 use support::{
-    Rng, finding, fixed_certificate_fact, fixed_fact, fixed_finding, fixed_protocol_setting_fact, pack_record, run,
-    sample,
+    Rng, finding, fixed_certificate_fact, fixed_document, fixed_fact, fixed_finding, fixed_protocol_setting_fact,
+    fixed_v1_root_fact, pack_record, run, sample,
 };
 
 thread_local! {
@@ -294,15 +294,51 @@ fn bad_facts_are_refused_by_both_the_schema_and_fx_core() {
     }
 }
 
+/// Each skip reason has one outcome, and only fx-core knows which (the
+/// schema cannot). Pinned for every reason, so none moves between skipped,
+/// partial and scanned unnoticed; `unsupported-encoding` is new in 1.2.
+#[test]
+fn every_skip_reason_has_its_outcome() {
+    use Outcome::{Partial, Scanned, Skipped};
+    let want = [
+        ("symlink", Skipped),
+        ("not-regular-file", Skipped),
+        ("vcs-metadata", Skipped),
+        ("too-large", Skipped),
+        ("too-deep", Skipped),
+        ("unreadable", Skipped),
+        ("unrepresentable-path", Skipped),
+        ("normalization-collision", Skipped),
+        ("case-collision", Scanned),
+        ("changed-during-scan", Skipped),
+        ("limit-exceeded", Partial),
+        ("malformed", Partial),
+        ("contract-violation", Partial),
+        ("unsupported-encoding", Skipped),
+    ];
+    let got: Vec<(&str, Outcome)> = SkipReason::ALL.iter().map(|r| (r.as_str(), r.outcome())).collect();
+    assert_eq!(got, want);
+}
+
 /// Q-E8: the certificate kind is as strict as the others.
 #[test]
 fn bad_certificates_are_refused_by_both_the_schema_and_fx_core() {
     let good = serde_json::to_value(fixed_certificate_fact()).expect("json");
     assert_eq!(validate("#/$defs/Fact", &good), Ok(()));
     assert!(!rust_refuses::<Fact>(&good, Fact::check));
+    let v1 = serde_json::to_value(fixed_v1_root_fact()).expect("json");
+    assert_eq!(v1["payload"]["version"], json!(1));
+    assert_eq!(v1["payload"]["self_signed"], json!(true));
+    assert_eq!(validate("#/$defs/Fact", &v1), Ok(()));
+    assert!(!rust_refuses::<Fact>(&v1, Fact::check));
 
     let mutations: &[Mutation] = &[
         ("unknown certificate field", |v| v["payload"]["subject"] = json!("CN=x")),
+        // Schema 1.2 (GA-14, GA-24): X.509 versions are 1, 2 and 3.
+        ("version 0", |v| v["payload"]["version"] = json!(0)),
+        ("version 4", |v| v["payload"]["version"] = json!(4)),
+        ("version as text", |v| v["payload"]["version"] = json!("1")),
+        ("self_signed as text", |v| v["payload"]["self_signed"] = json!("true")),
         ("unknown basic-constraints field", |v| {
             v["payload"]["basic_constraints"]["critical"] = json!(true)
         }),
@@ -697,6 +733,27 @@ fn every_certificate_value_changes_the_id() {
             },
         ),
     ];
+    // Schema 1.2: each value of the two new fields is its own id, and none
+    // is the 1.1 record's (absent).
+    let mut changes = changes;
+    for version in 1..=3 {
+        changes.push((
+            "version",
+            Certificate {
+                version: Some(version),
+                ..c.clone()
+            },
+        ));
+    }
+    for self_signed in [false, true] {
+        changes.push((
+            "self_signed",
+            Certificate {
+                self_signed: Some(self_signed),
+                ..c.clone()
+            },
+        ));
+    }
     let mut seen = std::collections::BTreeSet::from([base.id]);
     for (name, changed) in changes {
         let id = Fact::compute_id(
@@ -898,6 +955,11 @@ fn one_of_each() -> Vec<Kind> {
             serde_json::to_value(pack_record(&mut Rng::new(7))).expect("json"),
             |v| rust_refuses::<PackRecord>(v, PackRecord::check),
         ),
+        (
+            "#/$defs/FindingsDocument",
+            serde_json::to_value(fixed_document()).expect("json"),
+            |v| rust_refuses::<FindingsDocument>(v, FindingsDocument::check),
+        ),
     ]
 }
 
@@ -1013,5 +1075,102 @@ fn other_versions_are_refused_by_both_the_schema_and_fx_core() {
             "schema accepted {def} without a version"
         );
         assert!(fx_core_refuses(&missing), "fx-core accepted {def} without a version");
+    }
+}
+
+/// A change to a document, given the fixed finding's rule.
+type Change = fn(&mut Value, &str);
+
+/// The path class of a document's first finding: the cell it is counted in.
+fn class(v: &Value) -> String {
+    v["findings"][0]["path_class"].as_str().expect("a class").to_owned()
+}
+
+/// ADR-0010: what the schema refuses in a `findings.json`, fx-core refuses
+/// too; what no schema can express, fx-core alone refuses.
+#[test]
+fn a_findings_document_is_refused_where_adr_0010_says() {
+    let good = serde_json::to_value(fixed_document()).expect("json");
+    assert_eq!(validate("#/$defs/FindingsDocument", &good), Ok(()));
+    let refuses = |v: &Value| rust_refuses::<FindingsDocument>(v, FindingsDocument::check);
+    assert!(!refuses(&good));
+    let rule = fixed_finding().rule.as_str().to_owned();
+    assert_eq!(
+        good["counts"]["rules"][&rule]["findings"]["non-compliant"][class(&good)],
+        json!(1)
+    );
+    let both: [(&str, Change); 11] = [
+        ("unknown field", |v, _| v["extra"] = json!(1)),
+        ("no packs", |v, _| v["packs"] = json!([])),
+        ("pack without reviewed", |v, _| {
+            v["packs"][0].as_object_mut().map(|o| o.remove("reviewed"));
+        }),
+        ("pack id with a capital", |v, _| v["packs"][0]["id"] = json!("NSA")),
+        ("negative judged", |v, r| v["counts"]["rules"][r]["judged"] = json!(-1)),
+        ("a zero cell", |v, r| {
+            let c = class(v);
+            v["counts"]["rules"][r]["findings"]["non-compliant"][c] = json!(0);
+        }),
+        ("a compliance that is not one", |v, r| {
+            v["counts"]["rules"][r]["findings"]["bad"] = json!({ "prod": 1 });
+        }),
+        ("a path class that is not one", |v, r| {
+            v["counts"]["rules"][r]["findings"]["non-compliant"]["lib"] = json!(1);
+        }),
+        ("counts without unsure", |v, _| {
+            v["counts"].as_object_mut().map(|o| o.remove("unsure"));
+        }),
+        ("unknown not_judged field", |v, _| {
+            v["counts"]["not_judged"]["other"] = json!(0)
+        }),
+        ("as_of not a date", |v, _| v["as_of"] = json!("2026-02-30x")),
+    ];
+    for (name, change) in both {
+        let mut bad = good.clone();
+        change(&mut bad, &rule);
+        assert!(
+            validate("#/$defs/FindingsDocument", &bad).is_err(),
+            "schema accepted: {name}"
+        );
+        assert!(refuses(&bad), "fx-core accepted: {name}");
+    }
+    let fx_core_only: [(&str, Change); 6] = [
+        ("a finding whose id does not match it", |v, _| {
+            v["findings"][0]["id"] = json!("0123456789abcdef0123456789abcdef");
+        }),
+        ("a cell off by one", |v, r| {
+            let c = class(v);
+            v["counts"]["rules"][r]["findings"]["non-compliant"][c] = json!(2);
+        }),
+        ("a finding's rule missing", |v, r| {
+            v["counts"]["rules"].as_object_mut().map(|o| o.remove(r));
+        }),
+        ("a rule judged and waiting", |v, r| {
+            v["counts"]["waiting"][r] = json!("B-05")
+        }),
+        ("a pack twice", |v, _| {
+            let p = v["packs"][0].clone();
+            if let Some(a) = v["packs"].as_array_mut() {
+                a.push(p);
+            }
+        }),
+        ("the same finding twice", |v, r| {
+            let f = v["findings"][0].clone();
+            if let Some(a) = v["findings"].as_array_mut() {
+                a.push(f);
+            }
+            let c = class(v);
+            v["counts"]["rules"][r]["findings"]["non-compliant"][c] = json!(2);
+        }),
+    ];
+    for (name, change) in fx_core_only {
+        let mut bad = good.clone();
+        change(&mut bad, &rule);
+        assert_eq!(
+            validate("#/$defs/FindingsDocument", &bad),
+            Ok(()),
+            "{name}: the schema cannot tell"
+        );
+        assert!(refuses(&bad), "fx-core accepted: {name}");
     }
 }

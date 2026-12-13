@@ -1,0 +1,6 @@
+# RFC 9150 integrity-only TLS 1.3 suite (OpenSSL ssl/s3_lib.c:137-155 at fc9cc24):
+# no encryption (null-cipher, symmetric-encryption, no mode) and SHA-256 hash.
+facts = [
+  { algorithm = "null-cipher", name = "TLS_SHA256_SHA256", position = 1, line = 2 },
+  { algorithm = "sha-256", name = "TLS_SHA256_SHA256", position = 1, line = 2 },
+]

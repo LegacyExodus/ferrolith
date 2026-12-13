@@ -1,0 +1,20 @@
+[package]
+name = "fx-x509"
+description = "Ferrolith X.509 extractor: certificates in PEM and DER, read with a bounded DER reader and no crypto library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+fx-core.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

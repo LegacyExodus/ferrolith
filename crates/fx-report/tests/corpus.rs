@@ -8,8 +8,10 @@
 //! - per rule, the facts in its scope, counted here from the facts by
 //!   ADR-0009 §3's "Judges" column (not by `fx-assess`), and the findings by
 //!   verdict;
+//! - per rule, the findings by path class (production, vendored, test…),
+//!   since only production findings gate (R5);
 //! - the assessment's own counters (open group lists, unjoined uses…);
-//! - every finding, for B-06's triage by hand;
+//! - every finding with its path class, for B-06's triage by hand;
 //! - the SHA-256 of each repository's reports, so two runs can be compared.
 //!
 //! ```text
@@ -22,12 +24,15 @@
 
 use fx_assess::{Counts, assess};
 use fx_core::{
-    Compliance, Confidence, CryptoUse, Date, Digest256, Extractor, Fact, Finding, Limits, ParamName, ParamValue,
-    Payload, RelPath, Role, Setting, UsageContext, sha256,
+    Compliance, Confidence, CryptoUse, Date, Digest256, Extractor, Fact, Finding, FindingsDocument, Limits, ParamName,
+    ParamValue, PathClass, Payload, RelPath, Role, RuleId, Setting, UsageContext, sha256,
 };
 use fx_intake::{Config, plan};
 use fx_pipeline::{FACTS_FILE, Options, run};
-use fx_report::{InventoryCounts, write_findings_ndjson, write_inventory_csv};
+use fx_report::{
+    InventoryCounts, SarifRule, write_cbom, write_findings_json, write_findings_ndjson, write_inventory_csv,
+    write_sarif,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::Write as _;
@@ -59,11 +64,11 @@ const RULES: [&str; 8] = [
 const UNITS: [&str; 8] = [
     "`crypto-use` facts",
     "`crypto-use` in `tls` or `ipsec`, key establishment",
-    "`crypto-use` with `cert-sha256`",
-    "subject keys of CA, self-issued certificates in the same file",
-    "`certificate` facts with `ca = true`",
+    "`crypto-use` with `cert-sha256`, joined to its file's `certificate`",
+    "subject keys of roots (CA and self-signed) in the same file",
+    "CA `certificate` facts (OpenSSL `check_ca`, version 1 roots included)",
     "`protocol-setting`: `tls`, `versions`, `min-version` or `max-version`",
-    "files with TLS key-establishment groups",
+    "TLS group lists that name a group",
     "TLS key-establishment `crypto-use` of family `hybrid-kem`",
 ];
 
@@ -104,13 +109,19 @@ struct Unknown {
 }
 
 /// Facts in each rule's scope, by ADR-0009 §3's "Judges" column, counted
-/// independently of `fx-assess`; and the uses no rule can judge.
+/// independently of `fx-assess` from the ADR's text; and the uses no rule
+/// can judge.
 fn scope(path: &Path) -> ([u64; 8], Vec<Unknown>) {
     let mut n = [0_u64; 8];
     let mut unknown = Vec::new();
+    // (file, fingerprint) of every certificate, and of every CA and root.
+    let mut certs: BTreeSet<(RelPath, String)> = BTreeSet::new();
     let mut roots: BTreeSet<(RelPath, String)> = BTreeSet::new();
-    let mut subject_keys: Vec<(RelPath, String)> = Vec::new();
-    let mut group_files: BTreeSet<RelPath> = BTreeSet::new();
+    // Certificate uses: (file, fingerprint, is the subject key).
+    let mut cert_uses: Vec<(RelPath, String, bool)> = Vec::new();
+    // A TLS group list: the file and the span of the facts' first derivation
+    // step (the directive), or the fact's own span without one.
+    let mut lists: BTreeSet<(RelPath, u64, u64)> = BTreeSet::new();
     for fact in facts(path) {
         let fact = fact.expect("a valid fact");
         let context = fact.context.value;
@@ -133,29 +144,40 @@ fn scope(path: &Path) -> ([u64; 8], Vec<Unknown>) {
                     n[1] += 1;
                 }
                 if let Some(sha) = text(u, "cert-sha256") {
-                    n[2] += 1;
-                    if text(u, "cert-field") == Some("subject-public-key") {
-                        subject_keys.push((fact.file.clone(), sha.to_owned()));
-                    }
+                    let subject = text(u, "cert-field") == Some("subject-public-key");
+                    cert_uses.push((fact.file.clone(), sha.to_owned(), subject));
                 }
-                if ke && context == Some(UsageContext::Tls) {
-                    group_files.insert(fact.file.clone());
-                    if u.algorithm
-                        .value
-                        .as_ref()
-                        .is_some_and(|a| a.info().family == "hybrid-kem")
-                    {
+                if ke
+                    && context == Some(UsageContext::Tls)
+                    && let Some(algorithm) = &u.algorithm.value
+                {
+                    let at = fact
+                        .derivation
+                        .first()
+                        .and_then(|s| s.span.as_ref())
+                        .unwrap_or(&fact.span);
+                    lists.insert((fact.file.clone(), at.start, at.end));
+                    if algorithm.info().family == "hybrid-kem" {
                         n[7] += 1;
                     }
                 }
             }
             Payload::Certificate(c) => {
-                if c.basic_constraints.is_some_and(|b| b.ca) {
+                let key = (fact.file.clone(), c.sha256.to_hex());
+                // A 1.1 record has no self_signed: self-issued stands in.
+                let self_signed = c.self_signed.unwrap_or(c.self_issued);
+                // OpenSSL's check_ca without keyUsage: basicConstraints
+                // decides; without it, a self-signed version 1 certificate.
+                let ca = c
+                    .basic_constraints
+                    .map_or(c.version == Some(1) && self_signed, |b| b.ca);
+                if ca {
                     n[4] += 1;
-                    if c.self_issued {
-                        roots.insert((fact.file.clone(), c.sha256.to_hex()));
+                    if self_signed {
+                        roots.insert(key.clone());
                     }
                 }
+                certs.insert(key);
             }
             Payload::ProtocolSetting(s) => {
                 let judged = match s.setting {
@@ -169,13 +191,33 @@ fn scope(path: &Path) -> ([u64; 8], Vec<Unknown>) {
             Payload::Dependency(_) => {}
         }
     }
-    n[3] = count(subject_keys.iter().filter(|k| roots.contains(*k)));
-    n[6] = count(group_files.iter());
+    for (file, sha, subject) in cert_uses {
+        let key = (file, sha);
+        if certs.contains(&key) {
+            n[2] += 1;
+            if subject && roots.contains(&key) {
+                n[3] += 1;
+            }
+        }
+    }
+    n[6] = count(lists.iter());
     (n, unknown)
 }
 
 fn count<T>(items: impl Iterator<Item = T>) -> u64 {
     u64::try_from(items.count()).expect("fits")
+}
+
+/// A path class's column in "Findings by path class".
+const fn class(c: PathClass) -> usize {
+    match c {
+        PathClass::Prod => 0,
+        PathClass::Vendor => 1,
+        PathClass::Generated => 2,
+        PathClass::Test => 3,
+        PathClass::Example => 4,
+        PathClass::Docs => 5,
+    }
 }
 
 const fn verdict(c: Compliance) -> usize {
@@ -209,6 +251,7 @@ struct Counters {
     unjoined_certificate_uses: u64,
     tls_files_without_groups: u64,
     disabled_versions_not_judged: u64,
+    unresolved_algorithms: u64,
     waiting: BTreeMap<String, &'static str>,
 }
 
@@ -222,6 +265,7 @@ impl Counters {
         self.unjoined_certificate_uses += c.unjoined_certificate_uses;
         self.tls_files_without_groups += c.tls_files_without_groups;
         self.disabled_versions_not_judged += c.disabled_versions_not_judged;
+        self.unresolved_algorithms += c.unresolved_algorithms;
         for (rule, item) in &c.waiting {
             self.waiting.insert(rule.to_string(), item);
         }
@@ -258,6 +302,7 @@ fn assess_the_corpus() {
     let extractors: Vec<&dyn Extractor> = fx_deps::EXTRACTORS
         .iter()
         .chain(fx_config::EXTRACTORS)
+        .chain(fx_x509::EXTRACTORS)
         .copied()
         .collect();
     let packs = fx_packs::builtin().expect("builtin packs");
@@ -296,6 +341,54 @@ fn assess_the_corpus() {
         )
         .expect("inventory.csv");
         let (judged, unknown) = scope(&facts_path);
+        // ADR-0010: fx-assess's denominators equal this independent count.
+        let engine: Vec<u64> = RULES
+            .iter()
+            .map(|r| a.counts.judged[&RuleId::new(*r).expect("a rule id")])
+            .collect();
+        assert_eq!(
+            engine, judged,
+            "{name}: fx-assess's judged counts differ from ADR-0009 §3"
+        );
+        // findings.json at corpus scale: written, then read back strictly.
+        let doc_file = dir.join("findings.json");
+        let head = a.document_head(&packs, &as_of).expect("head");
+        write_findings_json(
+            BufWriter::new(File::create(&doc_file).expect("create")),
+            &head,
+            &a.findings,
+        )
+        .expect("findings.json");
+        let doc: FindingsDocument =
+            serde_json::from_slice(&std::fs::read(&doc_file).expect("read back")).expect("strict read");
+        assert_eq!(doc.check(), Ok(()), "{name}");
+        assert_eq!(doc.findings, a.findings, "{name}");
+        // A-09: the CBOM and SARIF; ferrolith-workbench/tools/oracle-a09.py
+        // validates them against the official schemas and the facts.
+        write_cbom(
+            BufWriter::new(File::create(dir.join("cbom.cdx.json")).expect("create")),
+            "corpus",
+            facts(&facts_path),
+        )
+        .expect("cbom.cdx.json");
+        let rules: Vec<SarifRule<'_>> = a
+            .counts
+            .judged
+            .keys()
+            .map(|r| SarifRule {
+                id: r.as_str(),
+                summary: fx_assess::rule_summary(r.as_str()).expect("a summary"),
+            })
+            .collect();
+        let clauses: Vec<_> = packs.iter().flat_map(|p| p.records()).cloned().collect();
+        write_sarif(
+            BufWriter::new(File::create(dir.join("results.sarif")).expect("create")),
+            "corpus",
+            &rules,
+            &clauses,
+            &a.findings,
+        )
+        .expect("results.sarif");
         for (total, n) in in_scope.iter_mut().zip(judged) {
             *total += n;
         }
@@ -427,6 +520,36 @@ fn report(
         .expect("string");
     }
 
+    // Where the findings are: production code gates (R5); the rest is reported.
+    let mut by_class: BTreeMap<String, [u64; 6]> = BTreeMap::new();
+    for f in repos.iter().flat_map(|r| &r.findings) {
+        by_class.entry(f.rule.to_string()).or_default()[class(f.path_class)] += 1;
+    }
+    writeln!(s, "\n## Findings by path class\n").expect("string");
+    writeln!(
+        s,
+        "| Rule | Production | Vendored | Generated | Test | Example | Docs |\n|---|---|---|---|---|---|---|"
+    )
+    .expect("string");
+    let mut all = [0_u64; 6];
+    for (rule, c) in &by_class {
+        for (t, v) in all.iter_mut().zip(c) {
+            *t += v;
+        }
+        writeln!(
+            s,
+            "| `{rule}` | {} | {} | {} | {} | {} | {} |",
+            c[0], c[1], c[2], c[3], c[4], c[5]
+        )
+        .expect("string");
+    }
+    writeln!(
+        s,
+        "| **All** | {} | {} | {} | {} | {} | {} |",
+        all[0], all[1], all[2], all[3], all[4], all[5]
+    )
+    .expect("string");
+
     writeln!(s, "\n## Assessment counters (`fx-assess`)\n").expect("string");
     writeln!(s, "| Counter | All repositories |\n|---|---|").expect("string");
     for (name, v) in [
@@ -441,6 +564,7 @@ fn report(
         ("Unjoined certificate uses", counters.unjoined_certificate_uses),
         ("TLS files without groups", counters.tls_files_without_groups),
         ("`disabled-versions` not judged", counters.disabled_versions_not_judged),
+        ("Uses whose algorithm is unresolved", counters.unresolved_algorithms),
     ] {
         writeln!(s, "| {name} | {v} |").expect("string");
     }
@@ -448,10 +572,16 @@ fn report(
         .iter()
         .flat_map(|r| r.unknown.iter().map(|u| (r.name.as_str(), u)))
         .collect();
+    // fx-assess counts them (A-34); this report lists them. The two must agree.
+    assert_eq!(
+        counters.unresolved_algorithms,
+        u64::try_from(unknown.len()).expect("fits"),
+        "fx-assess's unresolved count and the listed uses disagree"
+    );
     writeln!(
         s,
-        "\nNot an `fx-assess` counter: {} `crypto-use` facts have an unresolved algorithm. No rule judges them, since an unresolved value matches no record (ADR-0009 §2); each is listed below, never counted as compliant.",
-        unknown.len()
+        "\n{} `crypto-use` facts have an unresolved algorithm (`fx-assess` counts them, A-34). No rule judges them, since an unresolved value matches no record (ADR-0009 §2); each is listed below, never counted as compliant.",
+        counters.unresolved_algorithms
     )
     .expect("string");
     writeln!(
@@ -478,7 +608,7 @@ fn report(
     writeln!(s, "\n## Every finding, for B-06's triage\n").expect("string");
     writeln!(
         s,
-        "| Repository | File | Line | Rule | Verdict | Confidence | Score |\n|---|---|---|---|---|---|---|"
+        "| Repository | File | Line | Class | Rule | Verdict | Confidence | Score |\n|---|---|---|---|---|---|---|---|"
     )
     .expect("string");
     for r in repos {
@@ -486,9 +616,10 @@ fn report(
             let line = f.span.lines.map(|l| l.start.line.to_string()).unwrap_or_default();
             writeln!(
                 s,
-                "| {} | `{}` | {line} | `{}` | {} | {} | {} |",
+                "| {} | `{}` | {line} | {} | `{}` | {} | {} | {} |",
                 r.name,
                 f.file,
+                f.path_class.as_str(),
                 f.rule,
                 f.compliance.as_str(),
                 confidence(&f.confidence),

@@ -1,0 +1,3 @@
+# stunnel writes `key = value`; not an Apache mod_ssl directive.
+accepts = false
+facts = []

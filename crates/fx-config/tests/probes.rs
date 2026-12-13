@@ -223,3 +223,54 @@ fn crlf_copies_give_identical_facts() {
         assert_eq!(again, base, "{}", dir.display());
     }
 }
+
+/// A-61: RFC 9150 integrity-only TLS 1.3 suites emit `null-cipher` with role
+/// `symmetric-encryption` and no `mode` parameter alongside the key-schedule
+/// hash, so downstream assessment sees no encryption.
+#[test]
+fn a61_integrity_only_suites_emit_null_cipher_with_no_mode() {
+    use fx_core::Role;
+    let raw =
+        b"server {\n    ssl_conf_command Ciphersuites TLS_SHA256_SHA256:TLS_SHA384_SHA384:TLS_AES_256_GCM_SHA384;\n}\n";
+    let facts = run("site.conf", raw).expect("accepted").expect("extracts");
+    let mut uses: Vec<_> = facts
+        .iter()
+        .map(|f| {
+            let Payload::CryptoUse(c) = &f.payload else {
+                panic!("expected CryptoUse");
+            };
+            let alg = c.algorithm.value.as_ref().map(|a| a.as_str()).expect("resolved");
+            let role = c.role.value.expect("role");
+            let pos = c
+                .params
+                .iter()
+                .find(|(k, _)| k.as_str() == "position")
+                .and_then(|(_, v)| match v.value {
+                    Some(ParamValue::Int(n)) => Some(n),
+                    Some(ParamValue::Text(_)) | None => None,
+                });
+            let mode = c
+                .params
+                .iter()
+                .find(|(k, _)| k.as_str() == "mode")
+                .and_then(|(_, v)| match &v.value {
+                    Some(ParamValue::Text(t)) => Some(t.as_str()),
+                    Some(ParamValue::Int(_)) | None => None,
+                });
+            assert_eq!(f.confidence, Confidence::Proven);
+            (pos, alg, role, mode)
+        })
+        .collect();
+    uses.sort();
+    assert_eq!(
+        uses,
+        [
+            (Some(1), "null-cipher", Role::SymmetricEncryption, None),
+            (Some(1), "sha-256", Role::Hash, None),
+            (Some(2), "null-cipher", Role::SymmetricEncryption, None),
+            (Some(2), "sha-384", Role::Hash, None),
+            (Some(3), "aes-256", Role::SymmetricEncryption, Some("gcm")),
+            (Some(3), "sha-384", Role::Hash, None),
+        ]
+    );
+}

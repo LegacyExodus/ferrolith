@@ -51,6 +51,7 @@ out/
 |---|---|---|
 | `fx-core` | Ids, `Fact`, `Finding`, `Evidence`, `Derivation`, `Confidence`, `PathClass`, schemas | Shared (two-person review) |
 | `fx-intake` | Walking, budgets, path classes, skip ledger, digests | A |
+| `fx-winfs` | Windows file IDs: the one audited `unsafe` call (ADR-0011) | A |
 | `fx-vocab` | Aho-Corasick prefilter: API names, OIDs, PEM headers, algorithm strings | A |
 | `fx-x509` | Certificates, keys, CSRs | B |
 | `fx-config` | Server, SSH, VPN, Kubernetes, Java and Spring configs | B |
@@ -75,7 +76,7 @@ out/
 ```text
 Fact {
   id: FactId,               // SHA-256/128 over kind, NFC path, span digest, payload values, occurrence (ADR-0007)
-  kind: FactKind,           // crypto-use | dependency | certificate | protocol-setting (schema 1.1); new kinds are additive
+  kind: FactKind,           // crypto-use | dependency | certificate | protocol-setting (schema 1.1; 1.2 adds fields, A-49); new kinds are additive
   file: RelPath,            // '/' separators, NFC for ids (raw bytes kept for digests)
   span: Span,               // byte offsets in the LF view, line:col, SHA-256 of the covered bytes
   occurrence: u32,          // numbers identical uses in one file by position; never merged (R2)

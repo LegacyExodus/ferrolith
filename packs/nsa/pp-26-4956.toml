@@ -10,7 +10,7 @@
 [pack]
 id = "nsa-pp-26-4956"
 title = "NSA PP-26-4956: Immediate Actions to Push Toward Post-Quantum"
-version = "0.1.0"
+version = "0.2.0"
 
 # ---- Action 1: inventory ----
 
@@ -89,6 +89,21 @@ roles = []
 contexts = []
 [record.applies_to.key_bits]
 max = 3071
+
+[[record]]
+id = "nsa-pp-26-4956/a1-flag-weak-hashes"
+summary = "Flag MD5 and SHA-1 where they serve key establishment, signatures or certificates: neither CNSA suite approves them."
+tests = ["cnsa-alg-not-approved"]
+profiles = ["nss"]
+pack_version = "0.2.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 1; Appendix, CNSA 1.0 and 2.0 tables"
+[record.applies_to]
+algorithms = ["md5", "sha-1"]
+roles = ["hash"]
+contexts = ["tls", "ssh", "jose", "saml", "ipsec", "x509-pki", "code-signing"]
 
 [[record]]
 id = "nsa-pp-26-4956/a1-flag-pairing"
@@ -321,20 +336,35 @@ contexts = ["x509-pki"]
 
 [[record]]
 id = "nsa-pp-26-4956/a4-reissue-rsa"
-summary = "Reissue certificates whose RSA keys are below 3072 bits."
+summary = "Reissue certificates whose RSA keys are below 3072 bits, whatever the key does: signatures, key establishment or encryption."
 tests = ["cert-alg-not-approved"]
 profiles = ["nss"]
-pack_version = "0.1.0"
+pack_version = "0.2.0"
 [record.source]
 document = "NSA Cybersecurity Advisory PP-26-4956"
 version = "1.0, December 2026"
 section = "Action 4; Appendix, CNSA 1.0 table"
 [record.applies_to]
 algorithms = ["rsa"]
-roles = ["digital-signature"]
+roles = ["key-establishment", "digital-signature", "asymmetric-encryption"]
 contexts = ["x509-pki"]
 [record.applies_to.key_bits]
 max = 3071
+
+[[record]]
+id = "nsa-pp-26-4956/a4-reissue-weak-hash"
+summary = "Reissue certificates signed with MD5 or SHA-1."
+tests = ["cert-alg-not-approved"]
+profiles = ["nss"]
+pack_version = "0.2.0"
+[record.source]
+document = "NSA Cybersecurity Advisory PP-26-4956"
+version = "1.0, December 2026"
+section = "Action 4; Appendix, CNSA 1.0 and 2.0 tables"
+[record.applies_to]
+algorithms = ["md5", "sha-1"]
+roles = ["hash"]
+contexts = ["x509-pki"]
 
 [[record]]
 id = "nsa-pp-26-4956/a4-resign"

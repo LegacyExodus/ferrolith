@@ -16,5 +16,12 @@ unicode-normalization.workspace = true
 # O_NOFOLLOW and friends differ by OS and architecture; never hard-code them.
 libc.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# Stable std has no Windows file IDs yet (rust-lang/rust#63010). fx-winfs reads
+# them from the directory listing and from open handles (ADR-0011); winapi-util
+# is the fallback where a file system refuses FileIdInfo.
+fx-winfs.workspace = true
+winapi-util.workspace = true
+
 [lints]
 workspace = true

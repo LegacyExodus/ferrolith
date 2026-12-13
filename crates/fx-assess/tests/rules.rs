@@ -79,8 +79,22 @@ fn group_after_default(alg: &str) -> D {
     g
 }
 
-/// A certificate's fact and its fingerprint in hex.
+/// A version 3 certificate's fact and its fingerprint in hex. A self-issued
+/// one is self-signed here; [`cert_as`] separates the two.
 fn cert(seed: &str, ca: bool, self_issued: bool, not_after: &str) -> (D, String) {
+    cert_as(seed, Some(ca), Some(3), self_issued, Some(self_issued), not_after)
+}
+
+/// Any certificate fact: `ca` is `None` without basicConstraints, and
+/// `version` and `self_signed` are `None` in a 1.1 record.
+fn cert_as(
+    seed: &str,
+    ca: Option<bool>,
+    version: Option<u8>,
+    self_issued: bool,
+    self_signed: Option<bool>,
+    not_after: &str,
+) -> (D, String) {
     let sha256 = Digest256::of(seed.as_bytes());
     let hex = sha256.to_hex();
     let payload = Payload::Certificate(Certificate {
@@ -88,19 +102,25 @@ fn cert(seed: &str, ca: bool, self_issued: bool, not_after: &str) -> (D, String)
         format: CertFormat::Pem,
         not_before: Timestamp::new("2020-01-01T00:00:00Z").expect("time"),
         not_after: Timestamp::new(not_after).expect("time"),
-        basic_constraints: Some(BasicConstraints { ca, path_len: None }),
+        basic_constraints: ca.map(|ca| BasicConstraints { ca, path_len: None }),
         self_issued,
         mtc_proof: false,
         mtc_authority: false,
+        version,
+        self_signed,
     });
     (d(payload, UsageContext::X509Pki), hex)
 }
 
 /// One algorithm of a certificate (Q-E8): `field` is `subject-public-key` or `signature`.
 fn cert_use(hex: &str, field: &str, alg: &str, bits: Option<u64>) -> D {
+    cert_use_as(hex, field, alg, Role::DigitalSignature, bits)
+}
+
+fn cert_use_as(hex: &str, field: &str, alg: &str, role: Role, bits: Option<u64>) -> D {
     let mut params = vec![("cert-sha256", text(hex)), ("cert-field", text(field))];
     params.extend(bits.map(|b| ("key-bits", int(b))));
-    d(use_(alg, Role::DigitalSignature, &params), UsageContext::X509Pki)
+    d(use_(alg, role, &params), UsageContext::X509Pki)
 }
 
 fn setting(setting: Setting, versions: &[ProtocolVersion]) -> D {
@@ -119,29 +139,48 @@ fn setting(setting: Setting, versions: &[ProtocolVersion]) -> D {
     d(payload, UsageContext::Tls)
 }
 
-/// The facts of one file, one per line, in the order given.
+/// The facts of one file, one per line, in the order given: one directive.
 fn file(path: &str, class: PathClass, drafts: Vec<D>) -> Vec<Fact> {
+    lists(path, class, vec![drafts])
+}
+
+/// The facts of one file, one per line, each inner list one directive: as
+/// `fx-config` writes them, the first derivation step spans the directive,
+/// the second the fact's own value.
+fn lists(path: &str, class: PathClass, lists: Vec<Vec<D>>) -> Vec<Fact> {
+    let at = |n: usize| u64::try_from(n).expect("small");
     let mut raw = String::new();
-    let mut ranges = Vec::new();
-    for i in 0..drafts.len() {
-        let start = u64::try_from(raw.len()).expect("small");
-        raw.push_str(&format!("line {i}\n"));
-        let end = u64::try_from(raw.len()).expect("small") - 1;
-        ranges.push(ByteRange::new(start, end).expect("range"));
+    let mut placed = Vec::new();
+    for list in lists {
+        let first = raw.len();
+        let mut ranges = Vec::new();
+        for draft in list {
+            let start = raw.len();
+            raw.push_str(&format!("line {}\n", placed.len() + ranges.len()));
+            ranges.push((draft, ByteRange::new(at(start), at(raw.len() - 1)).expect("range")));
+        }
+        let directive = ByteRange::new(at(first), at(raw.len().saturating_sub(1).max(first))).expect("range");
+        placed.extend(ranges.into_iter().map(|(d, r)| (d, r, directive)));
     }
     let path = RelPath::new(path).expect("path");
     let input = FileInput::text(&path, class, raw.as_bytes());
     let mut sink = FactSink::new(&input);
-    for (draft, range) in drafts.into_iter().zip(ranges) {
+    for (draft, range, directive) in placed {
         sink.push(FactDraft {
             range,
             payload: draft.payload,
             context: draft.context,
             confidence: draft.confidence,
-            derivation: vec![DraftStep {
-                step: StepId::new("probe.fact").expect("step"),
-                range: Some(range),
-            }],
+            derivation: vec![
+                DraftStep {
+                    step: StepId::new("probe.directive").expect("step"),
+                    range: Some(directive),
+                },
+                DraftStep {
+                    step: StepId::new("probe.value").expect("step"),
+                    range: Some(range),
+                },
+            ],
         })
         .expect("push");
     }
@@ -231,9 +270,11 @@ fn a_rule_that_is_neither_implemented_nor_waiting_is_refused() {
     let date = Date::new(AS_OF).expect("date");
     let none: Vec<Result<Fact, Infallible>> = Vec::new();
     match assess(|| none.clone(), &[p], &date) {
-        Err(AssessError::UnknownRule { clause, rule }) => {
-            assert_eq!(clause.as_str(), "probe/r");
-            assert_eq!(rule.as_str(), "no-such-rule");
+        Err(e @ AssessError::UnknownRule { .. }) => {
+            assert_eq!(
+                e.to_string(),
+                "probe/r names rule no-such-rule, which is not implemented"
+            );
         }
         other => panic!("expected UnknownRule, got {other:?}"),
     }
@@ -243,7 +284,10 @@ fn a_rule_that_is_neither_implemented_nor_waiting_is_refused() {
 fn a_read_error_stops_the_assessment() {
     let date = Date::new(AS_OF).expect("date");
     let broken = || vec![Err::<Fact, std::io::Error>(std::io::Error::other("disk"))];
-    assert!(matches!(assess(broken, &nsa(), &date), Err(AssessError::Read(_))));
+    match assess(broken, &nsa(), &date) {
+        Err(e @ AssessError::Read(_)) => assert_eq!(e.to_string(), "reading facts: disk"),
+        other => panic!("expected Read, got {other:?}"),
+    }
 }
 
 // ---- cnsa-alg-not-approved ----
@@ -286,6 +330,8 @@ fn cnsa_alg_leaves_approved_and_unresolved_algorithms_alone() {
     let a = run(&facts);
     none(&a, "cnsa-alg-not-approved");
     assert_eq!(a.counts.facts, 5);
+    // Counted once, whatever the number of rules; the four resolved uses are not (A-34).
+    assert_eq!(a.counts.unresolved_algorithms, 1);
 }
 
 #[test]
@@ -361,6 +407,10 @@ fn confidence_is_the_weakest_fact_and_only_proof_routes_to_a_source_change() {
         }
     );
     assert_eq!(f.score_permille, 640);
+    let mut fact = d(use_("dsa", Role::DigitalSignature, &[]), UsageContext::Jose);
+    fact.confidence = Confidence::Candidate;
+    let f = one(&run(&prod(vec![fact])), "cnsa-alg-not-approved");
+    assert_eq!((f.confidence, f.score_permille), (Confidence::Candidate, 480));
 }
 
 #[test]
@@ -427,6 +477,62 @@ fn a_certificate_key_is_judged_joined_to_its_certificate() {
     assert_eq!(f.span, facts[1].span, "the finding points at the algorithm");
     assert!(f.evidence.facts.contains(&use_id));
     none(&a, "root-base-below-3k-p384");
+}
+
+/// GA-11 and GA-12 (A-48): an RSA key below 3072 bits is flagged whatever it
+/// does, and MD5 and SHA-1 signature hashes are flagged under Actions 1 and 4.
+#[test]
+fn rsa_in_every_role_and_md5_and_sha1_hashes_are_flagged() {
+    for role in [
+        Role::KeyEstablishment,
+        Role::DigitalSignature,
+        Role::AsymmetricEncryption,
+    ] {
+        let (c, hex) = cert("rsa", false, false, "2030-01-01T00:00:00Z");
+        let a = run(&file(
+            "certs/a.pem",
+            PathClass::Prod,
+            vec![c, cert_use_as(&hex, "subject-public-key", "rsa", role, Some(2048))],
+        ));
+        assert_eq!(
+            requirement(&one(&a, "cert-alg-not-approved")),
+            ["nsa-pp-26-4956/a4-reissue-rsa"],
+            "{}",
+            role.as_str()
+        );
+    }
+    for hash in ["md5", "sha-1"] {
+        let (c, hex) = cert("hash", false, false, "2030-01-01T00:00:00Z");
+        let a = run(&file(
+            "certs/a.pem",
+            PathClass::Prod,
+            vec![c, cert_use_as(&hex, "signature", hash, Role::Hash, None)],
+        ));
+        assert_eq!(
+            requirement(&one(&a, "cert-alg-not-approved")),
+            ["nsa-pp-26-4956/a4-reissue-weak-hash"],
+            "{hash}"
+        );
+        assert_eq!(
+            requirement(&one(&a, "cnsa-alg-not-approved")),
+            ["nsa-pp-26-4956/a1-flag-weak-hashes"],
+            "{hash}"
+        );
+    }
+    // SHA-256 stays unflagged (Q-E37 is open), and an MD5 checksum outside the
+    // protocols Action 1 names is no CNSA finding.
+    let (c, hex) = cert("sha256", false, false, "2030-01-01T00:00:00Z");
+    let a = run(&file(
+        "certs/a.pem",
+        PathClass::Prod,
+        vec![c, cert_use_as(&hex, "signature", "sha-256", Role::Hash, None)],
+    ));
+    none(&a, "cert-alg-not-approved");
+    none(&a, "cnsa-alg-not-approved");
+    none(
+        &run(&prod(vec![d(use_("md5", Role::Hash, &[]), UsageContext::Custom)])),
+        "cnsa-alg-not-approved",
+    );
 }
 
 #[test]
@@ -576,6 +682,54 @@ fn an_expired_ca_is_a_stale_anchor_and_the_day_is_the_boundary() {
         &run(&file("certs/leaf.pem", PathClass::Prod, vec![leaf])),
         "trust-anchor-stale",
     );
+}
+
+/// GA-14 and GA-24, as OpenSSL's `check_ca` reads a certificate (v3_purp.c
+/// at fc9cc249): basicConstraints decides when present; without it, only a
+/// self-signed version 1 certificate is a CA (`V1_ROOT`). A root is a CA
+/// that is self-signed, not merely self-issued (a new key that an old key of
+/// the same CA signed: key rollover).
+#[test]
+fn v1_roots_are_roots_and_a_rolled_over_key_is_not() {
+    let expired = "2020-06-30T00:00:00Z";
+    let judge = |seed: &str, ca, version, self_issued, self_signed| {
+        let (c, hex) = cert_as(seed, ca, version, self_issued, self_signed, expired);
+        run(&file(
+            "certs/a.pem",
+            PathClass::Prod,
+            vec![c, cert_use(&hex, "subject-public-key", "rsa", Some(1024))],
+        ))
+    };
+    // A self-signed v1 root: both root rules.
+    let a = judge("v1-root", None, Some(1), true, Some(true));
+    one(&a, "root-base-below-3k-p384");
+    one(&a, "trust-anchor-stale");
+    // v1 but another issuer's: no CA, no root.
+    let a = judge("v1-leaf", None, Some(1), false, Some(false));
+    none(&a, "root-base-below-3k-p384");
+    none(&a, "trust-anchor-stale");
+    // v1, self-issued, yet not self-signed (the key identifiers differ): no CA.
+    let a = judge("v1-other-key", None, Some(1), true, Some(false));
+    none(&a, "root-base-below-3k-p384");
+    none(&a, "trust-anchor-stale");
+    // v3 without basicConstraints, self-signed: no CA (not V1_ROOT).
+    let a = judge("v3-no-bc", None, Some(3), true, Some(true));
+    none(&a, "root-base-below-3k-p384");
+    none(&a, "trust-anchor-stale");
+    // Key rollover: a self-issued CA signed by the old key is a CA, stale
+    // when expired, but no root.
+    let a = judge("rollover", Some(true), Some(3), true, Some(false));
+    none(&a, "root-base-below-3k-p384");
+    one(&a, "trust-anchor-stale");
+    // basicConstraints cA false wins over v1 (a v1 certificate has none, so
+    // this one is malformed, and OpenSSL reads basicConstraints first).
+    let a = judge("v1-bc-false", Some(false), Some(1), true, Some(true));
+    none(&a, "root-base-below-3k-p384");
+    none(&a, "trust-anchor-stale");
+    // A 1.1 record has no self_signed: self-issued stands in, as in 1.1.
+    let a = judge("old-record", Some(true), None, true, None);
+    one(&a, "root-base-below-3k-p384");
+    one(&a, "trust-anchor-stale");
 }
 
 // ---- tls-version-below-1.3 ----
@@ -769,6 +923,11 @@ fn tls_pq_off_judges_each_file_apart_and_counts_files_without_groups() {
         PathClass::Prod,
         vec![setting(Setting::Versions, &[ProtocolVersion::Tls13])],
     ));
+    facts.extend(file(
+        "d/nginx.conf",
+        PathClass::Prod,
+        vec![setting(Setting::Versions, &[ProtocolVersion::Tls13])],
+    ));
     let a = run(&facts);
     let mut verdicts: Vec<(String, Compliance)> = of(&a, "tls-pq-off")
         .iter()
@@ -783,9 +942,118 @@ fn tls_pq_off_judges_each_file_apart_and_counts_files_without_groups() {
         ]
     );
     assert_eq!(
-        a.counts.tls_files_without_groups, 1,
-        "c's defaults depend on the library (B-05)"
+        a.counts.tls_files_without_groups, 2,
+        "c's and d's defaults depend on the library (B-05); a has groups"
     );
+}
+
+/// GA-01 (2026-12-11 blind audit): two server blocks are two group lists.
+/// Judged as one file, the ML-KEM block made the P-384 block compliant.
+#[test]
+fn tls_pq_off_judges_each_group_list_apart() {
+    let rule = "tls-pq-off";
+    let verdicts = |facts: &[Fact]| {
+        let a = run(facts);
+        let mut v: Vec<String> = of(&a, rule)
+            .iter()
+            .map(|f| format!("{:?} {:?} {}", f.compliance, f.confidence, f.evidence.facts.len()))
+            .collect();
+        v.sort();
+        (v, a.counts.open_group_lists)
+    };
+    // `ssl_ecdh_curve X25519MLKEM768;` and `ssl_ecdh_curve secp384r1;`.
+    let mut facts = lists(
+        "nginx.conf",
+        PathClass::Prod,
+        vec![
+            vec![group("x25519mlkem768", Some(1))],
+            vec![group("ecdh-p384", Some(1))],
+        ],
+    );
+    let want = vec!["Compliant Proven 1".to_owned(), "NonCompliant Proven 1".to_owned()];
+    for _ in 0..2 {
+        assert_eq!(verdicts(&facts), (want.clone(), 0));
+        facts.reverse();
+    }
+    // The near miss: both groups in one list, ML-KEM first.
+    let one_list = prod(vec![group("x25519mlkem768", Some(1)), group("ecdh-p384", Some(2))]);
+    assert_eq!(verdicts(&one_list), (vec!["Compliant Proven 2".to_owned()], 0));
+    // `ssl_ecdh_curve auto;` in one block opens that list only: the other,
+    // P-384 alone, is proven off.
+    let facts = lists(
+        "nginx.conf",
+        PathClass::Prod,
+        vec![vec![unknown_member(None)], vec![group("ecdh-p384", Some(1))]],
+    );
+    assert_eq!(verdicts(&facts), (vec!["NonCompliant Proven 1".to_owned()], 1));
+    // And beside an ML-KEM block, the open list gives no finding of its own.
+    let facts = lists(
+        "nginx.conf",
+        PathClass::Prod,
+        vec![vec![unknown_member(None)], vec![group("x25519mlkem768", Some(1))]],
+    );
+    assert_eq!(verdicts(&facts), (vec!["Compliant Proven 1".to_owned()], 1));
+}
+
+/// GA-02: pre-standard Kyber is not ML-KEM, and a generic id is never
+/// compliant (ADR-0008). ML-KEM-512 turns post-quantum on; whether CNSA 2.0
+/// approves it is A-04b's question.
+#[test]
+fn only_a_standard_resolved_post_quantum_group_turns_pq_on() {
+    let rule = "tls-pq-off";
+    // `X25519Kyber768Draft00:X25519`: off.
+    let a = run(&prod(vec![
+        group("x25519kyber768draft00", Some(1)),
+        group("x25519", Some(2)),
+    ]));
+    let f = one(&a, rule);
+    assert_eq!(
+        (f.compliance, f.confidence),
+        (Compliance::NonCompliant, Confidence::Proven)
+    );
+    // Its near miss, the standard hybrid, and ML-KEM-512 alone: on.
+    for safe in ["x25519mlkem768", "ml-kem-512"] {
+        let a = run(&prod(vec![group(safe, Some(1)), group("x25519", Some(2))]));
+        assert_eq!(one(&a, rule).compliance, Compliance::Compliant, "{safe}");
+    }
+    // A generic `ml-kem`: interim, unresolved, counted, and the finding sits
+    // on the generic group. Preferred, it leaves the verdict unsure even with
+    // a standard group after it.
+    let cases = [
+        ("first", vec![group("ml-kem", Some(1)), group("x25519", Some(2))]),
+        (
+            "after a classical group",
+            vec![group("x25519", Some(1)), group("ml-kem", Some(2))],
+        ),
+        (
+            "before a standard group",
+            vec![group("ml-kem", Some(1)), group("x25519mlkem768", Some(2))],
+        ),
+    ];
+    for (case, drafts) in cases {
+        let facts = prod(drafts);
+        let a = run(&facts);
+        let f = one(&a, rule);
+        assert_eq!(
+            (f.compliance, f.confidence),
+            (Compliance::Interim, NOT_PROVEN),
+            "{case}"
+        );
+        assert_eq!(a.counts.generic_ids, 1, "{case}");
+        let generic = facts
+            .iter()
+            .find(|x| matches!(&x.payload, Payload::CryptoUse(u) if u.algorithm.value.as_ref().is_some_and(|v| v.as_str() == "ml-kem")))
+            .expect("the generic fact");
+        assert_eq!(f.span, generic.span, "generic {case}");
+    }
+    // A generic id beside a standard one that is preferred changes nothing.
+    let a = run(&prod(vec![group("x25519mlkem768", Some(1)), group("ml-kem", Some(2))]));
+    let f = one(&a, rule);
+    assert_eq!(
+        (f.compliance, f.confidence),
+        (Compliance::Compliant, Confidence::Proven)
+    );
+    assert_eq!(a.counts.generic_ids, 0);
 }
 
 // ---- hybrid-not-rfc10024 ----
@@ -938,4 +1206,100 @@ fn the_result_does_not_depend_on_the_order_of_the_facts() {
     assert_eq!(run(&facts), forward);
     facts.rotate_left(3);
     assert_eq!(run(&facts), forward);
+}
+
+// ---- A-59: survivors of cargo-mutants (GA-31) ----
+
+/// `record` with its contexts set.
+fn record_in(id: &str, rule: &str, algorithms: &str, contexts: &str) -> String {
+    record(id, rule, algorithms, "").replace("contexts = []", &format!("contexts = [{contexts}]"))
+}
+
+#[test]
+fn a_context_only_record_judges_only_its_context() {
+    let below = || {
+        prod(vec![setting(
+            Setting::Versions,
+            &[ProtocolVersion::Tls12, ProtocolVersion::Tls13],
+        )])
+    };
+    let tls = run_with(
+        &below(),
+        &[pack(&record_in("v", "tls-version-below-1.3", "", "\"tls\""))],
+        AS_OF,
+    );
+    assert_eq!(one(&tls, "tls-version-below-1.3").compliance, Compliance::NonCompliant);
+    // A record for SSH alone says nothing of TLS settings.
+    let ssh = run_with(
+        &below(),
+        &[pack(&record_in("v", "tls-version-below-1.3", "", "\"ssh\""))],
+        AS_OF,
+    );
+    none(&ssh, "tls-version-below-1.3");
+    // A record that lists algorithms speaks of those, not of a context.
+    let algs = run_with(
+        &below(),
+        &[pack(&record_in("v", "tls-version-below-1.3", "\"rsa\"", ""))],
+        AS_OF,
+    );
+    none(&algs, "tls-version-below-1.3");
+}
+
+#[test]
+fn tls_pq_off_reads_only_the_groups_its_record_names() {
+    let groups = || prod(vec![group("x25519", Some(0)), group("x25519mlkem768", Some(1))]);
+    let nsa_view = one(&run(&groups()), "tls-pq-off");
+    assert_eq!(nsa_view.compliance, Compliance::Interim, "the hybrid is second");
+    // A record naming the hybrid alone sees only the hybrid, first in its list.
+    let only = run_with(
+        &groups(),
+        &[pack(&record_in("g", "tls-pq-off", "\"x25519mlkem768\"", ""))],
+        AS_OF,
+    );
+    assert_eq!(one(&only, "tls-pq-off").compliance, Compliance::Compliant);
+    // A record for SSH alone sees no TLS group.
+    let ssh = run_with(&groups(), &[pack(&record_in("g", "tls-pq-off", "", "\"ssh\""))], AS_OF);
+    none(&ssh, "tls-pq-off");
+}
+
+#[test]
+fn an_unsure_finding_keeps_the_reason_its_evidence_already_gives() {
+    // An open list makes the finding unsure; its only group is unresolved
+    // already, so that reason stands rather than `not-proven`.
+    let mut g = group("x25519", Some(0));
+    g.confidence = Confidence::Unresolved {
+        reason: UnresolvedReason::Ambiguous,
+    };
+    let a = run(&prod(vec![g, unknown_member(Some(1))]));
+    let f = one(&a, "tls-pq-off");
+    assert_eq!(
+        f.confidence,
+        Confidence::Unresolved {
+            reason: UnresolvedReason::Ambiguous
+        }
+    );
+}
+
+#[test]
+fn a_certificate_found_twice_in_a_file_is_joined_by_its_first_fact_id() {
+    let (c1, hex) = cert("twice", false, false, "2030-01-01T00:00:00Z");
+    let (c2, _) = cert("twice", false, false, "2030-01-01T00:00:00Z");
+    let facts = file(
+        "certs/bundle.pem",
+        PathClass::Prod,
+        vec![c1, c2, cert_use(&hex, "subject-public-key", "ecdsa-p256", None)],
+    );
+    let certs: Vec<_> = facts
+        .iter()
+        .filter(|f| matches!(f.payload, Payload::Certificate(_)))
+        .map(|f| f.id)
+        .collect();
+    assert_eq!(certs.len(), 2);
+    let (first, second) = (certs[0].min(certs[1]), certs[0].max(certs[1]));
+    assert_ne!(first, second, "two places, two facts");
+    for order in [facts.clone(), facts.iter().rev().cloned().collect()] {
+        let f = one(&run(&order), "cert-alg-not-approved");
+        assert!(f.evidence.facts.contains(&first), "the lower id joins");
+        assert!(!f.evidence.facts.contains(&second));
+    }
 }

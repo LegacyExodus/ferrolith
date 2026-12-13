@@ -1,0 +1,3 @@
+# A public key in DER, named .der: not a certificate (B-01b reads keys).
+accepts = false
+facts = []

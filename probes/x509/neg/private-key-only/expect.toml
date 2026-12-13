@@ -1,0 +1,4 @@
+# A private key is not a certificate (B-01b reads keys).
+accepts = false
+facts = [
+]

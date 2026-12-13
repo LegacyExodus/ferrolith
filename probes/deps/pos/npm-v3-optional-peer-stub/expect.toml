@@ -1,0 +1,4 @@
+# Uninstalled optional peer entries omit version and are skipped; other packages are read.
+facts = [
+  { ecosystem = "npm", name = "jose", version = "5.2.0", line = 5 },
+]

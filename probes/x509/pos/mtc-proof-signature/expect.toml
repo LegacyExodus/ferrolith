@@ -1,0 +1,6 @@
+# A Merkle Tree Certificate (A-6 in docs/ASSUMPTIONS.md): the P-384 leaf probe with both signature AlgorithmIdentifiers set to id-alg-mtcProof (1.3.6.1.5.5.7.6.67, draft-ietf-plants-merkle-tree-certs-09), made by the workbench's gen-x509-mtc-proof-a59.mjs. mtc_proof; the signature is unresolved (unsupported-syntax), never an unknown algorithm, and adds no hash. Not self-signed: OpenSSL 3.5.9 `verify` gives error 20, as the proof is no signature by the subject key.
+facts = [
+  { kind = "certificate", line = 1, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = false, self_issued = true, version = 3, self_signed = false, mtc_proof = true },
+  { kind = "use", line = 1, field = "subject-public-key", algorithm = "ecdsa-p384", role = "digital-signature" },
+  { kind = "use", line = 1, field = "signature", reason = "unsupported-syntax", role = "digital-signature" },
+]

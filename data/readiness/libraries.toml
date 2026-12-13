@@ -1,0 +1,1137 @@
+# Ferrolith readiness database v0 (QUEUE B-05, ADR-0006): which releases of 30
+# cryptographic libraries support NIST post-quantum cryptography (ML-KEM,
+# ML-DSA, SLH-DSA) and post-quantum protocol key establishment / signatures,
+# each claim with its primary source URL and checked date.
+#
+# data/readiness/README.md defines every field and records what is not verified.
+# data/readiness/readiness.schema.json and crates/fx-deps/src/readiness.rs
+# validate this file.
+#
+# Libraries are sorted strictly by `id`. A library with no `[[library.claim]]`
+# was reviewed up to `reviewed` and its release notes name no standardized
+# post-quantum algorithm.
+
+[[library]]
+id = "aws-lc"
+name = "AWS-LC"
+packages = []
+reviewed = "5.15.0"
+reviewed_source = "https://github.com/aws/aws-lc/releases/tag/v5.15.0"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "1.35.0"
+sources = ["https://github.com/aws/aws-lc/releases/tag/v1.35.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "1.40.0"
+sources = ["https://github.com/aws/aws-lc/releases/tag/v1.40.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp256r1mlkem768", "x25519mlkem768"]
+from = "1.35.1"
+below = "1.68.0"
+default = "off"
+sources = [
+    "https://github.com/aws/aws-lc/releases/tag/v1.35.1",
+    "https://github.com/aws/aws-lc/blob/v1.35.1/ssl/extensions.cc#L309",
+]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "1.68.0"
+default = "preferred"
+sources = [
+    "https://github.com/aws/aws-lc/releases/tag/v1.68.0",
+    "https://github.com/aws/aws-lc/blob/v1.68.0/ssl/extensions.cc#L309",
+]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp256r1mlkem768", "secp384r1mlkem1024"]
+from = "1.68.0"
+default = "offered"
+sources = ["https://github.com/aws/aws-lc/blob/v1.68.0/ssl/extensions.cc#L309"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-signature"
+algorithms = ["ml-dsa"]
+from = "5.0.0"
+sources = ["https://github.com/aws/aws-lc/releases/tag/v5.0.0"]
+checked = "2026-12-12"
+
+[[library]]
+id = "aws-lc-rs"
+name = "aws-lc-rs"
+packages = ["cargo:aws-lc-rs"]
+reviewed = "1.19.0"
+reviewed_source = "https://github.com/aws/aws-lc-rs/releases/tag/v1.19.0"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem-1024", "ml-kem-512", "ml-kem-768"]
+from = "1.10.0"
+below = "1.12.0"
+condition = "the `unstable` feature: the API became stable in 1.12.0"
+sources = [
+    "https://github.com/aws/aws-lc-rs/releases/tag/v1.10.0",
+    "https://github.com/aws/aws-lc-rs/releases/tag/v1.12.0",
+]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem-1024", "ml-kem-512", "ml-kem-768"]
+from = "1.12.0"
+sources = ["https://github.com/aws/aws-lc-rs/releases/tag/v1.12.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "1.13.0"
+below = "1.18.0"
+condition = "the `unstable` feature: the API became stable in 1.18.0"
+sources = ["https://github.com/aws/aws-lc-rs/releases/tag/v1.13.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"]
+from = "1.18.0"
+sources = ["https://github.com/aws/aws-lc-rs/releases/tag/v1.18.0"]
+checked = "2026-12-12"
+
+[[library]]
+id = "botan"
+name = "Botan"
+packages = []
+reviewed = "3.14.1"
+reviewed_source = "https://github.com/randombit/botan/blob/2bf33f9e7e31/news.rst"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "3.6.0"
+sources = ["https://github.com/randombit/botan/blob/2bf33f9e7e31/news.rst#L1422"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "3.6.0"
+sources = ["https://github.com/randombit/botan/blob/2bf33f9e7e31/news.rst#L1424"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "slh-dsa"
+algorithms = ["slh-dsa"]
+from = "3.6.0"
+sources = ["https://github.com/randombit/botan/blob/2bf33f9e7e31/news.rst#L1426"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "3.7.0"
+default = "offered"
+sources = ["https://github.com/randombit/botan/blob/2bf33f9e7e31/news.rst#L1290"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["ml-kem"]
+from = "3.7.0"
+condition = "pure ML-KEM key exchange in TLS 1.3"
+sources = ["https://github.com/randombit/botan/blob/2bf33f9e7e31/news.rst#L1296"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp384r1mlkem1024"]
+from = "3.8.0"
+sources = ["https://github.com/randombit/botan/blob/2bf33f9e7e31/news.rst#L1185"]
+checked = "2026-12-12"
+
+[[library]]
+id = "bouncy-castle"
+name = "Bouncy Castle (Java)"
+packages = ["maven:org.bouncycastle:bcprov-jdk18on", "maven:org.bouncycastle:bctls-jdk18on"]
+reviewed = "1.87"
+reviewed_source = "https://github.com/bcgit/bc-java/blob/118a29d930da975e9c7e72126dfbd92c10fdd26f/docs/releasenotes.md"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "1.79"
+sources = ["https://github.com/bcgit/bc-java/blob/118a29d930da975e9c7e72126dfbd92c10fdd26f/docs/releasenotes.md"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "1.79"
+sources = ["https://github.com/bcgit/bc-java/blob/118a29d930da975e9c7e72126dfbd92c10fdd26f/docs/releasenotes.md"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "slh-dsa"
+algorithms = ["slh-dsa"]
+from = "1.79"
+sources = ["https://github.com/bcgit/bc-java/blob/118a29d930da975e9c7e72126dfbd92c10fdd26f/docs/releasenotes.md"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "1.81"
+below = "1.86"
+condition = "the BCJSSE provider (bctls), following draft-ietf-tls-ecdhe-mlkem-00"
+sources = ["https://github.com/bcgit/bc-java/blob/118a29d930da975e9c7e72126dfbd92c10fdd26f/docs/releasenotes.md"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "1.86"
+below = "1.87"
+default = "offered"
+condition = "the BCJSSE provider (bctls)"
+sources = ["https://github.com/bcgit/bc-java/blob/118a29d930da975e9c7e72126dfbd92c10fdd26f/docs/releasenotes.md"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "1.87"
+default = "preferred"
+condition = "the BCJSSE provider (bctls)"
+sources = ["https://github.com/bcgit/bc-java/blob/118a29d930da975e9c7e72126dfbd92c10fdd26f/docs/releasenotes.md"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp256r1mlkem768", "secp384r1mlkem1024"]
+from = "1.86"
+default = "offered"
+condition = "the BCJSSE provider (bctls), when jdk.tls.namedGroups is not set"
+sources = ["https://github.com/bcgit/bc-java/blob/118a29d930da975e9c7e72126dfbd92c10fdd26f/docs/releasenotes.md#L676"]
+checked = "2026-12-13"
+
+[[library]]
+id = "circl"
+name = "CIRCL"
+packages = ["go:github.com/cloudflare/circl"]
+reviewed = "1.6.5"
+reviewed_source = "https://github.com/cloudflare/circl/releases/tag/v1.6.5"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "1.4.0"
+sources = ["https://github.com/cloudflare/circl/releases/tag/v1.4.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "1.5.0"
+sources = ["https://github.com/cloudflare/circl/releases/tag/v1.5.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "slh-dsa"
+algorithms = ["slh-dsa"]
+from = "1.6.2"
+sources = ["https://github.com/cloudflare/circl/releases/tag/v1.6.2"]
+checked = "2026-12-12"
+
+[[library]]
+id = "cryptography"
+name = "pyca/cryptography"
+packages = ["pypi:cryptography"]
+reviewed = "51.0.1"
+reviewed_source = "https://github.com/pyca/cryptography/blob/89718e693fe2674e23aa1a60adda4094dc5ead37/CHANGELOG.rst"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "47.0.0"
+below = "48.0.0"
+condition = "built against AWS-LC or BoringSSL; from 48.0.0 also OpenSSL 3.5.0 or later"
+sources = ["https://github.com/pyca/cryptography/blob/89718e693fe2674e23aa1a60adda4094dc5ead37/CHANGELOG.rst#L382"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "47.0.0"
+below = "48.0.0"
+condition = "built against AWS-LC or BoringSSL; from 48.0.0 also OpenSSL 3.5.0 or later"
+sources = ["https://github.com/pyca/cryptography/blob/89718e693fe2674e23aa1a60adda4094dc5ead37/CHANGELOG.rst#L389"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "48.0.0"
+condition = "built against OpenSSL 3.5.0 or later, AWS-LC or BoringSSL; the changelog says the published wheels qualify"
+sources = ["https://github.com/pyca/cryptography/blob/89718e693fe2674e23aa1a60adda4094dc5ead37/CHANGELOG.rst#L286"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "48.0.0"
+condition = "built against OpenSSL 3.5.0 or later, AWS-LC or BoringSSL; the changelog says the published wheels qualify"
+sources = ["https://github.com/pyca/cryptography/blob/89718e693fe2674e23aa1a60adda4094dc5ead37/CHANGELOG.rst#L286"]
+checked = "2026-12-12"
+
+[[library]]
+id = "deno"
+name = "Deno"
+packages = []
+reviewed = "2.9.8"
+reviewed_source = "https://github.com/denoland/deno/blob/61c773e775612c5418c8f42cf1d6b4e8e05d4bbb/Releases.md"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "2.8.2"
+condition = "Web Crypto (ext/crypto)"
+sources = ["https://github.com/denoland/deno/blob/61c773e775612c5418c8f42cf1d6b4e8e05d4bbb/Releases.md#L1025"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "2.8.2"
+condition = "Web Crypto (ext/crypto)"
+sources = ["https://github.com/denoland/deno/blob/61c773e775612c5418c8f42cf1d6b4e8e05d4bbb/Releases.md#L1024"]
+checked = "2026-12-12"
+
+[[library]]
+id = "dotnet"
+name = ".NET"
+packages = []
+reviewed = "10.0.0"
+reviewed_source = "https://github.com/dotnet/core/blob/5622e486c7f432309d62c2f9c15dcd7e9aca45c6/release-notes/10.0/api-diff/Microsoft.NETCore.App/10.0.0_System.Security.Cryptography.md"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "10.0.0"
+condition = "through the platform's library (the MLKemOpenSsl and MLKemCng types)"
+sources = [
+    "https://github.com/dotnet/core/blob/5622e486c7f432309d62c2f9c15dcd7e9aca45c6/release-notes/10.0/api-diff/Microsoft.NETCore.App/10.0.0_System.Security.Cryptography.md",
+    "https://github.com/dotnet/core/blob/5622e486c7f432309d62c2f9c15dcd7e9aca45c6/release-notes/10.0/preview/rc1/libraries.md",
+]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "10.0.0"
+condition = "through the platform's library (the MLDsaOpenSsl and MLDsaCng types)"
+sources = ["https://github.com/dotnet/core/blob/5622e486c7f432309d62c2f9c15dcd7e9aca45c6/release-notes/10.0/api-diff/Microsoft.NETCore.App/10.0.0_System.Security.Cryptography.md"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "slh-dsa"
+algorithms = ["slh-dsa"]
+from = "10.0.0"
+condition = "through the platform's library (the SlhDsaOpenSsl and SlhDsaCng types)"
+sources = ["https://github.com/dotnet/core/blob/5622e486c7f432309d62c2f9c15dcd7e9aca45c6/release-notes/10.0/api-diff/Microsoft.NETCore.App/10.0.0_System.Security.Cryptography.md"]
+checked = "2026-12-12"
+
+[[library]]
+id = "erlang-otp"
+name = "Erlang/OTP"
+packages = []
+reviewed = "29.1.3"
+reviewed_source = "https://github.com/erlang/otp/releases/tag/OTP-29.1.3"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem-1024", "ml-kem-512", "ml-kem-768"]
+from = "28.1"
+condition = "crypto linked against OpenSSL 3.5 or later"
+sources = ["https://github.com/erlang/otp/releases/tag/OTP-28.1"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"]
+from = "28.1"
+condition = "crypto linked against OpenSSL 3.5 or later"
+sources = ["https://github.com/erlang/otp/releases/tag/OTP-28.1"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp256r1mlkem768", "secp384r1mlkem1024", "x25519mlkem768"]
+from = "28.3"
+below = "29.0"
+sources = ["https://github.com/erlang/otp/releases/tag/OTP-28.3"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "29.0"
+default = "preferred"
+sources = ["https://github.com/erlang/otp/releases/tag/OTP-29.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["ml-kem-1024", "ml-kem-512", "ml-kem-768", "secp256r1mlkem768", "secp384r1mlkem1024"]
+from = "29.0"
+default = "off"
+sources = ["https://github.com/erlang/otp/releases/tag/OTP-29.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-signature"
+algorithms = ["ml-dsa"]
+from = "29.0"
+default = "preferred"
+condition = "when an ML-DSA certificate is available in the configuration"
+sources = ["https://github.com/erlang/otp/releases/tag/OTP-29.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-signature"
+algorithms = ["slh-dsa"]
+from = "29.0"
+default = "offered"
+condition = "when an SLH-DSA certificate is available in the configuration; slh_dsa_sha2_256f follows ML-DSA and other variants sit at the end of the preferred list"
+sources = ["https://github.com/erlang/otp/releases/tag/OTP-29.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ssh-key-exchange"
+algorithms = ["ml-kem-768"]
+from = "28.4"
+below = "29.0"
+sources = ["https://github.com/erlang/otp/releases/tag/OTP-28.4"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ssh-key-exchange"
+algorithms = ["ml-kem-768"]
+from = "29.0"
+default = "preferred"
+sources = ["https://github.com/erlang/otp/releases/tag/OTP-29.0"]
+checked = "2026-12-12"
+
+[[library]]
+id = "gnutls"
+name = "GnuTLS"
+packages = []
+reviewed = "3.8.14"
+reviewed_source = "https://github.com/gnutls/gnutls/blob/3.8.14/NEWS"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp256r1mlkem768", "x25519mlkem768"]
+from = "3.8.8"
+condition = "experimental; built with liboqs 0.11.0 or later (from 3.8.9 also leancrypto; from 3.8.10 leancrypto only)"
+sources = ["https://github.com/gnutls/gnutls/blob/3.8.14/NEWS#L535"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp384r1mlkem1024"]
+from = "3.8.9"
+condition = "built with liboqs or leancrypto (from 3.8.10 leancrypto only)"
+sources = ["https://github.com/gnutls/gnutls/blob/3.8.14/NEWS#L513"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"]
+from = "3.8.9"
+condition = "experimental in library and certtool; built with liboqs or leancrypto (from 3.8.10 leancrypto only)"
+sources = ["https://github.com/gnutls/gnutls/blob/3.8.14/NEWS#L505"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-signature"
+algorithms = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"]
+from = "3.8.10"
+condition = "built with leancrypto"
+sources = ["https://github.com/gnutls/gnutls/blob/3.8.14/NEWS#L489"]
+checked = "2026-12-12"
+
+[[library]]
+id = "go"
+name = "Go (standard library)"
+packages = []
+reviewed = "1.27.0"
+reviewed_source = "https://github.com/golang/website/blob/4442517f30af4a467ed3ae6477f428523546470c/_content/doc/go1.27.md"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem-1024", "ml-kem-768"]
+from = "1.24"
+sources = ["https://github.com/golang/website/blob/4442517f30af4a467ed3ae6477f428523546470c/_content/doc/go1.24.md#L246"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "1.24"
+default = "preferred"
+condition = "Config.CurvePreferences left nil, and GODEBUG tlsmlkem not 0"
+sources = [
+    "https://github.com/golang/website/blob/4442517f30af4a467ed3ae6477f428523546470c/_content/doc/go1.24.md#L480",
+    "https://github.com/golang/go/blob/go1.24.0/src/crypto/tls/defaults.go#L24",
+]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp256r1mlkem768", "secp384r1mlkem1024"]
+from = "1.26"
+default = "offered"
+condition = "Config.CurvePreferences left nil, and GODEBUG tlssecpmlkem not 0"
+sources = ["https://github.com/golang/website/blob/4442517f30af4a467ed3ae6477f428523546470c/_content/doc/go1.26.md#L460"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "1.27"
+sources = ["https://github.com/golang/website/blob/4442517f30af4a467ed3ae6477f428523546470c/_content/doc/go1.27.md#L337"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-signature"
+algorithms = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"]
+from = "1.27"
+sources = ["https://github.com/golang/website/blob/4442517f30af4a467ed3ae6477f428523546470c/_content/doc/go1.27.md#L346"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["ml-kem-1024"]
+from = "1.27"
+default = "off"
+condition = "enabled by adding tls.MLKEM1024 to Config.CurvePreferences"
+sources = ["https://github.com/golang/website/blob/4442517f30af4a467ed3ae6477f428523546470c/_content/doc/go1.27.md#L436"]
+checked = "2026-12-12"
+
+[[library]]
+id = "go-jose"
+name = "go-jose"
+packages = ["go:github.com/go-jose/go-jose/v4"]
+reviewed = "4.1.9"
+reviewed_source = "https://github.com/go-jose/go-jose/releases/tag/v4.1.9"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "4.1.8"
+sources = ["https://github.com/go-jose/go-jose/releases/tag/v4.1.8"]
+checked = "2026-12-12"
+
+[[library]]
+id = "golang-jwt"
+name = "golang-jwt"
+packages = ["go:github.com/golang-jwt/jwt/v5"]
+reviewed = "5.4.0"
+reviewed_source = "https://github.com/golang-jwt/jwt/releases/tag/v5.4.0"
+checked = "2026-12-12"
+
+[[library]]
+id = "golang-x-crypto"
+name = "golang.org/x/crypto"
+packages = ["go:golang.org/x/crypto"]
+reviewed = "0.60.0"
+reviewed_source = "https://github.com/golang/crypto/blob/v0.60.0/ssh/common.go"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ssh-key-exchange"
+algorithms = ["ml-kem-768"]
+from = "0.38.0"
+default = "preferred"
+condition = "built with Go 1.24 or later"
+sources = ["https://github.com/golang/crypto/blob/v0.38.0/ssh/mlkem.go#L33"]
+checked = "2026-12-12"
+
+[[library]]
+id = "jose"
+name = "jose (panva)"
+packages = ["npm:jose"]
+reviewed = "6.2.19"
+reviewed_source = "https://github.com/panva/jose/blob/2e6cbfb3559ff5c791d6d6de794c860908c48283/CHANGELOG.md"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "6.1.0"
+sources = ["https://github.com/panva/jose/blob/2e6cbfb3559ff5c791d6d6de794c860908c48283/CHANGELOG.md#L298"]
+checked = "2026-12-12"
+
+[[library]]
+id = "jsonwebtoken"
+name = "jsonwebtoken (auth0)"
+packages = ["npm:jsonwebtoken"]
+reviewed = "9.0.3"
+reviewed_source = "https://github.com/auth0/node-jsonwebtoken/blob/b924272f29192e12926b5414546f7c5bfcc9579d/CHANGELOG.md"
+checked = "2026-12-12"
+
+[[library]]
+id = "liboqs"
+name = "liboqs (Open Quantum Safe)"
+packages = []
+reviewed = "0.16.0"
+reviewed_source = "https://github.com/open-quantum-safe/liboqs/releases/tag/0.16.0"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "0.11.0"
+sources = ["https://github.com/open-quantum-safe/liboqs/releases/tag/0.11.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "0.12.0"
+sources = ["https://github.com/open-quantum-safe/liboqs/releases/tag/0.12.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "slh-dsa"
+algorithms = ["slh-dsa"]
+from = "0.15.0"
+sources = ["https://github.com/open-quantum-safe/liboqs/releases/tag/0.15.0"]
+checked = "2026-12-12"
+
+[[library]]
+id = "libressl"
+name = "LibreSSL"
+packages = []
+reviewed = "4.4.1"
+reviewed_source = "https://github.com/libressl/portable/releases/tag/v4.4.1"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "4.2.0"
+condition = "the release notes call the API undocumented and possibly not final"
+sources = ["https://github.com/libressl/portable/releases/tag/v4.2.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "4.3.0"
+below = "4.4.0"
+sources = ["https://github.com/libressl/portable/releases/tag/v4.3.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "4.4.0"
+default = "preferred"
+condition = "libtls; the notes do not say libssl's default"
+sources = ["https://github.com/libressl/portable/releases/tag/v4.4.0"]
+checked = "2026-12-12"
+
+[[library]]
+id = "noble-post-quantum"
+name = "noble-post-quantum"
+packages = ["npm:@noble/post-quantum"]
+reviewed = "0.7.1"
+reviewed_source = "https://github.com/paulmillr/noble-post-quantum/releases/tag/0.7.1"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "0.2.0"
+sources = ["https://github.com/paulmillr/noble-post-quantum/releases/tag/0.2.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "0.2.0"
+sources = ["https://github.com/paulmillr/noble-post-quantum/releases/tag/0.2.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "slh-dsa"
+algorithms = ["slh-dsa"]
+from = "0.2.0"
+sources = ["https://github.com/paulmillr/noble-post-quantum/releases/tag/0.2.0"]
+checked = "2026-12-12"
+
+[[library]]
+id = "node-forge"
+name = "node-forge"
+packages = ["npm:node-forge"]
+reviewed = "1.4.4"
+reviewed_source = "https://github.com/digitalbazaar/forge/blob/da92fbd668dc23b84f816772c50f785c6721d032/CHANGELOG.md"
+checked = "2026-12-12"
+
+[[library]]
+id = "nodejs"
+name = "Node.js"
+packages = []
+reviewed = "24.23.0"
+reviewed_source = "https://github.com/nodejs/node/blob/0c5be9dfd6cd508222ff33b27a7b5ab892a70379/doc/changelogs/CHANGELOG_V24.md"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "22.20.0"
+below = "23"
+default = "preferred"
+condition = "the bundled OpenSSL 3.5 (official builds and the default build); a build against a shared OpenSSL has that one's defaults"
+sources = [
+    "https://github.com/nodejs/node/blob/0c5be9dfd6cd508222ff33b27a7b5ab892a70379/doc/changelogs/CHANGELOG_V22.md#L1006",
+    "https://github.com/openssl/openssl/blob/openssl-3.5.0/ssl/t1_lib.c#L204",
+]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "24.5.0"
+default = "preferred"
+condition = "the bundled OpenSSL 3.5 (official builds and the default build); a build against a shared OpenSSL has that one's defaults"
+sources = [
+    "https://github.com/nodejs/node/blob/0c5be9dfd6cd508222ff33b27a7b5ab892a70379/doc/changelogs/CHANGELOG_V24.md#L4065",
+    "https://github.com/openssl/openssl/blob/openssl-3.5.0/ssl/t1_lib.c#L204",
+]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "24.6.0"
+sources = ["https://github.com/nodejs/node/blob/0c5be9dfd6cd508222ff33b27a7b5ab892a70379/doc/changelogs/CHANGELOG_V24.md#L3971"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "24.7.0"
+sources = ["https://github.com/nodejs/node/blob/0c5be9dfd6cd508222ff33b27a7b5ab892a70379/doc/changelogs/CHANGELOG_V24.md#L3765"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "slh-dsa"
+algorithms = ["slh-dsa"]
+from = "24.8.0"
+sources = ["https://github.com/nodejs/node/blob/0c5be9dfd6cd508222ff33b27a7b5ab892a70379/doc/changelogs/CHANGELOG_V24.md#L3644"]
+checked = "2026-12-12"
+
+[[library]]
+id = "openjdk"
+name = "Java (OpenJDK)"
+packages = []
+reviewed = "27"
+reviewed_source = "https://github.com/openjdk/jdk/blob/jdk-27-ga/src/java.base/share/classes/sun/security/ssl/NamedGroup.java"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "24"
+sources = ["https://github.com/openjdk/jdk/blob/jdk-24-ga/src/java.base/share/classes/com/sun/crypto/provider/ML_KEM_Impls.java"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "24"
+sources = ["https://github.com/openjdk/jdk/blob/jdk-24-ga/src/java.base/share/classes/sun/security/provider/ML_DSA_Impls.java"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "27"
+default = "preferred"
+condition = "the jdk.tls.namedGroups system property unset"
+sources = ["https://github.com/openjdk/jdk/blob/jdk-27-ga/src/java.base/share/classes/sun/security/ssl/NamedGroup.java#L865"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["ml-kem-1024", "ml-kem-512", "ml-kem-768", "secp256r1mlkem768", "secp384r1mlkem1024"]
+from = "27"
+default = "off"
+sources = ["https://github.com/openjdk/jdk/blob/jdk-27-ga/src/java.base/share/classes/sun/security/ssl/NamedGroup.java#L219"]
+checked = "2026-12-12"
+
+[[library]]
+id = "openssh"
+name = "OpenSSH (portable)"
+packages = []
+reviewed = "10.6"
+reviewed_source = "https://github.com/openssh/openssh-portable/blob/V_10_6_P2/myproposal.h"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ssh-key-exchange"
+algorithms = ["ml-kem-768"]
+from = "9.9"
+below = "10.0"
+default = "offered"
+sources = ["https://github.com/openssh/openssh-portable/blob/V_9_9_P1/myproposal.h#L30"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ssh-key-exchange"
+algorithms = ["ml-kem-768"]
+from = "10.0"
+default = "preferred"
+sources = ["https://github.com/openssh/openssh-portable/blob/V_10_0_P1/myproposal.h#L28"]
+checked = "2026-12-12"
+
+[[library]]
+id = "openssl"
+name = "OpenSSL"
+packages = []
+reviewed = "4.0.3"
+reviewed_source = "https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "3.5.0"
+sources = ["https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md#L3330"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "3.5.0"
+sources = ["https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md#L3339"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "slh-dsa"
+algorithms = ["slh-dsa"]
+from = "3.5.0"
+sources = ["https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md#L3326"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "3.5.0"
+below = "4.0.0"
+default = "preferred"
+condition = "the built-in DEFAULT group list, alone in its first tuple (?*X25519MLKEM768); a Groups setting or SSL_CTX_set1_groups_list replaces it"
+sources = [
+    "https://github.com/openssl/openssl/blob/openssl-3.5.0/ssl/t1_lib.c#L204",
+    "https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md#L3364",
+]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp256r1mlkem768", "secp384r1mlkem1024"]
+from = "3.5.0"
+below = "4.0.0"
+default = "off"
+condition = "supported by the default provider, but absent from TLS_DEFAULT_GROUP_LIST in 3.5.x"
+sources = [
+    "https://github.com/openssl/openssl/blob/openssl-3.5.0/ssl/t1_lib.c#L204",
+    "https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md#L3334",
+]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "4.0.0"
+default = "preferred"
+condition = "the built-in DEFAULT group list, first in its first tuple (?*X25519MLKEM768:?SecP256r1MLKEM768:?curveSM2MLKEM768); a Groups setting or SSL_CTX_set1_groups_list replaces it"
+sources = [
+    "https://github.com/openssl/openssl/blob/openssl-4.0.0/ssl/t1_lib.c#L210",
+    "https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md#L2132",
+]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp256r1mlkem768"]
+from = "4.0.0"
+default = "offered"
+condition = "the built-in DEFAULT group list, second in its first tuple after *X25519MLKEM768"
+sources = [
+    "https://github.com/openssl/openssl/blob/openssl-4.0.0/ssl/t1_lib.c#L210",
+    "https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md#L2132",
+]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp384r1mlkem1024"]
+from = "4.0.0"
+default = "off"
+condition = "supported by the default provider, but absent from TLS_DEFAULT_GROUP_LIST in 4.0.x"
+sources = ["https://github.com/openssl/openssl/blob/openssl-4.0.0/ssl/t1_lib.c#L210"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-signature"
+algorithms = ["ml-dsa-65"]
+from = "3.5.0"
+default = "preferred"
+sources = [
+    "https://github.com/openssl/openssl/blob/openssl-3.5.0/ssl/t1_lib.c#L1914-L1917",
+    "https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md#L3294",
+]
+checked = "2026-12-13"
+
+[[library.claim]]
+feature = "tls-signature"
+algorithms = ["ml-dsa-44", "ml-dsa-87"]
+from = "3.5.0"
+default = "offered"
+sources = [
+    "https://github.com/openssl/openssl/blob/openssl-3.5.0/ssl/t1_lib.c#L1914-L1917",
+    "https://github.com/openssl/openssl/blob/fc9cc24967b1fbc19ed6f746f3794660654cc608/CHANGES.md#L3294",
+]
+checked = "2026-12-13"
+
+[[library]]
+id = "oqs-provider"
+name = "oqs-provider (Open Quantum Safe)"
+packages = []
+reviewed = "0.12.0"
+reviewed_source = "https://github.com/open-quantum-safe/oqs-provider/releases/tag/0.12.0"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "0.7.0"
+condition = "loaded as a provider into OpenSSL 3"
+sources = ["https://github.com/open-quantum-safe/oqs-provider/releases/tag/0.7.0"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "0.8.0"
+condition = "loaded as a provider into OpenSSL 3"
+sources = ["https://github.com/open-quantum-safe/oqs-provider/releases/tag/0.8.0"]
+checked = "2026-12-12"
+
+[[library]]
+id = "rust-openssl"
+name = "rust-openssl"
+packages = ["cargo:openssl"]
+reviewed = "0.10.82"
+reviewed_source = "https://github.com/sfackler/rust-openssl/blob/openssl-v0.10.82/openssl/CHANGELOG.md"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "0.10.79"
+condition = "linked against OpenSSL 3.5 or later at run time"
+sources = ["https://github.com/sfackler/rust-openssl/blob/openssl-v0.10.82/openssl/CHANGELOG.md#L64"]
+checked = "2026-12-12"
+
+[[library]]
+id = "rustls"
+name = "rustls"
+packages = ["cargo:rustls"]
+reviewed = "0.23.48"
+reviewed_source = "https://github.com/rustls/rustls/releases/tag/v/0.23.48"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "0.23.22"
+below = "0.23.27"
+default = "offered"
+condition = "the aws-lc-rs provider; the ring provider has no post-quantum groups"
+sources = ["https://github.com/rustls/rustls/releases/tag/v/0.23.22"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "0.23.27"
+below = "0.23.48"
+default = "preferred"
+condition = "the aws-lc-rs provider with the default crate features (prefer-post-quantum)"
+sources = ["https://github.com/rustls/rustls/releases/tag/v/0.23.27"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp256r1mlkem768"]
+from = "0.23.28"
+default = "off"
+condition = "the aws-lc-rs provider"
+sources = ["https://github.com/rustls/rustls/releases/tag/v/0.23.28"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["ml-kem-1024"]
+from = "0.23.37"
+sources = ["https://github.com/rustls/rustls/releases/tag/v/0.23.37"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-signature"
+algorithms = ["ml-dsa"]
+from = "0.23.44"
+default = "offered"
+condition = "the aws-lc-rs provider; certificates from private hierarchies, not the web PKI"
+sources = ["https://github.com/rustls/rustls/releases/tag/v/0.23.44"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "0.23.48"
+default = "preferred"
+condition = "the aws-lc-rs provider, whatever the crate features"
+sources = ["https://github.com/rustls/rustls/releases/tag/v/0.23.48"]
+checked = "2026-12-12"
+
+[[library]]
+id = "s2n-tls"
+name = "s2n-tls"
+packages = []
+reviewed = "1.7.15"
+reviewed_source = "https://github.com/aws/s2n-tls/releases/tag/v1.7.15"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["ml-kem-768"]
+from = "1.5.6"
+condition = "a security policy that lists an ML-KEM group, and a libcrypto with ML-KEM"
+sources = ["https://github.com/aws/s2n-tls/releases/tag/v1.5.6"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-signature"
+algorithms = ["ml-dsa"]
+from = "1.5.19"
+sources = ["https://github.com/aws/s2n-tls/releases/tag/v1.5.19"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["secp384r1mlkem1024"]
+from = "1.5.23"
+condition = "a security policy that lists it, such as default_pq"
+sources = ["https://github.com/aws/s2n-tls/releases/tag/v1.5.23"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["ml-kem-1024"]
+from = "1.6.1"
+condition = "a security policy that lists s2n_pure_mlkem_1024, and a libcrypto with ML-KEM"
+sources = ["https://github.com/aws/s2n-tls/releases/tag/v1.6.1"]
+checked = "2026-12-12"
+
+[[library]]
+id = "strongswan"
+name = "strongSwan"
+packages = []
+reviewed = "6.1.0"
+reviewed_source = "https://github.com/strongswan/strongswan/blob/e7573555010415c0e743dbaed72cf77a98d406b4/NEWS"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ike-key-exchange"
+algorithms = ["ml-kem"]
+from = "6.0.0"
+condition = "a plugin that provides ML-KEM: botan, wolfssl, ml, or openssl built on AWS-LC (on OpenSSL 3.5 or later from 6.0.2)"
+sources = [
+    "https://github.com/strongswan/strongswan/blob/e7573555010415c0e743dbaed72cf77a98d406b4/NEWS#L283",
+    "https://github.com/strongswan/strongswan/blob/e7573555010415c0e743dbaed72cf77a98d406b4/NEWS#L235",
+]
+checked = "2026-12-12"
+
+[[library]]
+id = "wolfssl"
+name = "wolfSSL"
+packages = []
+reviewed = "5.9.4"
+reviewed_source = "https://github.com/wolfSSL/wolfssl/releases/tag/v5.9.4-stable"
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "5.7.4"
+below = "5.9.1"
+condition = "a build option (--enable-experimental with --enable-kyber); on by default from 5.9.1"
+sources = [
+    "https://github.com/wolfSSL/wolfssl/releases/tag/v5.7.4-stable",
+    "https://github.com/wolfSSL/wolfssl/releases/tag/v5.7.0-stable",
+]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-dsa"
+algorithms = ["ml-dsa"]
+from = "5.7.4"
+condition = "a build option"
+sources = ["https://github.com/wolfSSL/wolfssl/releases/tag/v5.7.4-stable"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "tls-key-establishment"
+algorithms = ["x25519mlkem768"]
+from = "5.8.0"
+condition = "a build with ML-KEM"
+sources = ["https://github.com/wolfSSL/wolfssl/releases/tag/v5.8.0-stable"]
+checked = "2026-12-12"
+
+[[library.claim]]
+feature = "ml-kem"
+algorithms = ["ml-kem"]
+from = "5.9.1"
+sources = ["https://github.com/wolfSSL/wolfssl/releases/tag/v5.9.1-stable"]
+checked = "2026-12-12"

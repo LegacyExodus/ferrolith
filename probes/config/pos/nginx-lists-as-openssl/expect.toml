@@ -1,0 +1,20 @@
+# A group is removed or repeated under any of its names, and its first place
+# counts. Spaces around names are trimmed. OpenSSL refuses an empty name
+# (parse-error). A list left empty, or an empty suite list, is valid and
+# stated (unsupported-syntax); a suite list of only separators is refused.
+facts = [
+  { algorithm = "ecdh-p384", name = "secp384r1", position = 1, line = 2 },
+  { algorithm = "x25519mlkem768", name = "X25519MLKEM768", position = 1, line = 3 },
+  { algorithm = "x25519", name = "X25519", position = 2, line = 3 },
+  { algorithm = "x448", name = "x448", position = 1, line = 4 },
+  { algorithm = "ecdh-p521", name = "P-521", position = 2, line = 4 },
+  { reason = "parse-error", symbol = "ssl_ecdh_curve", line = 5 },
+  { reason = "unsupported-syntax", symbol = "ssl_ecdh_curve", line = 6 },
+  { reason = "unsupported-syntax", symbol = "ssl_conf_command", line = 7 },
+  { reason = "unsupported-syntax", symbol = "ssl_conf_command", line = 8 },
+  { reason = "parse-error", symbol = "ssl_conf_command", line = 9 },
+  { algorithm = "aes-128", name = "TLS_AES_128_GCM_SHA256", position = 1, line = 10 },
+  { algorithm = "sha-256", name = "TLS_AES_128_GCM_SHA256", position = 1, line = 10 },
+  { algorithm = "aes-256", name = "TLS_AES_256_GCM_SHA384", position = 2, line = 10 },
+  { algorithm = "sha-384", name = "TLS_AES_256_GCM_SHA384", position = 2, line = 10 },
+]

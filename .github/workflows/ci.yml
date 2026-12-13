@@ -40,6 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: node .github/scripts/queue-check.mjs
       - run: node .github/scripts/docs-check.mjs
+      - run: node .github/scripts/public-check.mjs
 
   clippy:
     # Both families: cfg(unix) and cfg(windows) code is linted where it compiles.
@@ -82,7 +83,7 @@ jobs:
           out=$(node crates/fx-core/tests/golden/check-ids.js)
           echo "$out"
           values=$(echo "$out" | grep -oE '[0-9a-f]{32,64}')
-          [ "$(echo "$values" | wc -l)" -eq 6 ] || { echo "expected 6 values"; exit 1; }
+          [ "$(echo "$values" | wc -l)" -eq 7 ] || { echo "expected 7 values"; exit 1; }
           for v in $values; do
             grep -q "\"$v\"" crates/fx-core/tests/determinism.rs || { echo "not pinned: $v"; exit 1; }
           done
@@ -94,9 +95,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install # cargo-deny runs `cargo metadata`
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
-          tool: cargo-deny
+          tool: cargo-deny@0.22.3 # pinned (GA-35); Dependabot does not bump it
       - run: cargo deny --locked check
 
   osv-scanner:
@@ -105,7 +106,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
-          tool: osv-scanner
+          tool: osv-scanner@2.7.1 # pinned (GA-35); Dependabot does not bump it
       - run: osv-scanner scan source --lockfile Cargo.lock

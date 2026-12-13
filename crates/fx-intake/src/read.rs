@@ -1,9 +1,9 @@
 //! Phase 2: reading one planned file.
 
-use crate::walk::{gone_or_unreadable, identity};
+use crate::walk::open_file_for_read;
 use crate::{FileJob, Plan, PlannedFile, classify, record};
-use fx_core::{Digest256, SkipReason, SkipRecord};
-use std::fs::{self, File, Metadata, OpenOptions};
+use fx_core::{SkipReason, SkipRecord};
+use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Read};
 use std::path::Path;
 
@@ -13,17 +13,22 @@ const SNIFF_BYTES: usize = 8 * 1024;
 impl Plan {
     /// Reads `file`, or says why not.
     ///
-    /// - The open never follows a link in the last component (D15). On Unix
-    ///   the opened file must also be the one the walk planned (device and
-    ///   inode), so a directory above it swapped for a link is caught too.
+    /// - The open never follows a link in the last component (D15). The opened
+    ///   file must also match the identity the walk planned (device and inode
+    ///   on Unix; volume serial number and 128-bit file ID on Windows), so a
+    ///   directory above it swapped for a link is caught too.
     /// - Opening never blocks: a FIFO swapped in is refused, not waited on.
     /// - The byte budget is exact: a file that grew past it is `too-large`.
-    ///   Otherwise the digest is over exactly the bytes read (no mmap).
+    /// - A file starting with a UTF-16 byte order mark (`FF FE` or `FE FF`,
+    ///   RFC 2781 §4.3) is skipped as `unsupported-encoding`, never silently
+    ///   treated as binary (audit GA-17).
+    /// - Otherwise the read returns the exact bytes read (no mmap); the
+    ///   pipeline computes `inputs.sha256` over the extractor view (D5).
     pub fn read(&self, file: &PlannedFile) -> Result<FileJob, SkipRecord> {
         let skip = |reason| record(file.on_disk(), reason);
         let disk = self.disk_path(file);
-        let (f, md) = open_no_follow(&disk).map_err(|_| skip(after_failed_open(&disk)))?;
-        if !md.is_file() || identity(&md) != file.identity {
+        let (f, actual) = open_file_for_read(&disk).map_err(skip)?;
+        if actual != file.identity {
             return Err(skip(SkipReason::ChangedDuringScan));
         }
         let cap = self.config.max_file_bytes;
@@ -35,30 +40,47 @@ impl Plan {
         if u64::try_from(bytes.len()).map_or(true, |n| n > cap) {
             return Err(skip(SkipReason::TooLarge));
         }
+        if has_utf16_bom(&bytes) {
+            return Err(skip(SkipReason::UnsupportedEncoding));
+        }
         let is_text = !bytes[..bytes.len().min(SNIFF_BYTES)].contains(&0);
         let class = classify(file.path(), is_text.then_some(bytes.as_slice()));
         Ok(FileJob {
             path: file.path().clone(),
             class,
-            digest: Digest256::of(&bytes),
             is_text,
             bytes,
         })
     }
 }
 
-/// Why an open failed: if the path is no longer a regular file (gone, a link,
-/// a directory), it changed during the scan; otherwise it is unreadable.
-fn after_failed_open(path: &Path) -> SkipReason {
-    match fs::symlink_metadata(path) {
-        Ok(md) if !md.is_file() => SkipReason::ChangedDuringScan,
-        Ok(_) => SkipReason::Unreadable,
-        Err(e) => gone_or_unreadable(&e),
+/// Opens `path` for reading only if it is a regular file, the way
+/// [`Plan::read`] does: a link in the last component is never followed, a
+/// FIFO is never waited on, and a device or folder is refused. For callers
+/// that read files they did not plan, such as `fx verify` (audit GA-03).
+///
+/// # Errors
+///
+/// The open's error, or `InvalidInput` when the path is not a regular file.
+pub fn open_regular(path: &Path) -> io::Result<(File, Metadata)> {
+    let (f, md) = open_no_follow(path)?;
+    if md.is_file() {
+        Ok((f, md))
+    } else {
+        Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"))
     }
 }
 
+/// Whether `bytes` begins with a UTF-16 byte order mark (U+FEFF: `FF FE`
+/// little-endian or `FE FF` big-endian; RFC 2781 §4.3, Unicode Standard §23.8).
+/// Extractors read UTF-8/ASCII only; recording these as `unsupported-encoding`
+/// ensures UTF-16 files are never silently classified as binary (audit GA-17).
+fn has_utf16_bom(bytes: &[u8]) -> bool {
+    matches!(bytes.get(..2), Some([0xFF, 0xFE] | [0xFE, 0xFF]))
+}
+
 #[cfg(unix)]
-fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
+pub(crate) fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
     use std::os::unix::fs::OpenOptionsExt;
     let f = OpenOptions::new()
         .read(true)
@@ -69,7 +91,7 @@ fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
 }
 
 #[cfg(windows)]
-fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
+pub(crate) fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
@@ -91,7 +113,7 @@ fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
+pub(crate) fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
     let f = File::open(path)?;
     let md = f.metadata()?;
     Ok((f, md))

@@ -6,9 +6,10 @@
 mod policy;
 
 use fx_core::{
-    AppliesTo, ClauseId, Compliance, Confidence, ContractError, CryptoUse, Date, Effect, Evidence, Fact, FactId,
-    Finding, FindingDraft, PackRecord, ParamValue, PathClass, Payload, ProfileId, ProtocolVersion, RelPath, Role,
-    Route, RuleId, Setting, Span, Step, StepId, UnresolvedReason, UsageContext,
+    AppliesTo, Certificate, ClauseId, Compliance, Confidence, ContractError, CryptoUse, Date, DocumentCounts,
+    DocumentHead, Effect, Evidence, Fact, FactId, Finding, FindingDraft, NotJudged, PackId, PackRecord, PackRef,
+    ParamValue, PathClass, Payload, ProfileId, ProtocolVersion, RelPath, Role, Route, RuleCounts, RuleId, Setting,
+    Span, Step, StepId, Text, UnresolvedReason, UsageContext,
 };
 use fx_packs::Pack;
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,6 +38,12 @@ const RFC_10024: &[&str] = &["secp256r1mlkem768", "secp384r1mlkem1024", "x25519m
 /// that lists one flags what cannot be resolved, so its finding is never
 /// proven: the curve may be an approved one.
 const GENERIC: &[&str] = &["aes", "ecdh", "ecdsa", "ml-dsa", "ml-kem", "slh-dsa"];
+
+/// Pre-standard Kyber hybrids, obsoleted by RFC 10024 §7.4: not FIPS 203
+/// ML-KEM, so never quantum-safe for `tls-pq-off`
+/// (docs/standards/rfc-10024.md §2). `secp256r1kyber768draft00` waits on
+/// its registry id (A-28); it is listed so the rule holds when it lands.
+const PRE_STANDARD: &[&str] = &["secp256r1kyber768draft00", "x25519kyber768draft00"];
 
 /// One implemented rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,6 +85,28 @@ impl Rule {
             Self::HybridNotRfc10024 => "hybrid-not-rfc10024",
         }
     }
+
+    /// One line on what the rule flags (ADR-0009 §3), for reports such as
+    /// SARIF's `shortDescription`.
+    const fn summary(self) -> &'static str {
+        match self {
+            Self::CnsaAlgNotApproved => "Uses an algorithm that CNSA 2.0 does not approve",
+            Self::WeakGroupsOffered => "Offers a TLS or IPsec key-establishment group that is not approved",
+            Self::CertAlgNotApproved => "A certificate uses an algorithm that is not approved",
+            Self::RootBaseBelow3kP384 => "A root certificate's key is weaker than RSA-3072 or ECDSA P-384",
+            Self::TrustAnchorStale => "A CA certificate expired before the as-of date",
+            Self::TlsVersionBelow13 => "Enables, or allows as minimum or maximum, a TLS version below 1.3",
+            Self::TlsPqOff => "A TLS group list does not put a quantum-safe group first",
+            Self::HybridNotRfc10024 => "A TLS hybrid group is not one of RFC 10024's three",
+        }
+    }
+}
+
+/// One line on what rule `id` flags (ADR-0009 §3), or `None` if no rule
+/// has that id.
+#[must_use]
+pub fn rule_summary(id: &str) -> Option<&'static str> {
+    Rule::parse(id).map(Rule::summary)
 }
 
 /// What [`assess`] found, with the counts that give its numbers their
@@ -90,11 +119,82 @@ pub struct Assessment {
     pub counts: Counts,
 }
 
+impl Assessment {
+    /// The head of `findings.json` (ADR-0010): the packs that judged, with
+    /// the counts tallied over these findings.
+    ///
+    /// # Errors
+    ///
+    /// A pack id that is not a valid [`PackId`], or a head that fails
+    /// [`DocumentHead::check`] against the findings.
+    pub fn document_head(&self, packs: &[Pack], as_of: &Date) -> Result<DocumentHead, ContractError> {
+        let mut refs = packs
+            .iter()
+            .map(|p| {
+                Ok(PackRef {
+                    id: PackId::new(p.id())?,
+                    version: p.version().clone(),
+                    sha256: p.digest(),
+                    reviewed: p.is_reviewed(),
+                })
+            })
+            .collect::<Result<Vec<_>, ContractError>>()?;
+        refs.sort_by(|a, b| a.id.cmp(&b.id));
+        let c = &self.counts;
+        let mut counts = DocumentCounts {
+            facts: c.facts,
+            rules: c
+                .judged
+                .iter()
+                .map(|(rule, &judged)| {
+                    (
+                        rule.clone(),
+                        RuleCounts {
+                            judged,
+                            ..RuleCounts::default()
+                        },
+                    )
+                })
+                .collect(),
+            unsure: fx_core::Unsure {
+                unknown_key_size: c.unknown_key_size,
+                generic_ids: c.generic_ids,
+                open_group_lists: c.open_group_lists,
+            },
+            not_judged: NotJudged {
+                unresolved_algorithms: c.unresolved_algorithms,
+                unjoined_certificate_uses: c.unjoined_certificate_uses,
+                signature_sizes_at_issuer: c.signature_sizes_at_issuer,
+                tls_files_without_groups: c.tls_files_without_groups,
+                disabled_versions_not_judged: c.disabled_versions_not_judged,
+            },
+            waiting: c
+                .waiting
+                .iter()
+                .map(|(rule, item)| Ok((rule.clone(), Text::new(*item)?)))
+                .collect::<Result<_, ContractError>>()?,
+        };
+        counts.tally(&self.findings)?;
+        let head = DocumentHead {
+            as_of: as_of.clone(),
+            packs: refs,
+            counts,
+        };
+        head.check(&self.findings)?;
+        Ok(head)
+    }
+}
+
 /// The denominators and the unjudged (R4).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     /// Facts read.
     pub facts: u64,
+    /// For each rule the packs run, the facts in its scope (ADR-0009 §3),
+    /// each counted once however many records name the rule; for
+    /// `tls-pq-off`, the TLS group lists that name a group. The
+    /// denominators of ADR-0010.
+    pub judged: BTreeMap<RuleId, u64>,
     /// Findings by rule, production and test apart (R5).
     pub findings: BTreeMap<RuleId, BTreeMap<PathClass, u64>>,
     /// Facts a record bounds by key size whose size is unknown; each gave
@@ -107,7 +207,7 @@ pub struct Counts {
     /// the issuer's, so it is judged at the issuer's certificate when the
     /// scan holds it, and never guessed from the signature.
     pub signature_sizes_at_issuer: u64,
-    /// Files whose TLS group list holds a member this build cannot name or
+    /// TLS group lists that hold a member this build cannot name or
     /// place (OpenSSL `DEFAULT`, a name without a registry id, a group after
     /// `DEFAULT`): a `tls-pq-off` verdict on them is never a proven "off".
     pub open_group_lists: u64,
@@ -118,6 +218,11 @@ pub struct Counts {
     pub tls_files_without_groups: u64,
     /// `disabled-versions` settings, which no rule judges (ADR-0009 §3).
     pub disabled_versions_not_judged: u64,
+    /// `crypto-use` facts whose algorithm is unresolved (an unknown OID, a
+    /// value from a variable, unsupported syntax). No rule can judge them,
+    /// since an unresolved value matches no record (ADR-0009 §2): they stay
+    /// in the unknowns ledger, and are never counted as compliant (A-34).
+    pub unresolved_algorithms: u64,
     /// Rules the packs name that wait on another item, with that item.
     pub waiting: BTreeMap<RuleId, &'static str>,
 }
@@ -161,10 +266,12 @@ where
 {
     let mut counts = Counts::default();
     let mut plan: Vec<(&PackRecord, Rule)> = Vec::new();
+    let mut judged: BTreeMap<Rule, (RuleId, u64)> = BTreeMap::new();
     for record in packs.iter().flat_map(Pack::records) {
         for rule in &record.tests {
             if let Some(r) = Rule::parse(rule.as_str()) {
                 plan.push((record, r));
+                judged.entry(r).or_insert_with(|| (rule.clone(), 0));
             } else if let Some((_, blocker)) = WAITING.iter().find(|(w, _)| *w == rule.as_str()) {
                 counts.waiting.insert(rule.clone(), blocker);
             } else {
@@ -194,10 +301,24 @@ where
     for fact in facts() {
         let fact = fact.map_err(|e| AssessError::Read(e.into()))?;
         counts.facts = counts.facts.saturating_add(1);
+        if let Payload::CryptoUse(u) = &fact.payload
+            && u.algorithm.value.is_none()
+        {
+            counts.unresolved_algorithms = counts.unresolved_algorithms.saturating_add(1);
+        }
         for &(record, rule) in &plan {
             judge.fact(record, rule, &fact);
         }
+        for (&rule, (_, n)) in &mut judged {
+            if judge.in_scope(rule, &fact) {
+                *n = n.saturating_add(1);
+            }
+        }
     }
+    if let Some((_, n)) = judged.get_mut(&Rule::TlsPqOff) {
+        *n = count(index.groups.len());
+    }
+    counts.judged = judged.into_values().collect();
     for &(record, rule) in &plan {
         if rule == Rule::TlsPqOff {
             judge.groups(record);
@@ -210,13 +331,8 @@ where
     counts.signature_sizes_at_issuer = count(judge.at_issuer.len());
     counts.unjoined_certificate_uses = count(judge.unjoined.len());
     counts.disabled_versions_not_judged = count(judge.disabled.len());
-    counts.tls_files_without_groups = count(
-        index
-            .tls_files
-            .iter()
-            .filter(|f| !index.groups.contains_key(*f))
-            .count(),
-    );
+    let with_groups: BTreeSet<&RelPath> = index.groups.keys().map(|(file, ..)| file).collect();
+    counts.tls_files_without_groups = count(index.tls_files.iter().filter(|f| !with_groups.contains(f)).count());
 
     let mut findings = Vec::with_capacity(judge.out.len());
     for ((rule, _), acc) in judge.out {
@@ -267,10 +383,51 @@ struct Group {
     algorithm: fx_core::AlgorithmId,
     /// Its place in the list, lowest preferred; `None` when not known.
     position: Option<u64>,
-    safe: bool,
+    strength: Strength,
 }
 
-/// A file's TLS group list holds members this build cannot name or place
+/// What a group is for `tls-pq-off` (ADR-0009 §3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Strength {
+    /// Not breakable by Shor's algorithm, its parameter set resolved, and
+    /// standardized: ML-KEM or an ML-KEM hybrid.
+    QuantumSafe,
+    /// Post-quantum, but its parameter set is not resolved (a generic id):
+    /// never compliant (ADR-0008), so a verdict that rests on it is unsure.
+    Generic,
+    /// Breakable by Shor's algorithm, or a pre-standard draft.
+    Classical,
+}
+
+impl Strength {
+    fn of(algorithm: &fx_core::AlgorithmId) -> Self {
+        let id = algorithm.as_str();
+        if algorithm.info().shor_vulnerable || PRE_STANDARD.contains(&id) {
+            Self::Classical
+        } else if GENERIC.contains(&id) {
+            Self::Generic
+        } else {
+            Self::QuantumSafe
+        }
+    }
+}
+
+/// One TLS group list (ADR-0009 §3): the TLS key-establishment facts of a
+/// file that share their first derivation step, the directive that
+/// configures them. Two server blocks are two lists. A fact without a
+/// derivation is a list of its own.
+type ListKey = (RelPath, u64, u64);
+
+fn list_key(fact: &Fact) -> ListKey {
+    let at = fact
+        .derivation
+        .first()
+        .and_then(|s| s.span.as_ref())
+        .unwrap_or(&fact.span);
+    (fact.file.clone(), at.start, at.end)
+}
+
+/// A TLS group list holds members this build cannot name or place
 /// (ADR-0009 §3): OpenSSL's `DEFAULT`, whose groups the build decides, a
 /// name without a registry id, or a group after `DEFAULT`, whose place is
 /// unresolved. Any of them may be quantum-safe.
@@ -288,20 +445,38 @@ struct Index {
     /// The same certificate twice in one file keeps the lowest fact id, so
     /// the join does not depend on the order facts arrive in.
     certs: BTreeMap<(RelPath, String), Cert>,
-    groups: BTreeMap<RelPath, Vec<Group>>,
-    /// Files whose TLS group list is open.
-    open: BTreeMap<RelPath, Open>,
+    groups: BTreeMap<ListKey, Vec<Group>>,
+    /// TLS group lists that are open.
+    open: BTreeMap<ListKey, Open>,
     tls_files: BTreeSet<RelPath>,
+}
+
+/// A CA as OpenSSL's `check_ca` reads one (v3_purp.c at fc9cc249), without
+/// its keyUsage test, which the fact does not carry: basicConstraints decides
+/// when present; without it, only a self-signed version 1 certificate
+/// (`V1_ROOT`) is a CA (audit GA-14).
+fn is_ca(c: &Certificate) -> bool {
+    match c.basic_constraints {
+        Some(b) => b.ca,
+        None => c.version == Some(1) && self_signed(c),
+    }
+}
+
+/// OpenSSL's likely-self-signed test, from the fact (schema 1.2). A 1.1
+/// record lacks it, so self-issued stands in, as it did in 1.1. A
+/// self-issued certificate that another key signed (key rollover) is no
+/// root (audit GA-24).
+fn self_signed(c: &Certificate) -> bool {
+    c.self_signed.unwrap_or(c.self_issued)
 }
 
 impl Index {
     fn add(&mut self, fact: &Fact) {
         match &fact.payload {
             Payload::Certificate(c) => {
-                let ca = c.basic_constraints.is_some_and(|b| b.ca);
                 let key = (fact.file.clone(), c.sha256.to_hex());
                 if self.certs.get(&key).is_none_or(|old| fact.id < old.ev.id) {
-                    let root = ca && c.self_issued;
+                    let root = is_ca(c) && self_signed(c);
                     self.certs.insert(key, Cert { ev: Ev::of(fact), root });
                 }
             }
@@ -315,19 +490,20 @@ impl Index {
                     .params
                     .iter()
                     .any(|(k, v)| k.as_str() == "position" && v.value.is_none());
+                let list = list_key(fact);
                 if let Some(algorithm) = &u.algorithm.value {
                     if unplaced {
-                        self.open.entry(fact.file.clone()).or_default();
+                        self.open.entry(list.clone()).or_default();
                     }
                     let group = Group {
                         ev: Ev::of(fact),
                         algorithm: algorithm.clone(),
                         position,
-                        safe: !algorithm.info().shor_vulnerable,
+                        strength: Strength::of(algorithm),
                     };
-                    self.groups.entry(fact.file.clone()).or_default().push(group);
+                    self.groups.entry(list).or_default().push(group);
                 } else {
-                    let open = self.open.entry(fact.file.clone()).or_default();
+                    let open = self.open.entry(list).or_default();
                     if let Some(p) = position {
                         open.first_unknown = Some(open.first_unknown.map_or(p, |q| q.min(p)));
                     }
@@ -634,7 +810,7 @@ impl Judge<'_> {
                 }
             }
             (Payload::Certificate(c), Rule::TrustAnchorStale) => {
-                let ca = c.basic_constraints.is_some_and(|b| b.ca);
+                let ca = is_ca(c);
                 let expired = c
                     .not_after
                     .as_str()
@@ -689,6 +865,46 @@ impl Judge<'_> {
         }
     }
 
+    /// Whether `fact` is in `rule`'s scope: ADR-0009 §3's "Judges" column.
+    /// `tls-pq-off` judges group lists, counted from the index instead.
+    fn in_scope(&self, rule: Rule, fact: &Fact) -> bool {
+        let use_of = || match &fact.payload {
+            Payload::CryptoUse(u) => Some(u),
+            Payload::Certificate(_) | Payload::ProtocolSetting(_) | Payload::Dependency(_) => None,
+        };
+        let context = fact.context.value.as_ref();
+        let key_establishment = |u: &CryptoUse| u.role.value == Some(Role::KeyEstablishment);
+        match rule {
+            Rule::CnsaAlgNotApproved => use_of().is_some(),
+            Rule::WeakGroupsOffered => use_of().is_some_and(|u| {
+                key_establishment(u) && matches!(context, Some(UsageContext::Tls | UsageContext::Ipsec))
+            }),
+            Rule::CertAlgNotApproved | Rule::RootBaseBelow3kP384 => use_of().is_some_and(|u| {
+                let joined = text_param(u, "cert-sha256")
+                    .and_then(|hex| self.index.certs.get(&(fact.file.clone(), hex.to_owned())));
+                joined.is_some_and(|cert| {
+                    rule == Rule::CertAlgNotApproved
+                        || (cert.root && text_param(u, "cert-field") == Some("subject-public-key"))
+                })
+            }),
+            Rule::HybridNotRfc10024 => use_of().is_some_and(|u| {
+                key_establishment(u)
+                    && context == Some(&UsageContext::Tls)
+                    && u.algorithm
+                        .value
+                        .as_ref()
+                        .is_some_and(|a| a.info().family == "hybrid-kem")
+            }),
+            Rule::TrustAnchorStale => matches!(&fact.payload, Payload::Certificate(c) if is_ca(c)),
+            Rule::TlsVersionBelow13 => matches!(
+                &fact.payload,
+                Payload::ProtocolSetting(s) if s.protocol == UsageContext::Tls
+                    && matches!(s.setting, Setting::Versions | Setting::MinVersion | Setting::MaxVersion)
+            ),
+            Rule::TlsPqOff => false,
+        }
+    }
+
     /// A record that lists what is not approved: applying is the violation.
     fn flag(&mut self, record: &PackRecord, rule: Rule, fact: &Fact, m: Match, joined: Vec<Ev>) {
         let why = match m {
@@ -700,10 +916,10 @@ impl Judge<'_> {
         self.emit(record, rule, Verdict::Violation, Ev::of(fact), joined, why);
     }
 
-    /// `tls-pq-off`: every TLS group of a file, judged together (§3).
+    /// `tls-pq-off`: each TLS group list, judged on its own (§3).
     fn groups(&mut self, record: &PackRecord) {
         let index = self.index;
-        for (file, groups) in &index.groups {
+        for (list, groups) in &index.groups {
             let a = &record.applies_to;
             let mut listed: Vec<&Group> = groups
                 .iter()
@@ -724,20 +940,62 @@ impl Judge<'_> {
             // Only a known first place is preferred, and only when no member
             // this build cannot name comes before it. An open list may prefer
             // or add a quantum-safe group, so it is never proven "off".
-            let open = index.open.get(file);
+            let open = index.open.get(list);
             let unsure = open.map(|_| Unsure::OpenList);
             let preferred = first
                 .position
                 .is_some_and(|p| open.and_then(|o| o.first_unknown).is_none_or(|u| p < u));
-            let (verdict, why) = if first.safe && preferred {
-                (Verdict::Compliant, None)
-            } else if listed.iter().any(|g| g.safe) {
-                (Verdict::Advertised, unsure)
+            // A generic id is post-quantum with its parameter set unknown:
+            // never compliant (ADR-0008), never "off" either. Preferred, or
+            // the only post-quantum group, it makes the finding interim and
+            // unresolved, on that group.
+            let find = |s: Strength| listed.iter().find(|g| g.strength == s).copied();
+            let (verdict, main, why) = if preferred && first.strength == Strength::QuantumSafe {
+                (Verdict::Compliant, *first, None)
+            } else if preferred && first.strength == Strength::Generic {
+                (Verdict::Advertised, *first, Some(Unsure::Generic))
+            } else if find(Strength::QuantumSafe).is_some() {
+                (Verdict::Advertised, *first, unsure)
+            } else if let Some(g) = find(Strength::Generic) {
+                (Verdict::Advertised, g, Some(Unsure::Generic))
             } else {
-                (Verdict::Violation, unsure)
+                (Verdict::Violation, *first, unsure)
             };
-            let others = listed.iter().skip(1).map(|g| g.ev.clone()).collect();
-            self.emit(record, Rule::TlsPqOff, verdict, first.ev.clone(), others, why);
+            let others = listed
+                .iter()
+                .filter(|g| g.ev.id != main.ev.id)
+                .map(|g| g.ev.clone())
+                .collect();
+            self.emit(record, Rule::TlsPqOff, verdict, main.ev.clone(), others, why);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Strength;
+    use fx_core::{ALGORITHMS, AlgorithmId, Role};
+
+    /// Each registry id that establishes keys and resists Shor's algorithm is
+    /// classified on purpose: a new one fails here until someone decides
+    /// what `tls-pq-off` makes of it (ADR-0009 §3).
+    #[test]
+    fn every_post_quantum_key_establishment_id_is_classified() {
+        let got: Vec<(&str, Strength)> = ALGORITHMS
+            .iter()
+            .filter(|a| a.roles.contains(&Role::KeyEstablishment) && !a.shor_vulnerable)
+            .map(|a| (a.id, Strength::of(&AlgorithmId::new(a.id).expect("a registry id"))))
+            .collect();
+        let want = [
+            ("ml-kem", Strength::Generic),
+            ("ml-kem-1024", Strength::QuantumSafe),
+            ("ml-kem-512", Strength::QuantumSafe),
+            ("ml-kem-768", Strength::QuantumSafe),
+            ("secp256r1mlkem768", Strength::QuantumSafe),
+            ("secp384r1mlkem1024", Strength::QuantumSafe),
+            ("x25519kyber768draft00", Strength::Classical),
+            ("x25519mlkem768", Strength::QuantumSafe),
+        ];
+        assert_eq!(got, want);
     }
 }
