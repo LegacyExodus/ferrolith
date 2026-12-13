@@ -4,7 +4,7 @@ The `fx` command (QUEUE A-11, PLAN §10.1). Track A. `fx scan` runs the same cha
 
 | Command | What it does |
 |---|---|
-| `fx scan <dir> --out <dir> --as-of <date>` | Scans a tree; writes facts, skip ledger, findings, inventory and a manifest. `--fail-on non-compliant` turns findings into an exit code; `--threads N`; `--quiet` |
+| `fx scan <dir> --out <dir> --as-of <date>` | Scans a tree; writes facts, skip ledger, findings, inventory, a CBOM, a SARIF log and a manifest. `--fail-on non-compliant` turns findings into an exit code; `--threads N`; `--quiet` |
 | `fx verify <out> [--expect <digest>]` | Checks a scan's output folder: every output against the manifest, the report digest against the manifest's contents, and, with `--expect`, against the digest recorded when the scan ran |
 | `fx explain <rule or clause>` | The pack records a rule tests, or one clause, as JSON: the pack's own text, nothing written by hand or by a model |
 | `fx rules` | Every rule the packs name, whether this build runs it (or the queue item it waits on), and the clauses it tests |
@@ -42,22 +42,23 @@ Non-compliant in production code  10 findings at 4 places
   h5bp/tls/policy_balanced.conf:16  tls-version-below-1.3
   h5bp/tls/policy_strict.conf:43    tls-version-below-1.3
 
-Report      12edc7eab035124d8bc97cea67a91a6e72335af2a9aa7be7f199558f786802c8
+Report      4fd211099e2a0a057f041d8344ccda5c86f66113552fe3b71c34ea3b3b11c691
 Output      ../out/h5bp
 error: policy failed: 10 non-compliant findings in production code
 ```
 
 ## `fx scan`
 
-Writes six files into `--out`:
+Writes eight files into `--out`:
 
 | File | What it holds |
 |---|---|
 | `facts.ndjson`, `skipped.ndjson` | The pipeline's facts and skip ledger ([fx-pipeline](../fx-pipeline/README.md)) |
 | `findings.ndjson`, `findings.json`, `inventory.csv` | The reports ([fx-report](../fx-report/README.md)); `findings.json` is the one document for other tools ([ADR-0010](../../docs/adr/0010-findings-document.md)) |
+| `cbom.cdx.json`, `results.sarif` | The CycloneDX 1.7 CBOM and the SARIF 2.1.0 log ([fx-report](../fx-report/README.md#cbom-and-sarif-a-09)) |
 | `manifest.json` | What decided the outputs, and the report digest; written last, so a folder without it holds an incomplete scan |
 
-**The manifest.** Its `digested` object holds the engine version, `as_of`, each pack's id, version, digest and review state (D11), each extractor's id and version, the budgets, the **inputs digest**, the counts, and each output's size and SHA-256. `manifest_version` is 2 since `findings.json`; `verify` refuses another version. The **report digest** is the SHA-256 of `digested` written as compact JSON with sorted keys; a test recomputes it. The `environment` object (thread count, operating system) sits outside the digest, since resources change speed only (D9).
+**The manifest.** Its `digested` object holds the engine version, `as_of`, each pack's id, version, digest and review state (D11), each extractor's id and version, the budgets, the **inputs digest**, the counts, and each output's size and SHA-256. `manifest_version` is 3 since the CBOM and SARIF (2 since `findings.json`); `verify` refuses another version. The **report digest** is the SHA-256 of `digested` written as compact JSON with sorted keys; a test recomputes it. The `environment` object (thread count, operating system) sits outside the digest, since resources change speed only (D9).
 
 **The inputs digest** is the SHA-256 of the sorted list of files read, one line each in `sha256sum` form (`<hex>  <path>\n`, relative `/` paths), where `<hex>` is the SHA-256 of the view extractors read (the LF-normalized text view for text files, raw bytes for binary files, ADR-0003 D5). So LF and CRLF checkouts give one report digest, while any semantic change to a file read changes it even if it gives no fact.
 

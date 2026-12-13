@@ -77,6 +77,11 @@ use std::error::Error;
 use std::fmt;
 use std::io::{self, Write};
 
+mod cbom;
+mod sarif;
+pub use cbom::{CBOM_SPEC_VERSION, CbomCounts, write_cbom};
+pub use sarif::{FINGERPRINT, SARIF_VERSION, SRCROOT, SarifRule, uri, write_sarif};
+
 /// The header of `inventory.csv`, in column order.
 pub const INVENTORY_COLUMNS: [&str; 17] = [
     "fact_id",
@@ -125,6 +130,15 @@ pub enum ReportError {
     },
     /// The document broke the contract (ADR-0010 §3).
     Contract(ContractError),
+    /// A finding cites a rule or a clause that the SARIF writer was not given.
+    Unknown {
+        /// The finding.
+        finding: FindingId,
+        /// `rule` or `clause`.
+        what: &'static str,
+        /// The id cited.
+        id: String,
+    },
 }
 
 impl fmt::Display for ReportError {
@@ -142,6 +156,9 @@ impl fmt::Display for ReportError {
                 write!(f, "finding {finding} cites fact {fact}, which the facts do not hold")
             }
             Self::Contract(e) => write!(f, "findings.json: {e}"),
+            Self::Unknown { finding, what, id } => {
+                write!(f, "finding {finding} cites {what} {id}, which the report was not given")
+            }
         }
     }
 }
@@ -152,7 +169,7 @@ impl Error for ReportError {
             Self::Io(e) => Some(e),
             Self::Read(e) => Some(e.as_ref()),
             Self::Contract(e) => Some(e),
-            Self::Unsorted { .. } | Self::MissingFact { .. } => None,
+            Self::Unsorted { .. } | Self::MissingFact { .. } | Self::Unknown { .. } => None,
         }
     }
 }
@@ -345,7 +362,7 @@ const fn needs_action(c: Compliance) -> bool {
 }
 
 /// Errs unless `next` is greater than the id before it.
-fn in_order<T: Ord + Copy + fmt::Display>(
+pub(crate) fn in_order<T: Ord + Copy + fmt::Display>(
     what: &'static str,
     previous: &mut Option<T>,
     next: T,
