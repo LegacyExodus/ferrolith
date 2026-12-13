@@ -1,7 +1,9 @@
 //! `fx scan`, `fx explain`, `fx schema` and the exit codes, on the config
 //! probes (QUEUE A-11: the report digest is reproducible).
 
-use fx_cli::{CliError, FINDINGS_JSON_FILE, MANIFEST_FILE, ScanOptions, explain, scan, schema, verify};
+use fx_cli::{
+    CBOM_FILE, CliError, FINDINGS_JSON_FILE, MANIFEST_FILE, SARIF_FILE, ScanOptions, explain, scan, schema, verify,
+};
 use fx_core::{Date, Digest256, FindingsDocument};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -359,7 +361,7 @@ fn verify_finds_every_kind_of_change() {
     let s = scan(&probes(), &out, &opts(2)).expect("scan");
     let v = verify(&out, Some(&s.report_digest)).expect("verify");
     assert!(v.problems.is_empty(), "{:?}", v.problems);
-    assert_eq!((v.outputs, v.report_digest.as_str()), (5, s.report_digest.as_str()));
+    assert_eq!((v.outputs, v.report_digest.as_str()), (7, s.report_digest.as_str()));
 
     // findings.json (ADR-0010) reads back strictly and agrees with the scan.
     let doc: FindingsDocument =
@@ -377,31 +379,80 @@ fn verify_finds_every_kind_of_change() {
     );
     assert_eq!(doc.as_of.as_str(), "2026-12-11");
 
-    // A changed findings.json is found like any other output.
-    let doc_path = out.join(FINDINGS_JSON_FILE);
-    let doc_bytes = std::fs::read(&doc_path).expect("read");
-    std::fs::write(&doc_path, [&doc_bytes[..], b" "].concat()).expect("write");
-    let v = verify(&out, None).expect("verify");
-    assert!(
-        v.problems
-            .iter()
-            .any(|p| p.starts_with("findings.json: changed since the scan")),
-        "{:?}",
-        v.problems
-    );
-    std::fs::write(&doc_path, &doc_bytes).expect("write");
+    // The CBOM and SARIF (A-09): one result per finding, in order; one
+    // occurrence per fact the CBOM lists.
+    let read =
+        |name: &str| -> Value { serde_json::from_slice(&std::fs::read(out.join(name)).expect("read")).expect("json") };
+    let sarif = read(SARIF_FILE);
+    let results = sarif["runs"][0]["results"].as_array().expect("results");
+    let fingerprints: Vec<&str> = results
+        .iter()
+        .map(|r| r["partialFingerprints"][fx_report::FINGERPRINT].as_str().expect("id"))
+        .collect();
+    let ids: Vec<String> = s.assessment.findings.iter().map(|f| f.id.to_string()).collect();
+    assert_eq!(fingerprints, ids);
+    let cbom = read(CBOM_FILE);
+    assert_eq!(cbom["specVersion"], "1.7");
+    let occurrences: usize = cbom["components"]
+        .as_array()
+        .expect("components")
+        .iter()
+        .map(|c| c["evidence"]["occurrences"].as_array().map_or(0, Vec::len))
+        .sum();
+    // Each crypto use, certificate and dependency once; each version a
+    // versions, min-version or max-version setting names once; nothing else.
+    let facts_text = std::fs::read_to_string(out.join("facts.ndjson")).expect("facts");
+    let want: usize = facts_text
+        .lines()
+        .map(|line| {
+            let p = &serde_json::from_str::<Value>(line).expect("fact")["payload"];
+            match (p["kind"].as_str(), p["setting"].as_str()) {
+                (Some("crypto-use" | "certificate" | "dependency"), _) => 1,
+                (Some("protocol-setting"), Some("versions" | "min-version" | "max-version")) => {
+                    p["versions"].as_array().map_or(0, Vec::len)
+                }
+                _ => 0,
+            }
+        })
+        .sum();
+    assert!(want > 0, "the fixture has facts the CBOM lists");
+    assert_eq!(occurrences, want);
 
-    // A version 1 manifest lists four outputs: refused, never misread.
+    // Every output is in the manifest: a change to any one is found.
+    for name in [
+        "facts.ndjson",
+        "skipped.ndjson",
+        "findings.ndjson",
+        FINDINGS_JSON_FILE,
+        "inventory.csv",
+        CBOM_FILE,
+        SARIF_FILE,
+    ] {
+        let path = out.join(name);
+        let bytes = std::fs::read(&path).expect("read");
+        std::fs::write(&path, [&bytes[..], b" "].concat()).expect("write");
+        let v = verify(&out, None).expect("verify");
+        assert!(
+            v.problems
+                .iter()
+                .any(|p| p.starts_with(&format!("{name}: changed since the scan"))),
+            "{name}: {:?}",
+            v.problems
+        );
+        std::fs::write(&path, &bytes).expect("write");
+    }
+
+    // A version 2 manifest lists five outputs: refused, never misread.
     let path = out.join(MANIFEST_FILE);
     let original = std::fs::read_to_string(&path).expect("read");
-    assert_eq!(original.matches("\"manifest_version\": 2,").count(), 1);
+    assert_eq!(original.matches("\"manifest_version\": 3,").count(), 1);
     std::fs::write(
         &path,
-        original.replace("\"manifest_version\": 2,", "\"manifest_version\": 1,"),
+        original.replace("\"manifest_version\": 3,", "\"manifest_version\": 2,"),
     )
     .expect("write");
     let e = verify(&out, None).expect_err("version 1");
-    assert!(e.to_string().contains("manifest_version is 1, not 2"), "{e}");
+    assert!(e.to_string().contains("manifest_version is 2, not 3"), "{e}");
     std::fs::write(&path, &original).expect("write");
 
     // A changed manifest field changes the digest its contents give.
@@ -437,7 +488,7 @@ fn verify_finds_every_kind_of_change() {
     );
 
     // An output listed under another name, or missing, is reported, and only
-    // the five known outputs are ever opened.
+    // the seven known outputs are ever opened.
     std::fs::write(
         &path,
         original.replace("\"file\": \"inventory.csv\"", "\"file\": \"../../secret\""),
