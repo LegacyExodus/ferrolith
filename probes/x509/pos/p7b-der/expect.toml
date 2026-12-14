@@ -1,0 +1,11 @@
+# openssl crl2pkcs7 -nocrl -outform DER: a DER SignedData with the leaf, then the root (pkcs7 -print_certs). Each certificate sits at its own DER element.
+facts = [
+  { kind = "certificate", line = 0, format = "der", not_before = "2024-01-01T00:00:00Z", not_after = "2029-01-01T00:00:00Z", ca = false, self_issued = false, version = 3, self_signed = false },
+  { kind = "use", line = 0, field = "subject-public-key", algorithm = "rsa", role = "digital-signature", key_bits = 3072 },
+  { kind = "use", line = 0, field = "signature", algorithm = "ecdsa", role = "digital-signature" },
+  { kind = "use", line = 0, field = "signature", algorithm = "sha-256", role = "hash" },
+  { kind = "certificate", line = 0, format = "der", not_before = "2024-01-01T00:00:00Z", not_after = "2034-01-01T00:00:00Z", ca = true, self_issued = true, version = 3, self_signed = true },
+  { kind = "use", line = 0, field = "subject-public-key", algorithm = "ecdsa-p256", role = "digital-signature" },
+  { kind = "use", line = 0, field = "signature", algorithm = "ecdsa-p256", role = "digital-signature", own_key = true },
+  { kind = "use", line = 0, field = "signature", algorithm = "sha-256", role = "hash" },
+]

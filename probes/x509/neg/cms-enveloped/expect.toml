@@ -1,0 +1,2 @@
+# openssl cms -encrypt: EnvelopedData (cms -print: pkcs7-envelopedData), no certificate list. Read, and nothing found; its algorithms are not read (B-01c).
+facts = []

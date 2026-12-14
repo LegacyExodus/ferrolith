@@ -90,6 +90,12 @@ const PINS: &[(&str, u32, &str)] = &[
         3,
         "2407495826792c4ac774e17097cfe7f7bcd0c1a7e131d6b7ef1c78bed9c88508",
     ),
+    // B-01c: certificates inside PKCS #7 and CMS bundles.
+    (
+        "x509-cert",
+        4,
+        "e44e7bcbc45b61972f856a78b61e5fad7a3a8b0e1df62b4afb87024ef9051f67",
+    ),
     (
         "x509-key",
         2,
