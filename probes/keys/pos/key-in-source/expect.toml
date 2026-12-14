@@ -1,0 +1,4 @@
+# An Ed25519 PKCS #8 key inside a JS string with \n escapes (line 2).
+facts = [
+  { line = 2, format = "pkcs8", field = "private-key", algorithm = "ed25519", role = "digital-signature", inferred = true },
+]

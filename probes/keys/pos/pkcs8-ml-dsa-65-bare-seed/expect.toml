@@ -1,0 +1,4 @@
+# openssl genpkey -algorithm ML-DSA-65 -provparam ml-dsa.output_formats=bare-seed; asn1parse shows the privateKey OCTET STRING of that form. Pre-standard: RFC 9881 §6 has only seed, expanded and both.
+facts = [
+  { line = 1, format = "pkcs8", field = "private-key", algorithm = "ml-dsa-65", role = "digital-signature", inferred = true, encoding = "bare-seed" },
+]

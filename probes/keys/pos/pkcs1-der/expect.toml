@@ -1,0 +1,4 @@
+# openssl rsa -outform DER (traditional): RSA 1024, read as DER by its file name.
+facts = [
+  { line = 0, format = "pkcs1", field = "private-key", algorithm = "rsa", role = "digital-signature", inferred = true, key_bits = 1024 },
+]

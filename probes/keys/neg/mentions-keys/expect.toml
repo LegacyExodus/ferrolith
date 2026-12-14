@@ -1,0 +1,3 @@
+# Prose naming key labels and ssh-rsa, with no marker or key: not accepted.
+accepts = false
+facts = []

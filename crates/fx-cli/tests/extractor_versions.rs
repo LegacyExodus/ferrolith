@@ -82,6 +82,19 @@ const PINS: &[(&str, u32, &str)] = &[
         2,
         "2407495826792c4ac774e17097cfe7f7bcd0c1a7e131d6b7ef1c78bed9c88508",
     ),
+    // B-01b: a certification request named `.der` is no longer read as a
+    // broken certificate. The v2 pin predates the probe that shows it
+    // (`probes/keys/pos/csr-rsa-der`), which v2 listed `malformed`.
+    (
+        "x509-cert",
+        3,
+        "2407495826792c4ac774e17097cfe7f7bcd0c1a7e131d6b7ef1c78bed9c88508",
+    ),
+    (
+        "x509-key",
+        2,
+        "bd3940c92093b701b444f31ba8ee9e567229c0e0abbc4d442658855d188e75ec",
+    ),
 ];
 
 /// What `extractor` gives over the probes, and how many files it accepted.

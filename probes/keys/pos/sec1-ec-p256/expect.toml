@@ -1,0 +1,4 @@
+# openssl ec -text: prime256v1.
+facts = [
+  { line = 1, format = "sec1", field = "private-key", algorithm = "ecdsa-p256", role = "digital-signature", inferred = true },
+]

@@ -1,0 +1,6 @@
+# A security key (sk-ssh-ed25519) and a certificate's key (line 2); a documentation example of the type alone is no key; line 6 is a key cut short, listed malformed at its type.
+malformed = 461
+facts = [
+  { line = 1, format = "openssh", field = "public-key", algorithm = "ed25519", role = "digital-signature" },
+  { line = 2, format = "openssh", field = "public-key", algorithm = "ed25519", role = "digital-signature" },
+]

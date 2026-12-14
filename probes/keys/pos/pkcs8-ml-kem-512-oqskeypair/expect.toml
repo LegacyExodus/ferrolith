@@ -1,0 +1,4 @@
+# openssl genpkey -algorithm ML-KEM-512 -provparam ml-kem.output_formats=oqskeypair; asn1parse: an inner OCTET STRING of 2,432 bytes, the 1,632-byte key and the 800-byte public key. Pre-standard: RFC 9935 §6 has only seed, expanded and both.
+facts = [
+  { line = 1, format = "pkcs8", field = "private-key", algorithm = "ml-kem-512", role = "key-establishment", encoding = "oqskeypair" },
+]

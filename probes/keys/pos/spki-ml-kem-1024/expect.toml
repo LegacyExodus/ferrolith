@@ -1,0 +1,4 @@
+# openssl pkey -pubout: ML-KEM-1024.
+facts = [
+  { line = 1, format = "spki", field = "public-key", algorithm = "ml-kem-1024", role = "key-establishment" },
+]
