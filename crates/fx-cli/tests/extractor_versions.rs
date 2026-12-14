@@ -82,6 +82,17 @@ const PINS: &[(&str, u32, &str)] = &[
         2,
         "2407495826792c4ac774e17097cfe7f7bcd0c1a7e131d6b7ef1c78bed9c88508",
     ),
+    // B-04b: pnpm and yarn lockfiles.
+    (
+        "deps-pnpm",
+        2,
+        "12db65ea69b5d2efc14b684256a55dbda708d92c1e3812807d7a969fc5882bba",
+    ),
+    (
+        "deps-yarn",
+        2,
+        "63dad5173793abc2959ab1e3f6c4d6633e39b93f4de84c5262b0401d051049f9",
+    ),
 ];
 
 /// What `extractor` gives over the probes, and how many files it accepted.

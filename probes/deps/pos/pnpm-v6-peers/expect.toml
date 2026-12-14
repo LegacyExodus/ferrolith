@@ -1,0 +1,6 @@
+# Lockfile 6.0 (pnpm 8): keys /name@version(peers); the peer suffix is not part of the version.
+facts = [
+  { ecosystem = "npm", name = "@auth/core", version = "0.37.0", line = 10 },
+  { ecosystem = "npm", name = "jose", version = "5.9.6", line = 19 },
+  { ecosystem = "npm", name = "nodemailer", version = "6.9.16", line = 23 },
+]

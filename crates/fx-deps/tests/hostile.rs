@@ -4,7 +4,7 @@
 
 use fx_core::Confidence;
 use fx_core::{ExtractError, Extractor, Fact, FactSink, FileInput, LimitKind, Limits, PathClass, Payload, RelPath};
-use fx_deps::{CargoLock, EXTRACTORS, GoMod, NpmLock, PARSER_DEPTH_CEILING, Requirements};
+use fx_deps::{CargoLock, EXTRACTORS, GoMod, NpmLock, PARSER_DEPTH_CEILING, PnpmLock, Requirements, YarnLock};
 use proptest::prelude::*;
 
 const LIMITS: Limits = Limits {
@@ -1033,8 +1033,179 @@ fn probe_seeds() -> Vec<Vec<u8>> {
     seeds
 }
 
+// ---------- pnpm and yarn (B-04b) ----------
+
+fn pnpm(raw: &str) -> Result<Vec<Fact>, ExtractError> {
+    extract(&PnpmLock, "pnpm-lock.yaml", raw.as_bytes(), &LIMITS)
+}
+
+fn yarn(raw: &str) -> Result<Vec<Fact>, ExtractError> {
+    extract(&YarnLock, "yarn.lock", raw.as_bytes(), &LIMITS)
+}
+
+fn broken_at(out: Result<Vec<Fact>, ExtractError>) -> u64 {
+    match out {
+        Err(ExtractError::Malformed { at }) => at,
+        other => panic!("not malformed: {other:?}"),
+    }
+}
+
+const PNPM_HEAD: &str = "lockfileVersion: '9.0'\npackages:\n";
+
+#[test]
+fn pnpm_spans_are_the_package_key_and_yaml_features_are_never_followed() {
+    let raw = "lockfileVersion: '9.0'\npackages:\n  '@s/a@1.0.0':\n    resolution: {integrity: x}\n  b@2.0.0(c@1.0.0):\n    resolution: {integrity: y}\n";
+    assert_eq!(
+        seen(raw, &pnpm(raw).expect("reads")),
+        vec![
+            ("@s/a".into(), "1.0.0".into(), "@s/a@1.0.0".into()),
+            ("b".into(), "2.0.0".into(), "b@2.0.0(c@1.0.0)".into()),
+        ]
+    );
+    // An anchor, an alias, a tag, a key twice, a mapping as a key.
+    for (bad, needle) in [
+        ("  a@1.0.0: &x {resolution: {integrity: x}}\n", "&x"),
+        ("  a@1.0.0: {resolution: {integrity: x}}\n  b@1.0.0: *x\n", "*x"),
+        ("  a@1.0.0: !!map {resolution: {integrity: x}}\n", "!!map"),
+        ("  a@1.0.0: {}\n  a@1.0.0: {}\n", "a@1.0.0: {}\n  a"),
+        ("  ? {a: 1}\n  : {}\n", "{a: 1}"),
+    ] {
+        let raw = format!("{PNPM_HEAD}{bad}");
+        let mut want = at(&raw, needle);
+        if needle.starts_with("a@1.0.0: {}") {
+            want += u64::try_from("a@1.0.0: {}\n  ".len()).expect("fits");
+        }
+        assert_eq!(broken_at(pnpm(&raw)), want, "{bad:?}");
+    }
+}
+
+#[test]
+fn pnpm_broken_entries_are_malformed_where_they_break() {
+    // No lockfileVersion: not a lockfile pnpm wrote.
+    assert_eq!(broken_at(pnpm("packages:\n  a@1.0.0: {}\n")), 0);
+    // An entry that is not a mapping, a key with no version, a name that is no npm name.
+    for (entry, needle) in [
+        ("  a@1.0.0: x\n", "x\n"),
+        ("  a: {}\n", "a: {}"),
+        ("  '@s@1.0.0': {}\n", "@s@1.0.0"),
+        ("  a@1.0.0: {version: [1]}\n", "[1]"),
+    ] {
+        let raw = format!("{PNPM_HEAD}{entry}");
+        assert_eq!(broken_at(pnpm(&raw)), at(&raw, needle), "{entry:?}");
+    }
+    // The entry's own name and version win over its key; a key with a
+    // protocol and no version field names no version (Q-E11); a name that is
+    // not npm's shape is malformed.
+    let raw = format!(
+        "{PNPM_HEAD}  a@1.0.0:\n    name: b\n    version: 2.0.0\n  c@https://x.test/c.tgz:\n    resolution: {{tarball: https://x.test/c.tgz}}\n"
+    );
+    assert_eq!(
+        seen(&raw, &pnpm(&raw).expect("reads")),
+        vec![("b".into(), "2.0.0".into(), "a@1.0.0".into())]
+    );
+    for key in ["a/b@1.0.0", "'@/b@1.0.0'", "'@s/@1.0.0'"] {
+        let raw = format!("{PNPM_HEAD}  {key}: {{}}\n");
+        assert_eq!(broken_at(pnpm(&raw)), at(&raw, key.trim_matches('\'')), "{key}");
+    }
+    // packages that is not a mapping.
+    assert_eq!(broken_at(pnpm("lockfileVersion: '9.0'\npackages: [a]\n")), 33);
+    // Empty documents and an empty packages give nothing.
+    assert_eq!(pnpm("").expect("reads"), vec![]);
+    assert_eq!(pnpm("lockfileVersion: '9.0'\npackages:\n").expect("reads"), vec![]);
+}
+
+#[test]
+fn pnpm_and_berry_budgets() {
+    let deep = format!("{PNPM_HEAD}  a@1.0.0: {}{}\n", "{b: ".repeat(70), "}".repeat(70));
+    assert_eq!(pnpm(&deep), Err(ExtractError::LimitExceeded(LimitKind::Depth)));
+    let ceiling = Limits {
+        max_depth: 1_000,
+        ..LIMITS
+    };
+    assert_eq!(
+        extract(&PnpmLock, "pnpm-lock.yaml", deep.as_bytes(), &ceiling),
+        Err(ExtractError::LimitExceeded(LimitKind::Depth)),
+        "the ceiling holds whatever the budget says"
+    );
+    let _ = PARSER_DEPTH_CEILING;
+    let small = Limits { max_nodes: 7, ..LIMITS };
+    let raw = format!("{PNPM_HEAD}  a@1.0.0: {{}}\n");
+    // Root map, 2 keys, the version, packages map, a key, its value: 7 nodes.
+    assert_eq!(
+        extract(&PnpmLock, "pnpm-lock.yaml", raw.as_bytes(), &small).map(|f| f.len()),
+        Ok(1)
+    );
+    let smaller = Limits { max_nodes: 6, ..LIMITS };
+    assert_eq!(
+        extract(&PnpmLock, "pnpm-lock.yaml", raw.as_bytes(), &smaller),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+    let bytes = Limits {
+        max_bytes: 10,
+        ..LIMITS
+    };
+    assert_eq!(
+        extract(&YarnLock, "yarn.lock", b"a@1:\n  version \"1\"\n", &bytes),
+        Err(ExtractError::LimitExceeded(LimitKind::Bytes))
+    );
+    let berry = "__metadata:\n  version: 8\na@npm:1:\n  version: 1.0.0\n  resolution: \"a@npm:1.0.0\"\n";
+    assert_eq!(yarn(berry).map(|f| f.len()), Ok(1));
+    let lines = Limits { max_nodes: 2, ..LIMITS };
+    assert_eq!(
+        extract(
+            &YarnLock,
+            "yarn.lock",
+            b"a@1:\n  version \"1\"\nb@1:\n  version \"1\"\n",
+            &lines
+        ),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes)),
+        "every v1 line that is not blank or a comment counts"
+    );
+}
+
+#[test]
+fn yarn_v1_spans_are_the_entry_header() {
+    let raw =
+        "# yarn lockfile v1\n\n\"@s/a@^1\", \"@s/a@^1.1\":\n  version \"1.2.0\"\n\nb@npm:c@^2:\n  version \"2.0.0\"\n";
+    assert_eq!(
+        seen(raw, &yarn(raw).expect("reads")),
+        vec![
+            ("@s/a".into(), "1.2.0".into(), "\"@s/a@^1\", \"@s/a@^1.1\"".into()),
+            ("c".into(), "2.0.0".into(), "b@npm:c@^2".into()),
+        ]
+    );
+}
+
+#[test]
+fn yarn_broken_entries_are_malformed_where_they_break() {
+    for (raw, needle) in [
+        ("a@1:\n  resolved \"x\"\n", "a@1"),                           // no version
+        ("a@1:\n  version \"1\"\n  version \"2\"\n", "  version \"2"), // a version twice
+        ("\"a@1:\n  version \"1\"\n", "\"a@1"),                        // an open quote
+        ("a@1\n  version \"1\"\n", "a@1"),                             // a header with no colon
+        ("  version \"1\"\na@1:\n", "  version"),                      // a field before any entry
+        ("    a \"1\"\na@1:\n", "    a"),                              // a block line before any entry
+        ("a@1:\n\tversion \"1\"\n", "\tversion"),                      // a tab
+        ("a@1:\n  version 1 2\n", "  version"),                        // a value with a space
+        ("@s@1:\n  version \"1\"\n", "@s@1"),                          // no npm name
+    ] {
+        assert_eq!(broken_at(yarn(raw)), at(raw, needle), "{raw:?}");
+    }
+    // Berry: a second document, an entry without resolution or version, an anchor.
+    let meta = "__metadata:\n  version: 8\n";
+    for (rest, needle) in [
+        ("---\nb: 1\n", "b: 1"),
+        ("a@npm:1:\n  version: 1.0.0\n", "a@npm:1"),
+        ("a@npm:1:\n  resolution: \"a@npm:1.0.0\"\n", "a@npm:1"),
+        ("a@npm:1: &x\n  version: 1.0.0\n", "&x"),
+    ] {
+        let raw = format!("{meta}{rest}");
+        assert_eq!(broken_at(yarn(&raw)), at(&raw, needle), "{rest:?}");
+    }
+}
+
 /// A file name each extractor of [`EXTRACTORS`] accepts, in the same order.
-const NAMES: [&str; 8] = [
+const NAMES: [&str; 10] = [
     "package-lock.json",
     "Cargo.lock",
     "go.mod",
@@ -1043,6 +1214,8 @@ const NAMES: [&str; 8] = [
     "pylock.toml",
     "Pipfile.lock",
     "requirements.txt",
+    "pnpm-lock.yaml",
+    "yarn.lock",
 ];
 
 /// Every extractor reads `raw` twice, with the same answer.
