@@ -64,7 +64,6 @@ A byte order mark is skipped, as the package managers skip it. A CRLF checkout g
 ## What is not read yet
 
 - **Maven and Gradle lockfiles:** QUEUE B-04d.
-- **yarn Berry on real files.** No Berry `yarn.lock` is in the corpus or on the development machine, so Berry rests on its probes, the yarn documentation and the oracle; no real file has been measured.
 - **Lockfile entries no install reaches.** A lockfile may keep entries its `package.json` no longer asks for; they are reported as written. `bun pm migrate`, which resolves from `package.json`, drops 26 such entries in the two larger yarn files measured below.
 - **pnpm runtimes** (`node@runtime:22.11.0`): the Node.js, Deno or Bun binary pnpm installs. It is not an npm package, so it gives no fact; a runtime fact would need its own ecosystem in the contract.
 - **A pin without a version** (Q-E11): a pnpm package keyed by a URL or another protocol with no `version` field (pnpm writes one), a Pipfile `git` or `file` entry without one, a PEP 751 package without one, a uv `git`, `url` or `path` package without one, and a requirements `name @ url` line. The contract needs a version, so these are skipped.
@@ -118,9 +117,10 @@ Text that is not UTF-8 or does not parse, an entry without a version, a value of
 
 ### pnpm and yarn (B-04b, 2026-12-14)
 
-- **Files:** 27 real lockfiles, all distinct: 18 `pnpm-lock.yaml` (17 in the 26-repository corpus: Ghost, grafana, keycloak, home-assistant, 3 vscode, 7 next-auth, 3 deno tests; plus a Ghost benchmark copy on the development machine) and 9 yarn v1 `yarn.lock` (2 deno tests, hono and lodash audit checkouts, 5 from Bun's package cache). Every pnpm file is lockfile 9.0; 7 hold two YAML documents.
+- **Files:** 27 real pnpm and yarn v1 lockfiles, all distinct: 18 `pnpm-lock.yaml` (17 in the 26-repository corpus: Ghost, grafana, keycloak, home-assistant, 3 vscode, 7 next-auth, 3 deno tests; plus a Ghost benchmark copy on the development machine) and 9 yarn v1 `yarn.lock` (2 deno tests, hono and lodash audit checkouts, 5 from Bun's package cache). Every pnpm file is lockfile 9.0; 7 hold two YAML documents.
 - **Oracle:** `ferrolith-workbench/tools/deps-oracle-b04b.ts`, written from the pnpm and yarn documentation and run on Bun 1.4.4, whose YAML parser is its own (Zig), not `saphyr`. **Result: the same 20,623 dependencies** (17,764 pnpm, 2,859 yarn v1), file by file; no error on either side.
 - **Third-party check:** `bun pm migrate` (Bun's own pnpm and yarn readers, offline) on the 21 files that are not from Bun's cache, each copied alone with its `package.json`: 13 migrated; 8 failed that way (workspaces, and folders that need more of their repository). Every package Bun lists, this crate lists too. This crate lists 43 more: pnpm's env document (16, which Bun does not read), a workspace member's package Bun could not see (1), and lockfile entries Bun re-resolves away (26, above).
+- **yarn Berry:** one real file, yarn's own `yarn.lock` (`yarnpkg/berry` at `b2bd5beafa57`, 748 KB, lockfile version 10, SHA-256 `9ed5f223…`), kept outside the repository. Of 1,926 entries, 1,867 resolve to `npm:`, 1 to a git URL, 49 to `workspace:` and 9 to `patch:`; every patched package also has its own entry. fx and the oracle give the **same 1,868 dependencies**, read in 24 ms. `bun pm migrate` was not run: it needs the 49 workspaces' own `package.json` files.
 - **Probes:** 8 positive, 3 negative, each read the same by the oracle.
 - **Speed** (one release run, development machine): pnpm 6.3 MB in 215 ms, the largest (grafana, 1.06 MB) in 36 ms; yarn v1 784 KB in 12 ms.
 - **Mutation proof (`ferrolith-workbench/tools/mutants-b04b.mjs`):** 34 of 35 hand mutants caught; the first run left 6 alive and each got a test or, for a check that repeated another, a simpler rule. The one left is equivalent: an alias cannot reach its arm, since anchors are refused first and the parser refuses an alias to no anchor.
