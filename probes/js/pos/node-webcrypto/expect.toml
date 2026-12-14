@@ -1,0 +1,6 @@
+# TypeScript: `import x = require()`, `await import()` destructured to
+# `webcrypto`, and `as`. AES-CTR's `length` is the counter, not the key.
+facts = [
+  { line = 3, symbol = "createHash", confidence = "proven", algorithm = "sha3-256", role = "hash", name = "sha3-256", provider = "node:crypto" },
+  { line = 4, symbol = "subtle.encrypt", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AES-CTR", mode = "ctr", unknown = ["key-bits"], provider = "webcrypto" },
+]

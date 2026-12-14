@@ -4,7 +4,7 @@
   "title": "Ferrolith records, schema version 1.3",
   "description": "One bundle for every record fx-core writes or reads. Validate a record against #/$defs/Fact, #/$defs/Finding, #/$defs/PackRecord, #/$defs/SkipRecord or #/$defs/FindingsDocument. Written by hand; fx-core's schema tests keep it and the Rust types in step (ADR-0007). fx-core also checks what a schema cannot: NFC paths, calendar dates, sorted lists and ids that match content.",
   "$defs": {
-    "SchemaVersion": { "enum": ["1.0", "1.1", "1.2", "1.3"] },
+    "SchemaVersion": { "enum": ["1.0", "1.1", "1.2", "1.3", "1.4"] },
     "FactId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "FindingId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "Digest256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
@@ -47,7 +47,7 @@
     "SkipReason": {
       "enum": [
         "symlink", "not-regular-file", "vcs-metadata", "too-large", "too-deep", "unreadable", "unrepresentable-path",
-        "normalization-collision", "case-collision", "changed-during-scan", "limit-exceeded", "malformed", "contract-violation", "unsupported-encoding"
+        "normalization-collision", "case-collision", "changed-during-scan", "limit-exceeded", "malformed", "contract-violation", "unsupported-encoding", "parser-fallback"
       ]
     },
     "UnresolvedReason": {
@@ -301,7 +301,7 @@
     },
 
     "SkipRecord": {
-      "description": "One line of skipped.ndjson. fx-core also checks that the outcome follows from the reason and that exactly the partial records name an extractor.",
+      "description": "One line of skipped.ndjson. fx-core also checks that the outcome follows from the reason and that exactly the partial and parser-fallback records name an extractor.",
       "type": "object", "additionalProperties": false, "required": ["schema_version", "path", "outcome", "reason"],
       "properties": {
         "schema_version": { "$ref": "#/$defs/SchemaVersion" },

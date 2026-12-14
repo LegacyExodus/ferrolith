@@ -1,0 +1,5 @@
+# 1,001 nested brackets (line 3) exceed the guard: the fallback reads it.
+fallback = true
+facts = [
+  { line = 2, symbol = "createHash", confidence = "inferred", algorithm = "md4", role = "hash", name = "md4", provider = "node:crypto" },
+]

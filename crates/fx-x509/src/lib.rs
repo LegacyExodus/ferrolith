@@ -74,7 +74,7 @@ impl Extractor for X509Cert {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     /// A text file with a certificate PEM label anywhere (certificates live

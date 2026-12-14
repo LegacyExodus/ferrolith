@@ -220,6 +220,7 @@ pub fn run_with_progress(
     let mut output = Output::create(out)?;
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(options.threads.get())
+        .stack_size(work::WORKER_STACK)
         .build()
         .map_err(|e| PipelineError::Threads(e.to_string()))?;
     let work = work::Work {

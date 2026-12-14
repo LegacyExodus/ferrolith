@@ -36,7 +36,7 @@ impl Extractor for Requirements {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {

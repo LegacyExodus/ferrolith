@@ -1,0 +1,4 @@
+# A local `createHash`, a local `require`, a non-distinctive `hash` on an
+# unresolved receiver, another library's `encrypt`, names in strings and
+# comments: none is the API.
+facts = []

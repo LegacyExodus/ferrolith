@@ -10,6 +10,16 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 
+/// Every worker's stack. Set, not inherited: the default follows
+/// `RUST_MIN_STACK`, and the environment must not change what a scan does (D6).
+pub(crate) const WORKER_STACK: usize = 64 << 20;
+
+/// Files whose extractor needs at most this much stack run on the worker.
+const INLINE_STACK: u64 = (WORKER_STACK as u64) - STACK_MARGIN;
+
+/// Room for the frames above an extractor: the worker loop, the sink.
+const STACK_MARGIN: u64 = 1 << 20;
+
 /// One worker's facts, serialized, plus its ledger records and read count.
 #[derive(Default)]
 pub(crate) struct Batch {
@@ -97,14 +107,42 @@ impl Work<'_> {
     /// the same for any thread count.
     fn file(&self, planned: &PlannedFile, input: &FileInput<'_>, batch: &mut Batch) -> Result<(), PipelineError> {
         for extractor in self.extractors {
-            let ran = panic::catch_unwind(AssertUnwindSafe(|| {
-                if !extractor.accepts(input) {
-                    return None;
+            let limits = self.limits;
+            let run = || {
+                panic::catch_unwind(AssertUnwindSafe(|| {
+                    if !extractor.accepts(input) {
+                        return None;
+                    }
+                    let mut sink = FactSink::new(input);
+                    let stopped = extractor.extract(&mut sink, &limits).err();
+                    Some((sink.finish(), stopped))
+                }))
+            };
+            // A recursive parser states the stack it needs for this file
+            // (ADR-0012). More than a worker has: a thread of that size, for
+            // this file only. Same facts either way (D9).
+            let need = panic::catch_unwind(AssertUnwindSafe(|| {
+                if extractor.accepts(input) {
+                    extractor.stack_bytes(input)
+                } else {
+                    0
                 }
-                let mut sink = FactSink::new(input);
-                let stopped = extractor.extract(&mut sink, &self.limits).err();
-                Some((sink.finish(), stopped))
-            }));
+            }))
+            .unwrap_or(0);
+            let ran = if need <= INLINE_STACK {
+                run()
+            } else {
+                let size = usize::try_from(need.saturating_add(STACK_MARGIN))
+                    .map_err(|_| PipelineError::Threads(format!("a {need}-byte stack does not fit this platform")))?;
+                std::thread::scope(|scope| {
+                    std::thread::Builder::new()
+                        .stack_size(size)
+                        .spawn_scoped(scope, run)
+                        .map_err(|e| PipelineError::Threads(format!("a {size}-byte stack: {e}")))?
+                        .join()
+                        .map_err(|_| PipelineError::Contract("a parse thread ended without a result".into()))
+                })?
+            };
             let reason = match ran {
                 Ok(None) => continue,
                 Ok(Some((Ok(facts), stopped))) => {
@@ -132,6 +170,7 @@ fn reason_for(e: ExtractError) -> SkipReason {
         ExtractError::LimitExceeded(_) => SkipReason::LimitExceeded,
         ExtractError::Malformed { .. } => SkipReason::Malformed,
         ExtractError::Contract(_) => SkipReason::ContractViolation,
+        ExtractError::Fallback => SkipReason::ParserFallback,
     }
 }
 
