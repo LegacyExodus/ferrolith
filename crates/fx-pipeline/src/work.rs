@@ -108,40 +108,48 @@ impl Work<'_> {
     fn file(&self, planned: &PlannedFile, input: &FileInput<'_>, batch: &mut Batch) -> Result<(), PipelineError> {
         for extractor in self.extractors {
             let limits = self.limits;
+            // Whether it reads the file, and the stack it states for it
+            // (ADR-0012): one call each. A panic here is the extractor's bug,
+            // listed like a panic in `extract`, never read as "no stack needed".
+            let need = match panic::catch_unwind(AssertUnwindSafe(|| {
+                extractor.accepts(input).then(|| extractor.stack_bytes(input))
+            })) {
+                Ok(None) => continue,
+                Ok(Some(need)) => Ok(need),
+                Err(e) => Err(e),
+            };
             let run = || {
                 panic::catch_unwind(AssertUnwindSafe(|| {
-                    if !extractor.accepts(input) {
-                        return None;
-                    }
                     let mut sink = FactSink::new(input);
                     let stopped = extractor.extract(&mut sink, &limits).err();
                     Some((sink.finish(), stopped))
                 }))
             };
-            // A recursive parser states the stack it needs for this file
-            // (ADR-0012). More than a worker has: a thread of that size, for
-            // this file only. Same facts either way (D9).
-            let need = panic::catch_unwind(AssertUnwindSafe(|| {
-                if extractor.accepts(input) {
-                    extractor.stack_bytes(input)
-                } else {
-                    0
+            // More than a worker has: a thread of that size, for this file
+            // only. Same facts either way (D9). If the system refuses the
+            // thread, the scan stops: a record would depend on the machine.
+            let ran = match need {
+                Err(e) => Err(e),
+                Ok(need) if need <= INLINE_STACK => run(),
+                Ok(need) => {
+                    let refused = |what: String| {
+                        PipelineError::Threads(format!(
+                            "{what}; {} asks for a {need}-byte stack to parse {} (ADR-0012). Free memory or use fewer --threads",
+                            extractor.id(),
+                            planned.on_disk()
+                        ))
+                    };
+                    let size = usize::try_from(need.saturating_add(STACK_MARGIN))
+                        .map_err(|_| refused("the stack does not fit this platform's address space".into()))?;
+                    std::thread::scope(|scope| {
+                        std::thread::Builder::new()
+                            .stack_size(size)
+                            .spawn_scoped(scope, run)
+                            .map_err(|e| refused(format!("the system refused a thread: {e}")))?
+                            .join()
+                            .map_err(|_| PipelineError::Contract("a parse thread ended without a result".into()))
+                    })?
                 }
-            }))
-            .unwrap_or(0);
-            let ran = if need <= INLINE_STACK {
-                run()
-            } else {
-                let size = usize::try_from(need.saturating_add(STACK_MARGIN))
-                    .map_err(|_| PipelineError::Threads(format!("a {need}-byte stack does not fit this platform")))?;
-                std::thread::scope(|scope| {
-                    std::thread::Builder::new()
-                        .stack_size(size)
-                        .spawn_scoped(scope, run)
-                        .map_err(|e| PipelineError::Threads(format!("a {size}-byte stack: {e}")))?
-                        .join()
-                        .map_err(|_| PipelineError::Contract("a parse thread ended without a result".into()))
-                })?
             };
             let reason = match ran {
                 Ok(None) => continue,

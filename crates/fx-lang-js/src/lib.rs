@@ -8,12 +8,15 @@
 //!
 //! **The guard** (ADR-0012 decision 1), all three:
 //! - **size:** at most [`MAX_OXC_BYTES`];
-//! - **stack:** the file runs on a stack of [`STACK_PER_BYTE`] bytes per
-//!   source byte, plus [`BASE_STACK`]. The extractor states it through
+//! - **openers:** at most [`MAX_OPENERS`] bytes `(`, `[` and `{`, wherever
+//!   they are. Nesting can never exceed that count, so the bound is sound:
+//!   comments, strings and regular expressions can only raise the count,
+//!   never hide nesting (a depth scan could be fooled by closers in a
+//!   comment). It bounds oxc's quadratic nested parentheses;
+//! - **stack:** [`BASE_STACK`] + [`STACK_PER_BYTE`] × size +
+//!   [`STACK_PER_OPENER`] × openers. The extractor states it through
 //!   [`Extractor::stack_bytes`] and the pipeline provides it; `extract`
-//!   itself starts no thread (the extractor contract);
-//! - **time:** byte-scan bracket depth at most [`MAX_BRACKET_DEPTH`], which
-//!   bounds oxc's quadratic nested parentheses.
+//!   itself starts no thread (the extractor contract).
 //!
 //! **Facts.** One `crypto-use` per algorithm a call states, at the argument
 //! that states it (or the call, when the function fixes it): the registry
@@ -47,21 +50,24 @@ use tree::Grammar;
 /// The largest file oxc parses (ADR-0012).
 pub const MAX_OXC_BYTES: usize = 256 << 10;
 
-/// The deepest byte-scan bracket nesting oxc parses (ADR-0012): nested
-/// parentheses cost oxc time quadratic in their depth.
-pub const MAX_BRACKET_DEPTH: usize = 1_000;
+/// The most opening brackets (`(`, `[`, `{`) a file oxc parses may hold
+/// (ADR-0012). Of the corpus's 68,169 JS/TS files up to 256 KiB, 4 hold
+/// more; of the 2,620 that name a crypto API, the most is 6,317.
+pub const MAX_OPENERS: usize = 8_000;
 
-/// Stack per source byte for recursion without brackets (ADR-0012): 2.3
-/// times the worst measured in release builds (661, TypeScript open
-/// generics, `tests/hostile.rs` `measure`). Debug builds only run tests;
-/// their value is proven by the hostile suite, not measured shape by shape.
+/// Stack per source byte, for recursion without brackets (labels, open
+/// generics, unary chains): 2.3 times the worst measured in release builds
+/// (661, TypeScript open generics; `tests/hostile.rs` `measure`).
 pub const STACK_PER_BYTE: u64 = if cfg!(debug_assertions) { 6_144 } else { 1_536 };
 
-/// Stack for bracketed nesting, which the guard caps at
-/// [`MAX_BRACKET_DEPTH`] levels whatever the file's size: release builds
-/// measured at most 1.45 MB for 1,000 levels (`ts-tuple-open`), so 4 MiB
-/// is 2.9 times that. Debug builds: 32 MiB.
-pub const BASE_STACK: u64 = if cfg!(debug_assertions) { 32 << 20 } else { 4 << 20 };
+/// Stack per opening bracket, for bracketed nesting: 2.1 times the worst
+/// measured per level in release builds (1,445, `ts-tuple-open`). Debug
+/// builds: 40 KiB, twice the most a debug level can cost (under 19 KiB:
+/// 1,000 levels passed on 19 MB).
+pub const STACK_PER_OPENER: u64 = if cfg!(debug_assertions) { 40 << 10 } else { 3_072 };
+
+/// Stack for what does not grow with the file.
+pub const BASE_STACK: u64 = if cfg!(debug_assertions) { 4 << 20 } else { 1 << 20 };
 
 /// The extractor.
 #[derive(Debug)]
@@ -102,27 +108,21 @@ fn gate() -> &'static AhoCorasick {
     })
 }
 
-/// Byte-scan bracket depth (ADR-0012): every `(`, `[`, `{`, strings and
-/// comments included. It may overcount, which only sends a file to the
-/// fallback; it never undercounts.
-fn bracket_depth(bytes: &[u8]) -> usize {
-    let (mut d, mut max) = (0usize, 0usize);
-    for &b in bytes {
-        match b {
-            b'(' | b'[' | b'{' => {
-                d += 1;
-                max = max.max(d);
-            }
-            b')' | b']' | b'}' => d = d.saturating_sub(1),
-            _ => {}
-        }
-    }
-    max
+/// Every `(`, `[` and `{` byte, in code, comments and strings alike: an
+/// upper bound on nesting that no input can lower (ADR-0012).
+fn openers(bytes: &[u8]) -> usize {
+    bytes.iter().filter(|&&b| matches!(b, b'(' | b'[' | b'{')).count()
 }
 
-/// Whether oxc may parse these bytes (size and time; the stack is the pipeline's).
-fn guard_passes(bytes: &[u8]) -> bool {
-    bytes.len() <= MAX_OXC_BYTES && bracket_depth(bytes) <= MAX_BRACKET_DEPTH
+/// The stack oxc needs for these bytes, or `None` when the guard sends them
+/// to the fallback.
+fn oxc_stack(bytes: &[u8]) -> Option<u64> {
+    let o = openers(bytes);
+    if bytes.len() > MAX_OXC_BYTES || o > MAX_OPENERS {
+        return None;
+    }
+    let n = |v: usize| u64::try_from(v).unwrap_or(u64::MAX);
+    Some(BASE_STACK + STACK_PER_BYTE * n(bytes.len()) + STACK_PER_OPENER * n(o))
 }
 
 impl Extractor for JsSource {
@@ -140,12 +140,7 @@ impl Extractor for JsSource {
     }
 
     fn stack_bytes(&self, file: &FileInput<'_>) -> u64 {
-        let bytes = file.bytes();
-        if guard_passes(bytes) {
-            BASE_STACK + STACK_PER_BYTE * u64::try_from(bytes.len()).unwrap_or(u64::MAX)
-        } else {
-            0
-        }
+        oxc_stack(file.bytes()).unwrap_or(0)
     }
 
     fn extract(&self, sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), ExtractError> {
@@ -163,7 +158,7 @@ impl Extractor for JsSource {
                 at: u64::try_from(at).unwrap_or(u64::MAX),
             });
         };
-        if guard_passes(bytes)
+        if oxc_stack(bytes).is_some()
             && let Ok(found) = oxc::calls(src, source_type)
         {
             for c in &found.calls {
@@ -201,14 +196,18 @@ mod tests {
     }
 
     #[test]
-    fn bracket_depth_counts_every_opener() {
-        assert_eq!(bracket_depth(b"f(a[{}])"), 3);
-        assert_eq!(bracket_depth(b"'((('"), 3, "strings count: it may only overcount");
-        assert_eq!(bracket_depth(b")))((("), 3);
-        assert!(guard_passes(&vec![b'('; MAX_BRACKET_DEPTH]));
-        assert!(!guard_passes(&vec![b'('; MAX_BRACKET_DEPTH + 1]));
-        assert!(guard_passes(&vec![b' '; MAX_OXC_BYTES]));
-        assert!(!guard_passes(&vec![b' '; MAX_OXC_BYTES + 1]));
+    fn openers_count_every_opener_and_no_closer() {
+        assert_eq!(openers(b"f(a[{}])"), 3);
+        assert_eq!(openers(b"'((('"), 3, "strings count: it may only overcount");
+        assert_eq!(openers(b"/*)))*/((("), 3, "closers never lower it");
+        assert!(oxc_stack(&vec![b'('; MAX_OPENERS]).is_some());
+        assert!(oxc_stack(&vec![b'('; MAX_OPENERS + 1]).is_none());
+        assert!(oxc_stack(&vec![b' '; MAX_OXC_BYTES]).is_some());
+        assert!(oxc_stack(&vec![b' '; MAX_OXC_BYTES + 1]).is_none());
+        assert_eq!(
+            oxc_stack(b"(x"),
+            Some(BASE_STACK + 2 * STACK_PER_BYTE + STACK_PER_OPENER)
+        );
     }
 
     #[test]

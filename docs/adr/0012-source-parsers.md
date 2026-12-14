@@ -43,8 +43,8 @@
 1. **JS/TS: `oxc_parser` with `oxc_semantic`, behind a guard.**
    - oxc parses a file only if all three hold:
      - **Size:** it is at most 256 KiB.
-     - **Stack:** the parse runs on a thread whose stack is at least *K* bytes per source byte. *K* is 1,536 in release builds and 6,144 in debug builds, 2.3 and 2.4 times the worst measured (658 and 2,518). The stack, not a token count, bounds recursion, so a shape nobody thought of is covered as long as its cost per byte is under *K*.
-     - **Time:** a byte scan finds bracket depth (`(`, `[`, `{`) of at most 1,000. This bounds the quadratic parenthesis case; it does not bound the stack.
+     - **Openers:** it holds at most 8,000 bytes `(`, `[` or `{`, counted everywhere. Nesting can never exceed that count, so no input can hide it. (B-07 first used a depth scan, which closers in a comment fooled: the #96 review.) This bounds the quadratic parenthesis case: 8,000 nested parentheses cost about 0.2 s. Of 68,169 corpus JS/TS files up to 256 KiB, 4 hold more; of the 2,620 that name a crypto API, the most is 6,317.
+     - **Stack:** the parse runs on a thread whose stack is at least 1 MiB + *K* per source byte + *P* per opener. Release: *K* 1,536 and *P* 3,072, over twice the worst measured (661 per byte, open generics; 1,459 per level, open tuples). Debug: *K* 6,144, *P* 40 KiB. The stack, not a token count, bounds recursion, so a shape nobody thought of is covered as long as its cost is under these.
    - **The bound is checked, not assumed.**
      - B-07's hostile test measures every shape's stack cost per byte on all three OSes, in both profiles, and fails if any is over *K* / 2.
      - The shapes are the spike's 31, plus one per recursive production of `oxc_parser` at the pinned version, read from its source.

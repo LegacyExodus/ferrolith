@@ -68,7 +68,10 @@ pub(crate) fn calls(src: &str, source_type: SourceType) -> Result<Found, NoTree>
         .with_build_nodes(true)
         .build(&ret.program)
         .semantic;
-    let r = Resolver { s: &semantic };
+    let r = Resolver {
+        s: &semantic,
+        budget: std::cell::Cell::new(MAX_VALUE_NODES),
+    };
     let mut calls = Vec::new();
     for node in semantic.nodes().iter() {
         if let AstKind::CallExpression(call) = node.kind()
@@ -104,7 +107,17 @@ type Resolved = (Origin, Option<Range<usize>>);
 
 struct Resolver<'s, 'a> {
     s: &'s Semantic<'a>,
+    /// Values left to read for the current argument ([`MAX_VALUE_NODES`]).
+    budget: std::cell::Cell<u32>,
 }
+
+/// The most values read for one argument. An algorithm object needs a few
+/// dozen; constants that each repeat the last one four times would
+/// otherwise grow 4^n.
+pub(crate) const MAX_VALUE_NODES: u32 = 256;
+
+/// The deepest destructuring pattern followed.
+const MAX_PATTERN_DEPTH: u32 = 64;
 
 fn span(s: Span) -> Range<usize> {
     s.start as usize..s.end as usize
@@ -145,6 +158,8 @@ impl<'a> Resolver<'_, 'a> {
                     .and_then(|(o, b)| Some((project(o, name)?, b)))
                 {
                     Some((o, b)) => (Some(o), b, None),
+                    // A receiver this file defines without the API is not the API.
+                    None if self.is_local(&m.object, name) => return None,
                     None => (None, None, Some((name, last_name(&m.object)))),
                 }
             }
@@ -163,7 +178,7 @@ impl<'a> Resolver<'_, 'a> {
                 // A bare distinctive name that does not resolve (a wrapper
                 // module's export, a parameter): inferred, as in the fallback.
                 // A function defined in this file is not: its own calls are found.
-                _ if !self.is_local_function(id) => (None, None, Some((id.name.as_str(), None))),
+                _ if !self.is_local(callee, "") => (None, None, Some((id.name.as_str(), None))),
                 _ => return None,
             },
             _ => return None,
@@ -228,7 +243,7 @@ impl<'a> Resolver<'_, 'a> {
                 let (o, b) = self.origin(&m.object, hops + 1)?;
                 Some((project(o, &static_string(&m.expression)?)?, b))
             }
-            Expression::CallExpression(c) if self.is_require_of_crypto(c) => {
+            Expression::CallExpression(c) if self.is_require_of_crypto(c) || self.is_builtin_crypto(c) => {
                 Some((Origin::NodeModule, Some(span(c.span))))
             }
             Expression::AwaitExpression(a) => match a.argument.get_inner_expression() {
@@ -241,17 +256,84 @@ impl<'a> Resolver<'_, 'a> {
         }
     }
 
-    /// Whether `id` names a function declared in this file.
-    fn is_local_function(&self, id: &oxc_ast::ast::IdentifierReference<'a>) -> bool {
-        id.reference_id
+    /// Whether `e` names something this file defines that is not the API:
+    /// a function or class, or a binding never written again whose value is
+    /// a function, a class, a literal, or an object whose `method` is its own
+    /// function (or absent, with no spread). `method` is empty for a bare call.
+    fn is_local(&self, e: &Expression<'a>, method: &str) -> bool {
+        let Expression::Identifier(id) = e.get_inner_expression() else {
+            return false;
+        };
+        let Some(sym) = id
+            .reference_id
             .get()
             .and_then(|r| self.s.scoping().get_reference(r).symbol_id())
-            .is_some_and(|sym| {
-                matches!(
-                    self.s.symbol_declaration(sym).kind(),
-                    AstKind::Function(_) | AstKind::Class(_)
-                )
-            })
+        else {
+            return false;
+        };
+        match self.s.symbol_declaration(sym).kind() {
+            AstKind::Function(_) | AstKind::Class(_) => true,
+            AstKind::VariableDeclarator(d) if !self.s.scoping().symbol_is_mutated(sym) => {
+                let (BindingPattern::BindingIdentifier(_), Some(init)) = (&d.id, &d.init) else {
+                    return false;
+                };
+                match init.get_inner_expression() {
+                    Expression::ArrowFunctionExpression(_)
+                    | Expression::FunctionExpression(_)
+                    | Expression::ClassExpression(_)
+                    | Expression::StringLiteral(_)
+                    | Expression::NumericLiteral(_)
+                    | Expression::TemplateLiteral(_)
+                    | Expression::ArrayExpression(_) => true,
+                    Expression::ObjectExpression(o) if !method.is_empty() => {
+                        let mut own = None;
+                        for p in &o.properties {
+                            match p {
+                                ObjectPropertyKind::SpreadProperty(_) => return false,
+                                ObjectPropertyKind::ObjectProperty(p) => {
+                                    if property_name(&p.key).as_deref() == Some(method) {
+                                        own = Some(matches!(
+                                            p.value.get_inner_expression(),
+                                            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
+                                        ));
+                                    }
+                                }
+                                ObjectPropertyKind::MethodProperty(m) => {
+                                    if property_name(&m.key).as_deref() == Some(method) {
+                                        own = Some(true);
+                                    }
+                                }
+                            }
+                        }
+                        own.unwrap_or(true)
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// `process.getBuiltinModule("crypto")` with `process` not bound in the file.
+    fn is_builtin_crypto(&self, c: &CallExpression<'a>) -> bool {
+        let Expression::StaticMemberExpression(m) = c.callee.get_inner_expression() else {
+            return false;
+        };
+        let Expression::Identifier(obj) = &m.object else {
+            return false;
+        };
+        let unbound = obj
+            .reference_id
+            .get()
+            .is_some_and(|r| self.s.scoping().get_reference(r).symbol_id().is_none());
+        obj.name == "process"
+            && unbound
+            && m.property.name == "getBuiltinModule"
+            && c.arguments
+                .first()
+                .and_then(Argument::as_expression)
+                .and_then(static_string)
+                .is_some_and(|n| is_crypto_module(&n))
     }
 
     /// `require("crypto")` with `require` not bound in the file.
@@ -305,7 +387,7 @@ impl<'a> Resolver<'_, 'a> {
                     return None;
                 }
                 let init = d.init.as_ref()?;
-                let path = path_to(&d.id, symbol, &mut Vec::new())?;
+                let path = path_to(&d.id, symbol, &mut Vec::new(), 0)?;
                 let (mut o, b) = self.origin(init, hops)?;
                 for key in path {
                     o = project(o, &key)?;
@@ -319,6 +401,7 @@ impl<'a> Resolver<'_, 'a> {
 
     /// An argument's value, as far as the bytes tell.
     fn argument(&self, a: &Argument<'a>) -> Arg {
+        self.budget.set(MAX_VALUE_NODES);
         match a.as_expression() {
             Some(e) => self.value(e, span(e.span()), 0),
             None => Arg::Unknown {
@@ -334,6 +417,10 @@ impl<'a> Resolver<'_, 'a> {
         let unknown = |reason| Arg::Unknown { reason, at: at.clone() };
         if hops > MAX_HOPS {
             return unknown(UnresolvedReason::DynamicValue);
+        }
+        match self.budget.get().checked_sub(1) {
+            Some(left) => self.budget.set(left),
+            None => return unknown(UnresolvedReason::LimitExceeded),
         }
         match e.get_inner_expression() {
             Expression::StringLiteral(s) => match s.value.as_str() {
@@ -416,17 +503,20 @@ impl<'a> Resolver<'_, 'a> {
 /// The keys from a pattern's root to the binding of `symbol`
 /// (`{ webcrypto: { subtle } }` gives `["webcrypto", "subtle"]`). Array
 /// patterns and computed keys are not followed.
-fn path_to(p: &BindingPattern<'_>, symbol: SymbolId, keys: &mut Vec<String>) -> Option<Vec<String>> {
+fn path_to(p: &BindingPattern<'_>, symbol: SymbolId, keys: &mut Vec<String>, depth: u32) -> Option<Vec<String>> {
+    if depth > MAX_PATTERN_DEPTH {
+        return None;
+    }
     match p {
         BindingPattern::BindingIdentifier(b) => (b.symbol_id.get() == Some(symbol)).then(|| keys.clone()),
-        BindingPattern::AssignmentPattern(a) => path_to(&a.left, symbol, keys),
+        BindingPattern::AssignmentPattern(a) => path_to(&a.left, symbol, keys, depth + 1),
         BindingPattern::ObjectPattern(o) => {
             for prop in &o.properties {
                 let Some(k) = property_name(&prop.key) else {
                     continue;
                 };
                 keys.push(k);
-                if let Some(found) = path_to(&prop.value, symbol, keys) {
+                if let Some(found) = path_to(&prop.value, symbol, keys, depth + 1) {
                     return Some(found);
                 }
                 keys.pop();

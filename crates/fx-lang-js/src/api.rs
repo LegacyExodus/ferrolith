@@ -176,9 +176,10 @@ pub(crate) const SUBTLE: &[Func] = &[
     web("deriveKey", 0, None, Some(2)),
     web("wrapKey", 3, None, None),
     web("unwrapKey", 3, None, Some(4)),
-    web("encapsulateKey", 0, Some(Ke), None),
+    // `sharedKeyAlgorithm` is the third and fourth argument (WICG modern algorithms).
+    web("encapsulateKey", 0, Some(Ke), Some(2)),
     web("encapsulateBits", 0, Some(Ke), None),
-    web("decapsulateKey", 0, Some(Ke), None),
+    web("decapsulateKey", 0, Some(Ke), Some(3)),
     web("decapsulateBits", 0, Some(Ke), None),
 ];
 
@@ -286,14 +287,29 @@ pub(crate) fn cipher(name: &str) -> Mapped {
         "des" | "des-cbc" | "des-ecb" | "des-cfb" | "des-ofb" | "des-cfb1" | "des-cfb8" => {
             sym("des", mode_name(l.strip_prefix("des-").unwrap_or("cbc")))
         }
-        _ if l.starts_with("des-ede") || l == "des3" => {
+        // OpenSSL's aliases: `des3` is DES-EDE3-CBC; `des3-wrap` is the CMS key wrap.
+        "des3" => sym("3des", Some("cbc")),
+        "des3-wrap" | "smime-alg-cms3deswrap" => sym("3des", Some("kw")),
+        _ if l.starts_with("des-ede") => {
             let mode = l.rsplit_once('-').map_or("ecb", |(_, m)| m);
             sym("3des", mode_name(if mode.starts_with("ede") { "ecb" } else { mode }))
         }
         _ if l == "bf" || l == "blowfish" || l.starts_with("bf-") => {
             sym("blowfish", mode_name(l.strip_prefix("bf-").unwrap_or("cbc")))
         }
-        _ if l == "rc2" || l.starts_with("rc2-") => sym("rc2", mode_name(l.rsplit('-').next().unwrap_or("cbc"))),
+        // rc2[-<bits>][-<mode>]: CBC when no mode is named (`rc2-40` is RC2-40-CBC).
+        _ if l == "rc2" || l.starts_with("rc2-") => {
+            let mut rest = l.strip_prefix("rc2").unwrap_or("").trim_start_matches('-');
+            let bits = ["40", "64", "128"]
+                .into_iter()
+                .find(|b| rest == *b || rest.starts_with(&format!("{b}-")));
+            if let Some(b) = bits {
+                rest = rest[b.len()..].trim_start_matches('-');
+            }
+            let mut m = sym("rc2", if rest.is_empty() { Some("cbc") } else { mode_name(rest) });
+            m.key_bits = bits.and_then(|b| b.parse().ok());
+            m
+        }
         _ if l == "rc4" || l.starts_with("rc4-") => sym("rc4", None),
         "chacha20" => sym("chacha20", None),
         "chacha20-poly1305" => sym("chacha20-poly1305", Some("aead")),
@@ -474,8 +490,7 @@ pub(crate) fn webcrypto(name: &str) -> Option<Web> {
         "sha3-256" => Id("sha3-256", Hash),
         "sha3-384" => Id("sha3-384", Hash),
         "sha3-512" => Id("sha3-512", Hash),
-        "cshake128" => Id("shake128", Hash),
-        "cshake256" => Id("shake256", Hash),
+        // cSHAKE is not SHAKE (SP 800-185): no registry id, listed by name.
         "hkdf" => Id("hkdf", Kdf),
         "pbkdf2" => Id("pbkdf2", Kdf),
         "argon2d" => Id("argon2d", Kdf),
@@ -553,7 +568,13 @@ mod tests {
         assert_eq!(c("aes-256-wrap"), (Some("aes-256"), Some("kw")));
         assert_eq!(c("des-ede3-cbc"), (Some("3des"), Some("cbc")));
         assert_eq!(c("des-ede3"), (Some("3des"), Some("ecb")));
-        assert_eq!(c("des3"), (Some("3des"), Some("ecb")));
+        // Node 24 `crypto.getCipherInfo` (OpenSSL's aliases, the #96 review).
+        assert_eq!(c("des3"), (Some("3des"), Some("cbc")));
+        assert_eq!(c("des3-wrap"), (Some("3des"), Some("kw")));
+        assert_eq!(c("rc2"), (Some("rc2"), Some("cbc")));
+        assert_eq!(c("rc2-64"), (Some("rc2"), Some("cbc")));
+        assert_eq!(cipher("rc2-64").key_bits, Some(64));
+        assert_eq!(c("rc2-ecb"), (Some("rc2"), Some("ecb")));
         assert_eq!(c("des-cbc"), (Some("des"), Some("cbc")));
         assert_eq!(c("bf-cbc"), (Some("blowfish"), Some("cbc")));
         assert_eq!(c("rc4"), (Some("rc4"), None));
@@ -610,7 +631,6 @@ mod tests {
             "sha-1",
             "ml-kem-1024",
             "argon2id",
-            "cshake256",
             "kmac128",
             "x25519",
             "slh-dsa-sha2-128s",

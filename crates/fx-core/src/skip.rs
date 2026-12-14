@@ -89,7 +89,8 @@ pub struct SkipRecord {
     pub outcome: Outcome,
     /// Why.
     pub reason: SkipReason,
-    /// The extractor that stopped, for `partial` records.
+    /// The extractor that wrote the record: the one that stopped, for
+    /// `partial` records; the one that fell back, for `parser-fallback`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extractor: Option<ExtractorId>,
 }

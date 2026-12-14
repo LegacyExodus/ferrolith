@@ -1,9 +1,10 @@
 # Named (renamed), namespace and default imports of `node:crypto` and
-# `crypto`; a computed member with a template key. All proven.
+# `crypto`; a computed member with a template key. `RSA-SHA256` only hints
+# at the key (OpenSSL reads it as SHA-256), so its algorithm is inferred.
 facts = [
   { line = 4, symbol = "createHash", confidence = "proven", algorithm = "md5", role = "hash", name = "md5", provider = "node:crypto" },
   { line = 5, symbol = "createCipheriv", confidence = "proven", algorithm = "aes-256", role = "symmetric-encryption", name = "aes-256-cbc", mode = "cbc", provider = "node:crypto" },
-  { line = 6, symbol = "createSign", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "RSA-SHA256", hash = "sha-256", provider = "node:crypto" },
+  { line = 6, symbol = "createSign", confidence = "inferred", algorithm = "rsa", role = "digital-signature", name = "RSA-SHA256", hash = "sha-256", provider = "node:crypto" },
   { line = 7, symbol = "createHmac", confidence = "proven", algorithm = "hmac", role = "mac", name = "sha1", hash = "sha-1", provider = "node:crypto" },
   { line = 8, symbol = "createHash", confidence = "proven", algorithm = "sha-512", role = "hash", name = "sha512", provider = "node:crypto" },
 ]

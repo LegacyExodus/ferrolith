@@ -325,6 +325,15 @@ impl Call {
                     return;
                 }
                 let mut x = self.mapped(m, text, at, *via, c);
+                if names == Names::Signature
+                    && let Some(id) = m.id
+                {
+                    // `RSA-SHA256` names a digest to OpenSSL; the key decides
+                    // the algorithm (an EC key signs under it too). The prefix
+                    // is a strong hint, not proof.
+                    x.algorithm = Resolved::known(alg(id), Via::Heuristic, Confidence::Inferred).expect("valid");
+                    x.confidence = Confidence::Inferred;
+                }
                 if names == Names::EcdhCurve
                     && let Err(other) = api::curve(text)
                 {
@@ -537,17 +546,24 @@ impl Call {
                 }
                 x
             }
-            Web::Hmac => self.mapped(
-                Mapped {
-                    id: Some("hmac"),
-                    role: Some(Role::Mac),
-                    ..Mapped::default()
-                },
-                name,
-                at,
-                via,
-                c,
-            ),
+            Web::Hmac => {
+                let mut x = self.mapped(
+                    Mapped {
+                        id: Some("hmac"),
+                        role: Some(Role::Mac),
+                        ..Mapped::default()
+                    },
+                    name,
+                    at,
+                    via,
+                    c,
+                );
+                // `HmacKeyGenParams.length` sizes the key; elsewhere it truncates.
+                if keygen && let Some(bits) = prop("length") {
+                    x.params.insert(param("key-bits"), self.int_param(Some(bits)));
+                }
+                x
+            }
         };
         if let Some(h) = prop("hash") {
             // `hash: "SHA-256"` or `hash: { name: "SHA-256" }`.
@@ -655,7 +671,7 @@ impl Call {
     }
 }
 
-/// WebCrypto's digest names (`SHA-256`), and Node's as a courtesy.
+/// A WebCrypto digest name (`SHA-256`) as its registry id.
 fn web_digest(name: &str) -> Option<&'static str> {
     match api::webcrypto(name) {
         Some(Web::Id(id, Role::Hash)) => Some(id),

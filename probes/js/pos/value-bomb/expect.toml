@@ -1,0 +1,5 @@
+# 598 bytes whose constants each repeat the last four times: 4^16 values
+# unbounded (the #96 review). The per-argument budget ends it at once.
+facts = [
+  { line = 18, symbol = "subtle.digest", confidence = "unresolved", reason = "unsupported-syntax", role = "hash", provider = "webcrypto" },
+]

@@ -15,8 +15,10 @@ JavaScript and TypeScript source: calls to `node:crypto` and WebCrypto's `Subtle
 
 **The guard** (ADR-0012), all three:
 - size at most 256 KiB;
-- byte-scan bracket depth at most 1,000 (oxc's nested parentheses cost time quadratic in depth);
-- a stack of `BASE_STACK` + `STACK_PER_BYTE` × size. The extractor states it (`Extractor::stack_bytes`); the pipeline runs the file on a thread that size. `extract` starts no thread.
+- at most 8,000 opening brackets, counted everywhere: nesting never exceeds the count, so comments and strings cannot hide it (oxc's nested parentheses cost time quadratic in depth; 8,000 cost about 0.2 s);
+- a stack of `BASE_STACK` + `STACK_PER_BYTE` × size + `STACK_PER_OPENER` × openers. The extractor states it (`Extractor::stack_bytes`); the pipeline runs the file on a thread that size. `extract` starts no thread.
+
+A value is read through at most 256 constants and object properties per argument, so constants that repeat each other cannot grow without bound.
 
 ## What resolves (oxc)
 
@@ -46,12 +48,13 @@ One `crypto-use` per algorithm a call states, at the argument that states it (th
 
 ## Evidence
 
-- `probes/js/`: 11 positive and 3 negative probes, every field of every fact stated (`tests/probes.rs`).
-- Node.js (57,248 files, 2026-12-14): 4 files to the fallback, 0 contract violations; `fx scan` 5.6 s against 5.2 s for `main`, warm, 16 threads, one run each.
-- `tests/hostile.rs`: 56 shapes (the spike's 41 for JS/TS, plus 15 recursive constructs without brackets) at the largest size the guard admits, on half the stack the extractor asks for. `measure` (ignored) re-runs each in a child process and bisects its smallest stack. Release, 2026-12-13: bracketed nesting costs at most 1,445 B per level (`ts-tuple-open`; the guard caps it at 1,000 levels, under `BASE_STACK` / 2), other recursion at most 661 B per source byte (`ts-gen-open`, under `STACK_PER_BYTE` / 2). The suite first failed on a 1 MiB base, which is why the base is 4 MiB.
+- `probes/js/`: 13 positive and 4 negative probes, every field of every fact stated (`tests/probes.rs`); `api-review`, `value-bomb` and `local-lookalikes` reproduce the #96 review's findings.
+- Node.js (57,248 files, 2026-12-14): 3,154 facts through oxc, 3 through the fallback (4 files), 0 contract violations. `fx scan`, warm, 16 threads, against `main`: 5.6 s vs 5.2 s, and 8.7 s vs 7.6 s in a busier hour (+7 % to +15 %; one pair each).
+- `tests/hostile.rs`: 58 shapes (the spike's 41 for JS/TS, 15 recursive constructs without brackets, the #96 review's 2 bypasses) at the largest size the guard admits, on half the stack the extractor asks for; passes in both profiles. `measure` (ignored) re-runs each in a child process and bisects its smallest stack. Release, 2026-12-14: bracketed nesting costs at most 1,459 B per level (`ts-tuple-open`, 8,000 levels), other recursion at most 661 B per source byte (`ts-gen-open`).
 
 ## Not covered yet
 
 - `tls`/`https` options (`ciphers`, `ecdhCurve`, `minVersion`), key objects (`createPrivateKey`), and npm libraries (`node-forge`, `jose`, `@noble/*`).
-- Values from other files.
+- Values from other files, TypeScript `enum` members, and properties of a constant object (`ALGS.H`): a property can be written after the object is made.
+- Node's hybrid KEMs (`MLKEM768-P256`, `MLKEM768-X25519`, `MLKEM1024-P384`) are listed by name: they are CFRG hybrid KEMs, not the TLS groups the registry's hybrid ids name.
 - Not verified: the hostile suite on Linux and macOS (CI runs it); a corpus finding diff checked by hand; mutation testing of this crate; the stack per byte of each shape in debug builds (the suite proves the bound, not the margin).

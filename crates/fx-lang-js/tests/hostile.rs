@@ -1,12 +1,13 @@
 //! The hostile suite (ADR-0012, QUEUE B-07): every shape that makes a
 //! recursive-descent parser recurse, at the largest size the guard lets oxc
-//! read, on **half** the stack the extractor asks for. A shape whose stack
-//! cost per byte reached half of `STACK_PER_BYTE` would overflow here: the
-//! thread is named after the shape, so the abort names it.
+//! read, on **half** the stack the extractor asks for. A shape whose cost
+//! reached half of `STACK_PER_BYTE` per byte plus `STACK_PER_OPENER` per
+//! opening bracket would overflow here: the thread is named after the
+//! shape, so the abort names it.
 //!
-//! Shapes: the parser spike's 31 for JavaScript and TypeScript, plus one per
-//! recursive construct they missed. Bracketed nesting is bounded by the
-//! guard's depth cap; the shapes that matter recurse without a bracket.
+//! Shapes: the parser spike's 41 for JavaScript and TypeScript, 15
+//! recursive constructs without brackets they missed, and the #96 review's
+//! two bypasses (closers in a comment).
 
 use fx_core::{ExtractError, Extractor, FactSink, FileInput, Limits, PathClass, RelPath};
 use fx_lang_js::JsSource;
@@ -95,6 +96,13 @@ const SHAPES: &[Shape] = &[
         format!("type T={}D", rep("A extends infer U extends B?C:", n))
     }),
     ("ts-namespace", "ts", |n| format!("namespace A{}", rep(".B", n)) + "{}"),
+    // The #96 review's bypasses: closers in a comment beside real nesting.
+    ("bypass-parens", "js", |n| {
+        format!("/*{}*/x={}1{}", rep(")", n), rep("(", n), rep(")", n))
+    }),
+    ("bypass-tuple", "ts", |n| {
+        format!("/*{}*/type T={}", rep("]", n), rep("[", n))
+    }),
 ];
 
 /// The file for `shape` at `n`.
@@ -234,6 +242,13 @@ fn one_byte_more_is_the_fallback() {
     assert!(stack_for(&path, &at_cap) > 0);
     assert_eq!(stack_for(&path, &over), 0);
     let deep = |d: usize| format!("x={}1{}", "(".repeat(d), ")".repeat(d)).into_bytes();
-    assert!(stack_for(&path, &deep(fx_lang_js::MAX_BRACKET_DEPTH)) > 0);
-    assert_eq!(stack_for(&path, &deep(fx_lang_js::MAX_BRACKET_DEPTH + 1)), 0);
+    assert!(stack_for(&path, &deep(fx_lang_js::MAX_OPENERS)) > 0);
+    assert_eq!(stack_for(&path, &deep(fx_lang_js::MAX_OPENERS + 1)), 0);
+    // Closers in a comment cannot hide nesting (the #96 review's bypass).
+    let hidden = format!(
+        "/*{}*/x={}1",
+        ")".repeat(80_000),
+        "(".repeat(fx_lang_js::MAX_OPENERS + 1)
+    );
+    assert_eq!(stack_for(&path, hidden.as_bytes()), 0);
 }
