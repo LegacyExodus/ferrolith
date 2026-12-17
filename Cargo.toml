@@ -37,7 +37,7 @@ unicode-normalization = "0.1.25"
 # bindings, already in Cargo.lock through anstyle and winapi-util. And winapi-util
 # (BurntSushi): safe GetFileInformationByHandle, the fallback where a file system
 # refuses FileIdInfo.
-windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Storage_FileSystem"] }
 winapi-util = "0.1.11"
 # The fx command line only (ARCHITECTURE §3): arguments, and colour that
 # anstream strips when stdout is not a terminal or NO_COLOR is set.
