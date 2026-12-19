@@ -96,6 +96,7 @@ fn the_report_digest_is_the_same_at_one_and_four_threads() {
             ("config-openssl", 3),
             ("config-ssh", 3),
             ("config-strongswan", 2),
+            ("config-java-security", 2),
             ("x509-cert", 5),
             ("x509-key", 5),
             ("lang-js", 3),

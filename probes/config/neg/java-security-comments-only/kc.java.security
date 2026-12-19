@@ -1,0 +1,10 @@
+# Comments and non-algorithm operational properties only.
+! jdk.tls.namedGroups = "x25519, secp256r1"
+# jdk.tls.disabledAlgorithms=SSLv3, TLSv1
+# securerandom.drbg.config=Hash_DRBG,SHA-256,128,none
+# keystore.type=jks
+networkaddress.cache.ttl=30
+networkaddress.cache.negative.ttl=10
+ocsp.enable=true
+jdk.tls.alpnCharset=ISO_8859_1
+security.overridePropertiesFile=true
