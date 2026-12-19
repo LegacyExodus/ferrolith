@@ -6,6 +6,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call: # release.yml runs these checks on a tag
 
 permissions:
   contents: read

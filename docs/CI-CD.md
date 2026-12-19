@@ -71,7 +71,7 @@ GitHub Actions. Every gate in [HARNESS.md](HARNESS.md) has a job here. Action ve
 ## 6. Release (CD)
 
 1. The owner decides to release. Version bump PR: `CHANGELOG.md` and **`RULES-CHANGELOG.md`** (every rule added, changed or retired, with the effect on finding ids).
-2. Tag `vX.Y.Z` on `main` → `release.yml` builds, checks and creates a **draft** release. It refuses a tag that differs from `Cargo.toml`'s version, or a version with no section in `CHANGELOG.md`.
+2. Tag `vX.Y.Z` on `main` → `release.yml` runs every check of `ci.yml`, builds, and creates a **draft** release. It refuses a tag that is not on `main` or differs from `Cargo.toml`'s version, and a version with no text in `CHANGELOG.md`.
    - **Targets:** Linux x86-64 and ARM64 (static, musl), Windows x86-64 (static C runtime), macOS on Apple silicon. Intel Macs: not built.
    - **Each binary** must link nothing beyond the operating system, name no path of the build machine, and pass the `determinism` scans. The four must give the same bytes as each other.
    - **D10:** the Linux binary is built a second time in another folder, and must be identical. The other targets are not compared yet.

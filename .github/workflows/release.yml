@@ -30,6 +30,11 @@ defaults:
     shell: bash
 
 jobs:
+  checks:
+    # ci.yml does not run on tags, so a release runs every one of its checks.
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
   version:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -37,6 +42,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
       - id: v
         env:
           REF_TYPE: ${{ github.ref_type }}
@@ -46,7 +52,9 @@ jobs:
           [ -n "$version" ] || { echo "no version in Cargo.toml"; exit 1; }
           if [ "$REF_TYPE" = tag ]; then
             [ "$REF_NAME" = "v$version" ] || { echo "tag $REF_NAME, but Cargo.toml says $version"; exit 1; }
-            grep -qxF "## $version" CHANGELOG.md || { echo "CHANGELOG.md has no section '## $version'"; exit 1; }
+            git merge-base --is-ancestor HEAD origin/main || { echo "tag $REF_NAME is not on main"; exit 1; }
+            awk -v h="## $version" '$0 == h {on = 1; next} /^## / {on = 0} on' CHANGELOG.md | grep '[^[:space:]]' > /dev/null \
+              || { echo "CHANGELOG.md has no text under '## $version'"; exit 1; }
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -98,7 +106,7 @@ jobs:
           esac
           # Without the zero bytes, MSVC's UTF-16 strings read like the others.
           export LC_ALL=C # else macOS's tr refuses binary input
-          if tr -d '\000' < "$FX" | grep -aoE '(/home/runner|/Users/runner|[A-Z]:\\a\\|runneradmin)[^"[:cntrl:]]{0,60}' | sort -u | head -5 | grep .; then
+          if tr -d '\000' < "$FX" | grep -aoiE '(/home/runner|/Users/runner|[A-Z]:[\\/]a[\\/]|runneradmin|runner~1)[^"[:cntrl:]]{0,60}' | sort -u | head -5 | grep .; then
             echo "the binary holds paths of the build machine"; exit 1
           fi
       - name: The shipped binary works, the same on every platform
@@ -180,7 +188,7 @@ jobs:
 
   draft:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [version, reproduce, bundle]
+    needs: [checks, version, reproduce, bundle]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -194,17 +202,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: release, path: assets }
-      # GitHub attests for public repositories only on this plan. The draft says which it is.
-      - if: github.event.repository.visibility == 'public'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with: { subject-checksums: assets/SHA256SUMS }
-      - env:
+      # Everything that can fail comes before the attestation, which is public for good.
+      - name: The files are whole, and the notes are written
+        env:
           VISIBILITY: ${{ github.event.repository.visibility }}
         run: |
+          (cd assets && [ "$(ls | wc -l)" -eq 10 ] && [ "$(wc -l < SHA256SUMS)" -eq 9 ] && sha256sum --check --strict SHA256SUMS)
           awk -v h="## $VERSION" '$0 == h {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
           if [ "$VISIBILITY" = public ]; then
             printf '\nVerify a download: `gh attestation verify <file> --repo %s`, and `sha256sum --check SHA256SUMS`.\n' "$GITHUB_REPOSITORY" >> notes.md
           else
             printf '\n**Not attested:** the repository was %s when this was built. Checksums only: `sha256sum --check SHA256SUMS`.\n' "$VISIBILITY" >> notes.md
           fi
+      # GitHub attests for public repositories only on this plan. The draft says which it is.
+      - if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-checksums: assets/SHA256SUMS }
+      - run: |
           gh release create "v$VERSION" --draft --verify-tag --title "Ferrolith $VERSION" --notes-file notes.md assets/*

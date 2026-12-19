@@ -74,7 +74,8 @@ for (const p of third) {
   const dir = path.dirname(p.manifest_path);
   const files = licenceFiles(dir);
   for (const f of files) note(`${p.name} ${p.version}`, f, fs.readFileSync(path.join(dir, f), "utf8"));
-  if (files.some((f) => !f.includes("/"))) continue;
+  // A NOTICE or a COPYRIGHT file alone is not a licence.
+  if (files.some((f) => !f.includes("/") && /^(licen[cs]es?|copying|unlicense)([-_.]|$)/i.test(f))) continue;
   const kept = KEPT.find((k) => k.name.test(p.name)) ?? die(`${key(p)} (${p.license}) carries no licence text; add it to release/licences/`);
   if (kept.version !== p.version) die(`${key(p)}: release/licences/${kept.file} was checked at ${kept.version}`);
   note(`${p.name} ${p.version}`, `upstream LICENSE`, fs.readFileSync(`release/licences/${kept.file}`, "utf8"));
