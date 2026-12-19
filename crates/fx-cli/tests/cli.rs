@@ -88,6 +88,8 @@ fn the_report_digest_is_the_same_at_one_and_four_threads() {
             ("deps-pylock", 3),
             ("deps-pipfile", 3),
             ("deps-requirements", 3),
+            ("deps-pnpm", 4),
+            ("deps-yarn", 4),
             ("config-nginx", 3),
             ("config-apache", 3),
             ("config-haproxy", 3),
