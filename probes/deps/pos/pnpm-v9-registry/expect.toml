@@ -1,0 +1,6 @@
+# pnpm 9 (lockfile 9.0): one fact per packages key, name@version; peers live in snapshots. Importers are the project itself.
+facts = [
+  { ecosystem = "npm", name = "@peculiar/x509", version = "1.12.3", line = 16 },
+  { ecosystem = "npm", name = "react-dom", version = "18.3.1", line = 19 },
+  { ecosystem = "npm", name = "react", version = "18.3.1", line = 22 },
+]

@@ -1,0 +1,4 @@
+# The #99 review: an npm: alias with no range installs the package it names.
+facts = [
+  { ecosystem = "npm", name = "@peculiar/x509", version = "1.9.7", line = 5 },
+]

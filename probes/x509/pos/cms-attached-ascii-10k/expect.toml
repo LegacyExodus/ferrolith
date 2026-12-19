@@ -1,0 +1,11 @@
+# The #98 review: openssl cms -sign -nodetach -binary -outform DER over a
+# 10,241-byte ASCII file. The first 0x00 is at byte 10,325, past the 8 KiB
+# sniff, so intake took it for text until DER covering the whole file was
+# made binary. openssl x509 -text on the signer: EC P-256, ecdsa-with-SHA256,
+# CA, self-signed.
+facts = [
+  { kind = "certificate", line = 0, format = "der", not_before = "2026-12-19T08:32:21Z", not_after = "2026-12-21T08:32:21Z", ca = true, self_issued = true, version = 3, self_signed = true },
+  { kind = "use", line = 0, field = "signature", algorithm = "ecdsa-p256", role = "digital-signature", own_key = true },
+  { kind = "use", line = 0, field = "signature", algorithm = "sha-256", role = "hash" },
+  { kind = "use", line = 0, field = "subject-public-key", algorithm = "ecdsa-p256", role = "digital-signature", inferred = true },
+]

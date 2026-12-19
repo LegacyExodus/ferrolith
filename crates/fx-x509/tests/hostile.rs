@@ -613,6 +613,78 @@ fn a_curve_the_registry_lacks_is_a_generic_id_with_its_oid() {
     );
 }
 
+/// A PKCS #7 bundle walked as BER (B-01c): nested indefinite lengths cost
+/// budget and never recurse; a broken certificate in a bundle is listed and
+/// the others are still read.
+#[test]
+fn bundles_spend_the_budget_and_keep_their_good_certificates() {
+    let depth = 200_000;
+    let mut der = vec![
+        0x30, 0x80, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02,
+    ];
+    der.extend([0xa0, 0x80].repeat(depth));
+    der.extend([0, 0].repeat(depth + 1));
+    assert_eq!(
+        run("deep.der", &der, &LIMITS),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+    let roomy = Limits {
+        max_bytes: 1 << 20,
+        max_depth: 64,
+        max_nodes: 10_000_000,
+    };
+    assert_eq!(
+        run("deep.der", &der, &roomy),
+        Err(ExtractError::Malformed { at: 0 }),
+        "no SignedData inside"
+    );
+    let mut p7b = probe("p7b-der/chain.p7b");
+    assert_eq!(kinds(&run("chain.der", &p7b, &LIMITS).expect("reads")), (2, 6));
+    // The leaf: [0] certificates opens at 41, the leaf at 45, its TBSCertificate at 49.
+    assert_eq!(
+        (&p7b[41..43], &p7b[45..47], p7b[49]),
+        (&[0xa0, 0x82][..], &[0x30, 0x82][..], 0x30)
+    );
+    p7b[49] = 0x31;
+    let path = RelPath::new("chain.der").expect("a valid path");
+    let file = FileInput::binary(&path, PathClass::Prod, &p7b);
+    let mut sink = FactSink::new(&file);
+    assert_eq!(
+        X509Cert.extract(&mut sink, &LIMITS),
+        Err(ExtractError::Malformed { at: 0 })
+    );
+    assert_eq!(
+        kinds(&sink.finish().expect("valid facts")),
+        (1, 3),
+        "the root is still read"
+    );
+    // A byte after the bundle: both certificates read, the file listed.
+    let mut tail = probe("p7b-der/chain.p7b");
+    tail.push(0);
+    let path = RelPath::new("chain.der").expect("a valid path");
+    let file = FileInput::binary(&path, PathClass::Prod, &tail);
+    let mut sink = FactSink::new(&file);
+    assert_eq!(
+        X509Cert.extract(&mut sink, &LIMITS),
+        Err(ExtractError::Malformed { at: 0 })
+    );
+    assert_eq!(kinds(&sink.finish().expect("valid facts")), (2, 6));
+}
+
+/// Every certificate of a PEM bundle sits at the whole block, BEGIN to END
+/// line, as a certificate block does (B-01c).
+#[test]
+fn pem_bundle_facts_span_the_block() {
+    let raw = probe("p7b-pem/chain.pem");
+    let end = raw.len() - usize::from(raw.ends_with(b"\n"));
+    assert!(raw[..end].ends_with(b"-----END PKCS7-----"));
+    let facts = run("chain.pem", &raw, &LIMITS).expect("reads");
+    assert_eq!(facts.len(), 8);
+    for f in &facts {
+        assert_eq!((f.span.start, f.span.end), (0, u64::try_from(end).expect("fits")));
+    }
+}
+
 proptest! {
     #[test]
     fn arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512), pem in any::<bool>()) {
@@ -633,6 +705,14 @@ proptest! {
     #[test]
     fn mutated_certificates_never_panic(at in any::<usize>(), byte in any::<u8>(), cut in any::<bool>()) {
         let mut der = probe("der-file/root.der");
+        let i = at % der.len();
+        if cut { der.truncate(i.max(2)) } else { der[i] = byte }
+        let first = run("a.der", &der, &LIMITS);
+        prop_assert_eq!(run("a.der", &der, &LIMITS), first);
+    }
+    #[test]
+    fn mutated_bundles_never_panic(at in any::<usize>(), byte in any::<u8>(), cut in any::<bool>(), ber in any::<bool>()) {
+        let mut der = probe(if ber { "cms-ber-signed/signed.cms" } else { "p7b-der/chain.p7b" });
         let i = at % der.len();
         if cut { der.truncate(i.max(2)) } else { der[i] = byte }
         let first = run("a.der", &der, &LIMITS);

@@ -43,7 +43,7 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
         };
         let Ok(rel_path) = RelPath::new(&rel) else { continue };
         let Ok(raw) = std::fs::read(&path) else { continue };
-        let file = if raw[..raw.len().min(8192)].contains(&0) {
+        let file = if !fx_intake::is_text(&raw) {
             FileInput::binary(&rel_path, PathClass::Prod, &raw)
         } else {
             FileInput::text(&rel_path, PathClass::Prod, &raw)

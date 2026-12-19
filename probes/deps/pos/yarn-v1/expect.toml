@@ -1,0 +1,9 @@
+# yarn 1: one fact per entry, at its header; an npm: alias installs the aliased package; git and a local archive are read.
+facts = [
+  { ecosystem = "npm", name = "@peculiar/asn1-schema", version = "2.3.13", line = 5 },
+  { ecosystem = "npm", name = "asn1js", version = "3.0.5", line = 12 },
+  { ecosystem = "npm", name = "crypto-js", version = "3.3.0", line = 16 },
+  { ecosystem = "npm", name = "node-forge", version = "1.3.1", line = 20 },
+  { ecosystem = "npm", name = "sjcl", version = "1.0.8", line = 24 },
+  { ecosystem = "npm", name = "vendored-crypto", version = "2.0.0", line = 28 },
+]

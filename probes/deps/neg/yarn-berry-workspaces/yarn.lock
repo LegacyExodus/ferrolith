@@ -1,0 +1,28 @@
+__metadata:
+  version: 8
+  cacheKey: 10c0
+
+"app@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "app@workspace:."
+  dependencies:
+    crypto-utils: "workspace:^"
+  linkType: soft
+
+"crypto-utils@workspace:^, crypto-utils@workspace:packages/crypto-utils":
+  version: 0.0.0-use.local
+  resolution: "crypto-utils@workspace:packages/crypto-utils"
+  linkType: soft
+
+"keys@link:../keys::locator=app%40workspace%3A.":
+  version: 0.0.0-use.local
+  resolution: "keys@link:../keys::locator=app%40workspace%3A."
+  linkType: soft
+
+"shared@portal:../shared::locator=app%40workspace%3A.":
+  version: 0.0.0-use.local
+  resolution: "shared@portal:../shared::locator=app%40workspace%3A."
+
+"vendored@file:./vendored::locator=app%40workspace%3A.":
+  version: 1.0.0
+  resolution: "vendored@file:./vendored#./vendored::hash=0a1b2c&locator=app%40workspace%3A."
