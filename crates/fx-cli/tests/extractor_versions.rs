@@ -246,7 +246,7 @@ const PINS: &[(&str, u32, &str)] = &[
     (
         "lang-python",
         2,
-        "573bf5c57f1b5529351460a7d74307f5076d92c9a4fa1f2fd58e9c501e489b39",
+        "09aca65c08af9ac96af525a61d009014834aab99c705279f77275712e9535479",
     ),
 ];
 
