@@ -1,0 +1,20 @@
+# The #96 review, checked against Node 24 (getCipherInfo, createSign with an
+# EC key) and Node's lib/internal/crypto: OpenSSL's cipher aliases; a
+# signature name only hints at the key; cSHAKE is not SHAKE; the KEM's
+# shared key; HMAC `length` sizes a key only when generating one, in
+# WebCrypto and in Node's generateKey (lib/internal/crypto/keygen.js).
+facts = [
+  { line = 2, symbol = "createCipheriv", confidence = "proven", algorithm = "3des", role = "symmetric-encryption", name = "des3", mode = "cbc", provider = "node:crypto" },
+  { line = 3, symbol = "createCipheriv", confidence = "proven", algorithm = "rc2", role = "symmetric-encryption", name = "rc2-40", mode = "cbc", key_bits = 40, provider = "node:crypto" },
+  { line = 4, symbol = "createCipheriv", confidence = "proven", algorithm = "3des", role = "symmetric-encryption", name = "des3-wrap", mode = "kw", provider = "node:crypto" },
+  { line = 5, symbol = "createSign", confidence = "inferred", algorithm = "rsa", role = "digital-signature", name = "RSA-SHA256", hash = "sha-256", provider = "node:crypto" },
+  { line = 6, symbol = "subtle.digest", confidence = "unresolved", reason = "unsupported-syntax", role = "hash", name = "cSHAKE128", provider = "webcrypto" },
+  { line = 7, symbol = "subtle.encapsulateKey", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AES-GCM", mode = "gcm", unknown = ["key-bits"], provider = "webcrypto" },
+  { line = 7, symbol = "subtle.encapsulateKey", confidence = "proven", algorithm = "ml-kem-768", role = "key-establishment", name = "ML-KEM-768", provider = "webcrypto" },
+  { line = 8, symbol = "subtle.generateKey", confidence = "proven", algorithm = "hmac", role = "mac", name = "HMAC", hash = "sha-512", key_bits = 512, provider = "webcrypto" },
+  { line = 9, symbol = "subtle.sign", confidence = "proven", algorithm = "hmac", role = "mac", name = "HMAC", provider = "webcrypto" },
+  { line = 10, symbol = "generateKey", confidence = "proven", algorithm = "hmac", role = "mac", name = "hmac", key_bits = 256, provider = "node:crypto" },
+  { line = 11, symbol = "generateKeySync", confidence = "proven", algorithm = "hmac", role = "mac", name = "hmac", unknown = ["key-bits"], provider = "node:crypto" },
+  { line = 12, symbol = "generateKeySync", confidence = "proven", algorithm = "aes-192", role = "symmetric-encryption", name = "aes", provider = "node:crypto" },
+  { line = 13, symbol = "generateKey", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "aes", unknown = ["key-bits"], provider = "node:crypto" },
+]

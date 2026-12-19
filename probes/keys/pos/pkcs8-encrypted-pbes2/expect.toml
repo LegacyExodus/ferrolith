@@ -1,0 +1,6 @@
+# asn1parse: PBES2, PBKDF2 with hmacWithSHA256, aes-256-cbc (OpenSSL's default).
+facts = [
+  { line = 1, format = "pkcs8-encrypted", field = "encryption", algorithm = "aes-256", role = "symmetric-encryption", mode = "cbc" },
+  { line = 1, format = "pkcs8-encrypted", field = "encryption", algorithm = "pbkdf2", role = "kdf", hash = "sha-256" },
+  { line = 1, format = "pkcs8-encrypted", field = "private-key", reason = "encrypted", name = "private-key" },
+]

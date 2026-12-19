@@ -281,7 +281,8 @@ impl Extractor for OpensslConf {
     }
 
     fn version(&self) -> u32 {
-        2
+        // 3: schema 1.4.
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {

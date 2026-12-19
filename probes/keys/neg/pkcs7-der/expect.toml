@@ -1,0 +1,3 @@
+# A PKCS #7 bundle named .der opens with an OID: not a key (B-01c reads its certificates).
+accepts = false
+facts = []

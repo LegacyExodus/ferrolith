@@ -1,0 +1,13 @@
+# SubtleCrypto through the global, `globalThis.crypto` destructured, and
+# `window.crypto`. `hash` as a string or an object; `deriveKey` gives the
+# KDF and the derived key; AES-GCM imported raw has no known size; ECDSA
+# signing does not name the curve.
+facts = [
+  { line = 1, symbol = "subtle.digest", confidence = "proven", algorithm = "sha-1", role = "hash", name = "SHA-1", provider = "webcrypto" },
+  { line = 3, symbol = "subtle.generateKey", confidence = "proven", algorithm = "rsa", role = "asymmetric-encryption", name = "RSA-OAEP", hash = "sha-256", key_bits = 2048, padding = "oaep", provider = "webcrypto" },
+  { line = 4, symbol = "subtle.importKey", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AES-GCM", mode = "gcm", unknown = ["key-bits"], provider = "webcrypto" },
+  { line = 5, symbol = "subtle.sign", confidence = "proven", algorithm = "ecdsa", role = "digital-signature", name = "ECDSA", hash = "sha-384", unknown = ["curve"], provider = "webcrypto" },
+  { line = 6, symbol = "subtle.deriveKey", confidence = "proven", algorithm = "aes-256", role = "symmetric-encryption", name = "AES-CBC", mode = "cbc", provider = "webcrypto" },
+  { line = 6, symbol = "subtle.deriveKey", confidence = "proven", algorithm = "pbkdf2", role = "kdf", name = "PBKDF2", hash = "sha-256", provider = "webcrypto" },
+  { line = 7, symbol = "subtle.generateKey", confidence = "proven", algorithm = "ecdh-p521", role = "key-establishment", name = "ECDH", provider = "webcrypto" },
+]

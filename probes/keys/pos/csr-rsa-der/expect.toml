@@ -1,0 +1,6 @@
+# openssl req -inform DER -text: RSA 2048, no keyUsage, sha384WithRSAEncryption; the signature takes its own key's size, inferred.
+facts = [
+  { line = 0, format = "pkcs10", field = "signature", algorithm = "rsa", role = "digital-signature", own_key = true, key_bits = 2048 },
+  { line = 0, format = "pkcs10", field = "signature", algorithm = "sha-384", role = "hash" },
+  { line = 0, format = "pkcs10", field = "subject-public-key", algorithm = "rsa", role = "digital-signature", inferred = true, key_bits = 2048 },
+]

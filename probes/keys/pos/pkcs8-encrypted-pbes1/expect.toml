@@ -1,0 +1,6 @@
+# asn1parse: pbeWithMD5AndDES-CBC; the key's algorithm is encrypted.
+facts = [
+  { line = 1, format = "pkcs8-encrypted", field = "encryption", algorithm = "des", role = "symmetric-encryption", mode = "cbc" },
+  { line = 1, format = "pkcs8-encrypted", field = "encryption", algorithm = "md5", role = "hash" },
+  { line = 1, format = "pkcs8-encrypted", field = "private-key", reason = "encrypted", name = "private-key" },
+]
