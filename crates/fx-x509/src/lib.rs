@@ -83,7 +83,8 @@ impl Extractor for X509Key {
 
     fn version(&self) -> u32 {
         // 3: the #97 review fixes (spans, long request names, DSA).
-        3
+        // 4: schema 1.4.
+        4
     }
 
     /// A text file with a key or request PEM label, or an OpenSSH public key
@@ -111,7 +112,7 @@ impl Extractor for X509Cert {
     }
 
     fn version(&self) -> u32 {
-        // 5: the #98 review fixes (BER OIDs, high tags).
+        // 5: certificates inside bundles (B-01c).
         5
     }
 

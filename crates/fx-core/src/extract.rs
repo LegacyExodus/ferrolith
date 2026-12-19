@@ -13,7 +13,9 @@ use std::fmt;
 pub struct Limits {
     /// Most bytes the extractor may read.
     pub max_bytes: u64,
-    /// Deepest nesting the parser may enter.
+    /// Deepest nesting the parser may enter: blocks, sections and DER.
+    /// Source parsers bound recursion by the stack instead
+    /// ([`Extractor::stack_bytes`], ADR-0012), since code nests deeper.
     pub max_depth: u32,
     /// Most syntax nodes or records the parser may build.
     pub max_nodes: u64,
@@ -44,6 +46,9 @@ pub enum ExtractError {
     },
     /// A draft broke the contract: an extractor bug.
     Contract(ContractError),
+    /// Not a stop: the file was read in full, by a fallback parser with
+    /// less resolution (ADR-0012). Intake lists it as a notice.
+    Fallback,
 }
 
 impl fmt::Display for ExtractError {
@@ -52,6 +57,7 @@ impl fmt::Display for ExtractError {
             ExtractError::LimitExceeded(kind) => write!(f, "{kind} limit exceeded"),
             ExtractError::Malformed { at } => write!(f, "malformed input at byte {at}"),
             ExtractError::Contract(e) => write!(f, "contract violation: {e}"),
+            ExtractError::Fallback => write!(f, "read by the fallback parser"),
         }
     }
 }
@@ -165,6 +171,14 @@ pub trait Extractor: Send + Sync {
 
     /// Whether this extractor reads the file, from its path, class and bytes. Pure.
     fn accepts(&self, file: &FileInput<'_>) -> bool;
+
+    /// The stack `extract` needs for this file, in bytes; 0 for the
+    /// worker's own. A recursive parser states its bound here (ADR-0012), and
+    /// the pipeline runs the file on a stack at least this large, so
+    /// `extract` itself never starts a thread. Pure.
+    fn stack_bytes(&self, _file: &FileInput<'_>) -> u64 {
+        0
+    }
 
     /// Pushes facts about `sink.file()` into `sink`.
     fn extract(&self, sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), ExtractError>;

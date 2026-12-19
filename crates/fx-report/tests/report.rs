@@ -942,7 +942,7 @@ fn findings_json_is_one_valid_document_that_reads_back_equal() {
     let keys: Vec<&str> = value.as_object().expect("object").keys().map(String::as_str).collect();
     assert_eq!(keys, ["as_of", "counts", "findings", "packs", "schema_version"]);
     assert!(
-        text.starts_with("{\"schema_version\":\"1.3\",\"as_of\":\"2026-12-04\",\"packs\":[{\"id\":\"nist-ir-8547\"")
+        text.starts_with("{\"schema_version\":\"1.4\",\"as_of\":\"2026-12-04\",\"packs\":[{\"id\":\"nist-ir-8547\"")
     );
     let back: FindingsDocument = serde_json::from_str(&text).expect("strict read");
     assert_eq!(back.check(), Ok(()));

@@ -1,0 +1,9 @@
+# `require` with destructuring and renaming; a chained call; a CommonJS
+# top-level `return` (line 6) parses. A function that fixes the algorithm
+# gives no `name`.
+facts = [
+  { line = 3, symbol = "createHash", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256", provider = "node:crypto" },
+  { line = 4, symbol = "pbkdf2Sync", confidence = "proven", algorithm = "pbkdf2", role = "kdf", hash = "sha-512", provider = "node:crypto" },
+  { line = 5, symbol = "createDecipheriv", confidence = "proven", algorithm = "3des", role = "symmetric-encryption", name = "des-ede3-cbc", mode = "cbc", provider = "node:crypto" },
+  { line = 7, symbol = "publicEncrypt", confidence = "proven", algorithm = "rsa", role = "asymmetric-encryption", provider = "node:crypto" },
+]

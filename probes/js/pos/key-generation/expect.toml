@@ -1,0 +1,13 @@
+# Key pairs: RSA's size from `modulusLength`, its role ambiguous (absent);
+# an EC pair gives an ECDSA and an ECDH candidate; DH sized by group or
+# prime length; a size the bytes do not fix is listed unknown.
+facts = [
+  { line = 2, symbol = "generateKeyPairSync", confidence = "proven", algorithm = "rsa", name = "rsa", key_bits = 2048, provider = "node:crypto" },
+  { line = 3, symbol = "generateKeyPairSync", confidence = "candidate", algorithm = "ecdh-p256", role = "key-establishment", name = "prime256v1", provider = "node:crypto" },
+  { line = 3, symbol = "generateKeyPairSync", confidence = "candidate", algorithm = "ecdsa-p256", role = "digital-signature", name = "prime256v1", provider = "node:crypto" },
+  { line = 4, symbol = "generateKeyPair", confidence = "proven", algorithm = "ed25519", role = "digital-signature", name = "ed25519", provider = "node:crypto" },
+  { line = 5, symbol = "createECDH", confidence = "proven", algorithm = "ecdh-secp256k1", role = "key-establishment", name = "secp256k1", provider = "node:crypto" },
+  { line = 6, symbol = "getDiffieHellman", confidence = "proven", algorithm = "dh", role = "key-establishment", name = "modp14", key_bits = 2048, provider = "node:crypto" },
+  { line = 7, symbol = "createDiffieHellman", confidence = "proven", algorithm = "dh", role = "key-establishment", key_bits = 1024, provider = "node:crypto" },
+  { line = 8, symbol = "generateKeyPairSync", confidence = "proven", algorithm = "dsa", role = "digital-signature", name = "dsa", unknown = ["key-bits"], provider = "node:crypto" },
+]

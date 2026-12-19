@@ -1,0 +1,4 @@
+# Bindings this file defines as something other than the API (the #96
+# review): an object with its own `createHash`, an object with its own
+# `sign` named `subtle`, an arrow named `createHash`.
+facts = []

@@ -18,6 +18,7 @@ anstyle.workspace = true
 clap.workspace = true
 fx-assess.workspace = true
 fx-config.workspace = true
+fx-lang-js.workspace = true
 fx-core.workspace = true
 fx-deps.workspace = true
 fx-intake.workspace = true
