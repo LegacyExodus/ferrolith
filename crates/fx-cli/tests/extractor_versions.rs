@@ -222,6 +222,12 @@ const PINS: &[(&str, u32, &str)] = &[
         4,
         "ae6ab537c726e05ae6040ad1173ac3b4b5b766be6d47e75422ac98266e1ee429",
     ),
+    // B-07b: Java, through the JCA.
+    (
+        "lang-java",
+        2,
+        "ea429b329183bfdfde66c3e6585104a61b7432756420d3d79777a3ebe68f193e",
+    ),
 ];
 
 /// What `extractor` gives over the probes, and how many files it accepted.

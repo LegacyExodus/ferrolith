@@ -1,0 +1,5 @@
+# Read as far as the parser recovers, at most inferred, and listed malformed.
+malformed = true
+facts = [
+  { line = 5, symbol = "MessageDigest.getInstance", confidence = "inferred", algorithm = "md5", role = "hash", name = "MD5", provider = "jca" },
+]

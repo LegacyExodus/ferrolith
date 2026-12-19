@@ -1,0 +1,6 @@
+# Constants that double each other: the value budget stops, and the fact
+# stays, unresolved.
+facts = [
+  { line = 29, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "limit-exceeded", role = "hash", provider = "jca" },
+  { line = 30, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "limit-exceeded", role = "hash", provider = "jca" },
+]

@@ -82,6 +82,7 @@
   - Shapes: the spike's 31 (`hostile_src`: expressions, statements, labels, JSX and TypeScript types), each at 256 KiB, plus one per recursive production of `oxc_parser`.
 - **Grammar lag is real.** tree-sitter-go 0.25.0 rejects Go 1.26's `new(value)`: 106 of 5,202 Go hits have an error node.
   - A per-grammar parse-failure rate on the corpus is gated, so a new failure shows up.
+  - tree-sitter-java 0.23.5 rejects a type annotation on an array (`byte @Nullable []`): 2 of 273 files parsed (B-07b).
 - **Memory:**
   - On the corpus, parsers stayed under 70 MB above the loaded files.
   - **tree-sitter's hostile peak is up to 461 bytes per source byte** (Python brackets: 921 MB for a 2 MB file; peaks in decimal megabytes).

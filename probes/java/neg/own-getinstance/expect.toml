@@ -1,0 +1,2 @@
+# A method of the file hides a static import of the same name (JLS 6.4.1).
+facts = []

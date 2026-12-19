@@ -1,0 +1,3 @@
+# No getInstance of a security class can be here: the file is not parsed.
+accepts = false
+facts = []

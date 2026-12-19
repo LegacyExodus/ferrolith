@@ -1,0 +1,3 @@
+# Classes of the same names that are not the JCA's: declared here, imported
+# from elsewhere, or a type parameter. The packages are only mentioned.
+facts = []

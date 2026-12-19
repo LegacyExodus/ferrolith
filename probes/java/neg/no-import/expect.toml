@@ -1,0 +1,2 @@
+# Without an import, Cipher is a class of this package (JLS 7.5).
+facts = []
