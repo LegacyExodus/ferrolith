@@ -207,6 +207,32 @@ fn v1(
     Ok(())
 }
 
+/// Whether an `npm:` alias with no `@range` names a package (`npm:real`), not
+/// a range of the entry's own (`npm:^1.0.0`, `npm:>=1 <2`, `npm:1.x`): npm's
+/// characters (either case, as old names have), and not a version. A tag
+/// (`npm:latest`) is spelled like a name and is read as one.
+fn names_a_package(alias: &str) -> bool {
+    let segment = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-')
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '~'))
+    };
+    is_npm_name(alias) && alias.trim_start_matches('@').split('/').all(segment) && !is_version_range(alias)
+}
+
+/// Whether `s` is a version or a part of one: `1`, `v1.2`, `1.x`, `1.2.3-rc.1`.
+/// A name may start with a digit (`7zip-min`, `2-thenable`).
+fn is_version_range(s: &str) -> bool {
+    let mut parts = s.strip_prefix('v').unwrap_or(s).splitn(3, '.');
+    let number = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    let wild = |p: &str| number(p) || matches!(p, "x" | "X");
+    parts.next().is_some_and(number)
+        && parts.next().is_none_or(wild)
+        && parts
+            .next()
+            .is_none_or(|p| wild(p.split(['-', '+']).next().unwrap_or(p)))
+}
+
 /// The fact of one v1 entry, unless it is a local folder.
 fn v1_entry(sink: &mut FactSink<'_>, whole: &str, e: Entry<'_>, steps: &Steps) -> Result<(), ExtractError> {
     let at = offset_in(whole, e.header);
@@ -232,7 +258,7 @@ fn v1_entry(sink: &mut FactSink<'_>, whole: &str, e: Entry<'_>, steps: &Steps) -
             // `npm:^1` for the same name.
             match split_at_version(alias) {
                 Some((n, _)) => n,
-                None if is_npm_name(alias) => alias,
+                None if names_a_package(alias) => alias,
                 None => spec_name,
             }
         }

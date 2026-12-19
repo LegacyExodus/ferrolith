@@ -1176,6 +1176,47 @@ fn yarn_v1_spans_are_the_entry_header() {
     );
 }
 
+/// The #99 re-review: an `npm:` alias with no `@range` is a package name or a
+/// range of the entry's own name, never a range reported as a name.
+#[test]
+fn yarn_v1_npm_ranges_are_not_package_names() {
+    for range in [
+        "^1.0.0",
+        "~1.2.3",
+        ">=1.0.0",
+        "*",
+        ">=1.0.0 <2.0.0",
+        "^1 || ^2",
+        "1",
+        "1.2",
+        "v1.2.3",
+        "1.x",
+        "1.2.X",
+        "1.2.3",
+        "1.2.3-rc.1",
+        "1.2.3+build",
+    ] {
+        let raw = format!("# yarn lockfile v1\n\n\"same@npm:{range}\":\n  version \"1.9.9\"\n");
+        let got = seen(&raw, &yarn(&raw).expect("reads"));
+        assert_eq!(got.len(), 1, "{range}");
+        assert_eq!((got[0].0.as_str(), got[0].1.as_str()), ("same", "1.9.9"), "{range}");
+    }
+    for name in [
+        "jose",
+        "@peculiar/x509",
+        "JSONStream",
+        "7zip-min",
+        "2-thenable",
+        "lodash.merge",
+        "my_pkg",
+    ] {
+        let raw = format!("# yarn lockfile v1\n\n\"same@npm:{name}\":\n  version \"1.9.9\"\n");
+        let got = seen(&raw, &yarn(&raw).expect("reads"));
+        assert_eq!(got.len(), 1, "{name}");
+        assert_eq!((got[0].0.as_str(), got[0].1.as_str()), (name, "1.9.9"), "{name}");
+    }
+}
+
 /// The #99 review: blanks a hand edit leaves, which yarn 1 trims.
 #[test]
 fn yarn_v1_hand_edited_blanks_are_read() {
