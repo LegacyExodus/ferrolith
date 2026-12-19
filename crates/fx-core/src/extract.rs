@@ -5,6 +5,7 @@ use crate::{
     SchemaVersion, Span, Step, StepId, UsageContext, lf_view,
 };
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt;
 
 /// Budgets for one file (R12). Bytes, depth and nodes only, never time (D4),
@@ -215,6 +216,9 @@ pub struct FactDraft {
 pub struct FactSink<'f> {
     file: &'f FileInput<'f>,
     drafts: Vec<(Span, FactDraft)>,
+    /// Every range the drafts name, hashed once: the facts of one long list
+    /// all cite its directive, and hashing it for each is quadratic (A-76).
+    spans: BTreeMap<ByteRange, Span>,
 }
 
 impl<'f> FactSink<'f> {
@@ -223,6 +227,7 @@ impl<'f> FactSink<'f> {
         Self {
             file,
             drafts: Vec::new(),
+            spans: BTreeMap::new(),
         }
     }
 
@@ -243,16 +248,26 @@ impl<'f> FactSink<'f> {
 
     /// Checks a draft and keeps it.
     pub fn push(&mut self, draft: FactDraft) -> Result<(), ContractError> {
-        let span = self.file.span(draft.range)?;
+        let span = self.span(draft.range)?;
         draft.payload.check()?;
         draft.context.check("FactDraft.context")?;
         for step in &draft.derivation {
             if let Some(r) = step.range {
-                self.file.span(r)?;
+                self.span(r)?;
             }
         }
         self.drafts.push((span, draft));
         Ok(())
+    }
+
+    /// The span of `range`, built the first time it is named.
+    fn span(&mut self, range: ByteRange) -> Result<Span, ContractError> {
+        if let Some(s) = self.spans.get(&range) {
+            return Ok(s.clone());
+        }
+        let s = self.file.span(range)?;
+        self.spans.insert(range, s.clone());
+        Ok(s)
     }
 
     /// The facts, sorted by id.
@@ -263,6 +278,7 @@ impl<'f> FactSink<'f> {
     /// extractor bug and an error, as is an id collision.
     pub fn finish(self) -> Result<Vec<Fact>, ContractError> {
         let file = self.file;
+        let spans = self.spans;
         let mut items: Vec<(Vec<u8>, Span, FactDraft)> = self
             .drafts
             .into_iter()
@@ -300,7 +316,7 @@ impl<'f> FactSink<'f> {
                 };
             }
             prev = Some(item);
-            facts.push(build_fact(file, &item.1, &item.2, occurrence)?);
+            facts.push(build_fact(file, &spans, &item.1, &item.2, occurrence)?);
         }
 
         facts.sort_by_key(|f| f.id);
@@ -318,13 +334,28 @@ fn identity_key(payload: &Payload) -> Vec<u8> {
     key
 }
 
-fn build_fact(file: &FileInput<'_>, span: &Span, d: &FactDraft, occurrence: u32) -> Result<Fact, ContractError> {
+fn build_fact(
+    file: &FileInput<'_>,
+    spans: &BTreeMap<ByteRange, Span>,
+    span: &Span,
+    d: &FactDraft,
+    occurrence: u32,
+) -> Result<Fact, ContractError> {
     let path = file.path();
     let derivation = d
         .derivation
         .iter()
         .map(|s| {
-            let span = s.range.map(|r| file.span(r)).transpose()?;
+            let span = match s.range {
+                // `push` built every range a draft names.
+                Some(r) => Some(
+                    spans
+                        .get(&r)
+                        .cloned()
+                        .ok_or_else(|| ContractError::new("FactSink", "a range that was never pushed"))?,
+                ),
+                None => None,
+            };
             Ok(Step {
                 step: s.step.clone(),
                 file: span.as_ref().map(|_| path.clone()),

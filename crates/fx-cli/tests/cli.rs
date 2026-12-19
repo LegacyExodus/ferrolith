@@ -93,6 +93,7 @@ fn the_report_digest_is_the_same_at_one_and_four_threads() {
             ("config-nginx", 3),
             ("config-apache", 3),
             ("config-haproxy", 3),
+            ("config-openssl", 3),
             ("x509-cert", 4),
             ("x509-key", 4),
             ("lang-js", 3),
@@ -679,7 +680,7 @@ fn tls_pq_off_judges_each_server_block_through_the_extractor() {
     let t = temp("pq-lists");
     let root = t.join("repo");
     std::fs::create_dir_all(&root).expect("create");
-    let conf = "server {\n    ssl_ecdh_curve X25519MLKEM768:X25519;\n}\nserver {\n    ssl_ecdh_curve secp384r1;\n}\nserver {\n    ssl_ecdh_curve X25519Kyber768Draft00:X25519;\n}\n";
+    let conf = "server {\n    ssl_ecdh_curve X25519MLKEM768:X25519;\n}\nserver {\n    ssl_ecdh_curve secp384r1;\n}\nserver {\n    ssl_ecdh_curve X25519Kyber768Draft00:X25519;\n}\nserver {\n    ssl_ecdh_curve X25519MLKEM768/X25519;\n}\n";
     std::fs::write(root.join("nginx.conf"), conf).expect("write");
     scan(&root, &t.join("out"), &opts(1)).expect("scan");
     let findings = std::fs::read_to_string(t.join("out").join("findings.ndjson")).expect("findings");
@@ -694,7 +695,14 @@ fn tls_pq_off_judges_each_server_block_through_the_extractor() {
         })
         .collect();
     got.sort();
-    let want = [(2, "compliant", 2), (5, "non-compliant", 1), (8, "non-compliant", 2)];
+    // One tuple with X25519 beside the hybrid is interim; the split list is
+    // compliant (A-35, ADR-0009 §3).
+    let want = [
+        (2, "interim", 2),
+        (5, "non-compliant", 1),
+        (8, "non-compliant", 2),
+        (11, "compliant", 2),
+    ];
     assert_eq!(got, want.map(|(l, c, n)| (l, c.to_owned(), n)));
     let _ = std::fs::remove_dir_all(t);
 }
