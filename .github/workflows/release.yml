@@ -1,0 +1,200 @@
+# The release build (A-18, CI-CD §6). A tag `vX.Y.Z` builds `fx` for every
+# platform, checks the shipped binaries against each other, and prepares a
+# DRAFT release, which only the owner publishes. A pull request that changes
+# these files runs everything except the draft.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/scripts/release-files.mjs
+      - .github/scripts/determinism.mjs
+      - release/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: v
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          [ -n "$version" ] || { echo "no version in Cargo.toml"; exit 1; }
+          if [ "$REF_TYPE" = tag ]; then
+            [ "$REF_NAME" = "v$version" ] || { echo "tag $REF_NAME, but Cargo.toml says $version"; exit 1; }
+            grep -qxF "## $version" CHANGELOG.md || { echo "CHANGELOG.md has no section '## $version'"; exit 1; }
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      TARGET: ${{ matrix.target }}
+      NAME: fx-${{ needs.version.outputs.version }}-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install && rustup target add "$TARGET"
+      - if: runner.os == 'Linux' # musl's C compiler, for the tree-sitter grammars
+        run: sudo apt-get update -q && sudo apt-get install -qy musl-tools
+      # No cache: a release is built from the lockfile and nothing else.
+      - name: Build
+        run: |
+          flags="--remap-path-prefix=$GITHUB_WORKSPACE=/ferrolith --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+          if [ "$RUNNER_OS" = Windows ]; then
+            flags="--remap-path-prefix=$GITHUB_WORKSPACE=/ferrolith --remap-path-prefix=${CARGO_HOME:-$USERPROFILE\\.cargo}=/cargo -C target-feature=+crt-static"
+          fi
+          RUSTFLAGS="$flags" cargo build --locked --profile dist -p fx-cli --target "$TARGET"
+          mkdir -p "stage/$NAME"
+          if [ "$RUNNER_OS" = Windows ]; then exe=fx.exe; else exe=fx; fi
+          cp "target/$TARGET/dist/$exe" "stage/$NAME/"
+          echo "FX=stage/$NAME/$exe" >> "$GITHUB_ENV"
+      - name: The binary stands alone and names no build machine
+        run: |
+          case "$RUNNER_OS" in
+            Linux)   file "$FX" | tee /dev/stderr | grep -qE 'static-pie linked|statically linked' ;;
+            macOS)   otool -L "$FX" | tail -n +2 | tee /dev/stderr | { ! grep -vE '^\s+(/usr/lib/|/System/Library/)'; } ;;
+            Windows) ! grep -qaiE 'vcruntime[0-9]+\.dll|msvcp[0-9]+\.dll|api-ms-win-crt' "$FX" ;;
+          esac
+          if grep -aoE '(/home/runner|/Users/runner|[A-Z]:\\a\\|C:\\Users\\runneradmin)[^"[:cntrl:]]{0,60}' "$FX" | sort -u | head -5 | grep .; then
+            echo "the binary holds paths of the build machine"; exit 1
+          fi
+      - name: The shipped binary works, the same on every platform
+        run: |
+          "$FX" --version
+          node .github/scripts/determinism.mjs run "$FX" "$TARGET.json"
+          "$FX" scan probes --out smoke --as-of 2026-12-11 --quiet > digest.txt
+          "$FX" verify smoke --expect "$(tr -d '\r\n' < digest.txt)"
+      - name: Pack
+        run: |
+          node .github/scripts/release-files.mjs "$TARGET" "stage/$NAME"
+          mkdir assets digests
+          mv "$TARGET.json" digests/
+          mv "stage/$NAME/sbom.cdx.json" "assets/$NAME.sbom.cdx.json"
+          cp README.md "stage/$NAME/"
+          if [ "$RUNNER_OS" = Windows ]; then (cd stage && 7z a -bso0 "../assets/$NAME.zip" "$NAME"); else tar -czf "assets/$NAME.tar.gz" -C stage "$NAME"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "assets-${{ matrix.target }}", path: assets, if-no-files-found: error, retention-days: 7 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "digests-${{ matrix.target }}", path: digests, if-no-files-found: error, retention-days: 1 }
+
+  reproduce:
+    # D10: a second build, in another folder, gives the same binary.
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TARGET: x86_64-unknown-linux-musl
+      NAME: fx-${{ needs.version.outputs.version }}-x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: another/place }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: assets-x86_64-unknown-linux-musl, path: first }
+      - run: sudo apt-get update -q && sudo apt-get install -qy musl-tools
+      - working-directory: another/place
+        run: |
+          rustup toolchain install && rustup target add "$TARGET"
+          export CARGO_HOME="$RUNNER_TEMP/cargo-home"
+          RUSTFLAGS="--remap-path-prefix=$PWD=/ferrolith --remap-path-prefix=$CARGO_HOME=/cargo" \
+            cargo build --locked --profile dist -p fx-cli --target "$TARGET"
+          tar -xzf "../../first/$NAME.tar.gz" -C "$RUNNER_TEMP"
+          sha256sum "$RUNNER_TEMP/$NAME/fx" "target/$TARGET/dist/fx"
+          cmp "$RUNNER_TEMP/$NAME/fx" "target/$TARGET/dist/fx"
+
+  bundle:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "digests-*", path: digests, merge-multiple: true }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "assets-*", path: assets, merge-multiple: true }
+      - name: All shipped binaries give the same bytes
+        run: >-
+          node .github/scripts/determinism.mjs compare digests
+          x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-msvc aarch64-apple-darwin
+      - name: Our own CBOM, from the binary we ship
+        run: |
+          tar -xzf "assets/fx-$VERSION-x86_64-unknown-linux-musl.tar.gz" -C "$RUNNER_TEMP"
+          # Only what is compiled in: the tests hold hostile certificates the product does not use.
+          mkdir "$RUNNER_TEMP/own"
+          git ls-files -z Cargo.toml Cargo.lock 'crates/*/Cargo.toml' 'crates/*/src/*' packs | xargs -0 cp --parents -t "$RUNNER_TEMP/own"
+          "$RUNNER_TEMP/fx-$VERSION-x86_64-unknown-linux-musl/fx" scan "$RUNNER_TEMP/own" --out "$RUNNER_TEMP/report" --as-of "$(git log -1 --format=%cs)" --quiet
+          grep -q '"pkg:cargo/sha2@' "$RUNNER_TEMP/report/cbom.cdx.json" || { echo "the CBOM does not name sha2"; exit 1; }
+          cp "$RUNNER_TEMP/report/cbom.cdx.json" "assets/fx-$VERSION.cbom.cdx.json"
+      - name: Checksums
+        run: |
+          cd assets
+          [ "$(ls | wc -l)" -eq 9 ] || { ls; echo "expected 4 archives, 4 SBOMs and a CBOM"; exit 1; }
+          sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: release, path: assets, if-no-files-found: error, retention-days: 7 }
+
+  draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, reproduce, bundle]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the draft release
+      id-token: write # signs the attestation
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release, path: assets }
+      # GitHub attests for public repositories only on this plan. The draft says which it is.
+      - if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-checksums: assets/SHA256SUMS }
+      - env:
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          awk -v h="## $VERSION" '$0 == h {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          if [ "$VISIBILITY" = public ]; then
+            printf '\nVerify a download: `gh attestation verify <file> --repo %s`, and `sha256sum --check SHA256SUMS`.\n' "$GITHUB_REPOSITORY" >> notes.md
+          else
+            printf '\n**Not attested:** the repository was %s when this was built. Checksums only: `sha256sum --check SHA256SUMS`.\n' "$VISIBILITY" >> notes.md
+          fi
+          gh release create "v$VERSION" --draft --verify-tag --title "Ferrolith $VERSION" --notes-file notes.md assets/*
