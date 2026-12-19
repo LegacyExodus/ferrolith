@@ -29,7 +29,15 @@ pub fn is_text(bytes: &[u8]) -> bool {
 ///
 /// UTF-8 text never starts `0` and then 0x80 to 0x84. In Windows-1252 those
 /// are printable (`0€`), so the start alone does not decide.
+///
+/// A short length (under 128) is a printable character too. Such a file is
+/// DER when its length covers it exactly and its first element is an INTEGER
+/// or an OBJECT IDENTIFIER, whose tags (0x02, 0x06) no text holds there: an
+/// EC private key without its public key is 51 bytes, mostly with no 0x00.
 fn is_asn1(b: &[u8]) -> bool {
+    if let [0x30, n @ 0x01..=0x7f, 0x02 | 0x06, ..] = b {
+        return usize::from(*n) + 2 == b.len();
+    }
     let [0x30, n @ 0x80..=0x84, rest @ ..] = b else {
         return false;
     };
@@ -153,4 +161,42 @@ pub(crate) fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
     let f = File::open(path)?;
     let md = f.metadata()?;
     Ok((f, md))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_text;
+
+    /// RFC 5915 ECPrivateKey for P-256 with parameters and no public key.
+    fn short_ec_key() -> Vec<u8> {
+        let mut key = vec![0x30, 0x31, 0x02, 0x01, 0x01, 0x04, 0x20];
+        key.extend([0x5a; 32]);
+        key.extend([0xa0, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07]);
+        key
+    }
+
+    #[test]
+    fn short_der_without_a_zero_byte_is_binary() {
+        let key = short_ec_key();
+        assert_eq!(key.len(), 51);
+        assert!(!is_text(&key));
+        // ecdsa-with-SHA256, an AlgorithmIdentifier: starts with an OID.
+        assert!(!is_text(&[
+            0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02
+        ]));
+    }
+
+    #[test]
+    fn text_that_starts_like_short_der_stays_text() {
+        // '1' is 0x31: the length of a 51-byte file, but a digit follows.
+        assert!(is_text("01".repeat(26)[..51].as_bytes()));
+        // A control character, in a file of another length.
+        assert!(is_text(b"01\x02 a note, and more of it"));
+        assert!(is_text(b"0"));
+        assert!(is_text(b"0\x02\x02"));
+        // One byte short of, and one over, what the length says.
+        let key = short_ec_key();
+        assert!(is_text(&key[..50]));
+        assert!(is_text(&[key.as_slice(), b"\n"].concat()));
+    }
 }

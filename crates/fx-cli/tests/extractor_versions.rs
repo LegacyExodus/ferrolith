@@ -222,6 +222,12 @@ const PINS: &[(&str, u32, &str)] = &[
         4,
         "ae6ab537c726e05ae6040ad1173ac3b4b5b766be6d47e75422ac98266e1ee429",
     ),
+    // A-77: a short binary key.
+    (
+        "x509-key",
+        5,
+        "48342ba28088894ed074d9715e619e51e9b938a1aecfba6c6efd2351cf209122",
+    ),
 ];
 
 /// What `extractor` gives over the probes, and how many files it accepted.
