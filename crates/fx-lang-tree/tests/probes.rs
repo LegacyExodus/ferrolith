@@ -1,4 +1,4 @@
-//! Runs every probe in `probes/java/` (HARNESS §2).
+//! Runs every probe in `probes/java/` and `probes/python/` (HARNESS §2).
 //!
 //! A probe is a folder holding one source file and `expect.toml`, which
 //! lists the facts it must give, no more and no fewer, every field stated.
@@ -8,7 +8,7 @@ use fx_core::{
     Confidence, ExtractError, Extractor, Fact, FactSink, FileInput, Limits, ParamValue, PathClass, Payload, RelPath,
     Via,
 };
-use fx_lang_tree::JavaSource;
+use fx_lang_tree::{JavaSource, PythonSource};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -64,23 +64,51 @@ struct Want {
     /// Parameters the bytes do not fix, by name, sorted.
     #[serde(default)]
     unknown: Vec<String>,
+    #[serde(default)]
     provider: String,
+    /// Of a `protocol-setting` fact.
+    #[serde(default)]
+    setting: Option<String>,
+    #[serde(default)]
+    versions: Vec<String>,
 }
 
-fn run(rel: &str, raw: &[u8], limits: &Limits) -> Option<(Vec<Fact>, Option<ExtractError>)> {
+fn run(reader: &dyn Extractor, rel: &str, raw: &[u8], limits: &Limits) -> Option<(Vec<Fact>, Option<ExtractError>)> {
     let path = RelPath::new(rel).expect("a valid probe path");
     let file = FileInput::text(&path, PathClass::Prod, raw);
-    if !JavaSource.accepts(&file) {
+    if !reader.accepts(&file) {
         return None;
     }
     let mut sink = FactSink::new(&file);
-    let stopped = JavaSource.extract(&mut sink, limits).err();
+    let stopped = reader.extract(&mut sink, limits).err();
     Some((sink.finish().expect("valid facts"), stopped))
 }
 
 fn want(f: &Fact) -> Want {
-    let Payload::CryptoUse(c) = &f.payload else {
-        panic!("not a crypto-use fact");
+    let (confidence, reason) = match f.confidence {
+        Confidence::Proven => ("proven", None),
+        Confidence::Inferred => ("inferred", None),
+        Confidence::Candidate => ("candidate", None),
+        Confidence::Unresolved { reason } => ("unresolved", Some(reason.as_str().to_owned())),
+        Confidence::Observed => ("observed", None),
+    };
+    let base = Want {
+        line: f.span.lines.map_or(0, |l| l.start.line),
+        confidence: confidence.to_owned(),
+        reason,
+        ..Want::default()
+    };
+    let c = match &f.payload {
+        Payload::CryptoUse(c) => c,
+        Payload::ProtocolSetting(p) => {
+            return Want {
+                symbol: p.symbol.as_str().to_owned(),
+                setting: Some(p.setting.as_str().to_owned()),
+                versions: p.versions.iter().map(|v| v.as_str().to_owned()).collect(),
+                ..base
+            };
+        }
+        Payload::Dependency(_) | Payload::Certificate(_) => panic!("not a fact of this crate"),
     };
     let get = |key: &str| c.params.iter().find(|(k, _)| k.as_str() == key).map(|(_, v)| v);
     let text = |key: &str| match get(key).and_then(|v| v.value.clone()) {
@@ -90,13 +118,6 @@ fn want(f: &Fact) -> Want {
     let int = |key: &str| match get(key).and_then(|v| v.value.clone()) {
         Some(ParamValue::Int(n)) => Some(n),
         Some(ParamValue::Text(_)) | None => None,
-    };
-    let (confidence, reason) = match f.confidence {
-        Confidence::Proven => ("proven", None),
-        Confidence::Inferred => ("inferred", None),
-        Confidence::Candidate => ("candidate", None),
-        Confidence::Unresolved { reason } => ("unresolved", Some(reason.as_str().to_owned())),
-        Confidence::Observed => ("observed", None),
     };
     let names = |keep: &dyn Fn(&fx_core::Resolved<ParamValue>) -> bool| {
         let mut names: Vec<String> = c
@@ -109,11 +130,8 @@ fn want(f: &Fact) -> Want {
         names
     };
     Want {
-        line: f.span.lines.map_or(0, |l| l.start.line),
         symbol: c.symbol.as_ref().map(|s| s.as_str().to_owned()).unwrap_or_default(),
-        confidence: confidence.to_owned(),
         algorithm: c.algorithm.value.as_ref().map(|a| a.as_str().to_owned()),
-        reason,
         role: c.role.value.map(|r| r.as_str().to_owned()),
         name: text("name"),
         mode: text("mode"),
@@ -129,19 +147,22 @@ fn want(f: &Fact) -> Want {
             .as_ref()
             .map(|p| p.as_str().to_owned())
             .unwrap_or_default(),
+        ..base
     }
 }
 
-fn probe_dirs() -> Vec<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../probes/java");
+fn probe_dirs(language: &str) -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../probes")
+        .join(language);
     let mut dirs = Vec::new();
     for side in ["pos", "neg"] {
-        for e in std::fs::read_dir(root.join(side)).expect("probes/java/<side> exists") {
+        for e in std::fs::read_dir(root.join(side)).expect("probes/<language>/<side> exists") {
             dirs.push(e.expect("an entry").path());
         }
     }
     dirs.sort();
-    assert!(dirs.len() >= 16, "the probes are missing");
+    assert!(dirs.len() >= 15, "the probes are missing");
     dirs
 }
 
@@ -163,13 +184,17 @@ fn source_file(dir: &Path) -> (String, Vec<u8>) {
 
 #[test]
 fn every_probe_gives_exactly_its_facts() {
+    let languages: [(&str, &dyn Extractor); 2] = [("java", &JavaSource), ("python", &PythonSource)];
     let mut wrong = Vec::new();
-    for dir in probe_dirs() {
+    for (reader, dir) in languages
+        .iter()
+        .flat_map(|(l, r)| probe_dirs(l).into_iter().map(move |d| (*r, d)))
+    {
         let expect: Expect = toml::from_str(&std::fs::read_to_string(dir.join("expect.toml")).expect("expect.toml"))
             .unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
         let (rel, raw) = source_file(&dir);
         let name = dir.display();
-        let Some((facts, stopped)) = run(&rel, &raw, &LIMITS) else {
+        let Some((facts, stopped)) = run(reader, &rel, &raw, &LIMITS) else {
             assert!(!expect.accepts, "{name}: the extractor does not accept it");
             assert!(expect.facts.is_empty(), "{name}");
             continue;
@@ -202,19 +227,27 @@ fn every_probe_gives_exactly_its_facts() {
 /// Each budget stops the file and says which; what was read before stays.
 #[test]
 fn budgets_stop_the_file() {
-    let call = "    MessageDigest.getInstance(\"MD5\");\n";
-    let src = format!(
+    let java = format!(
         "import java.security.MessageDigest;\nclass A {{ void f() {{\n{}}} }}\n",
-        call.repeat(200)
+        "    MessageDigest.getInstance(\"MD5\");\n".repeat(200)
     );
-    let all = run("A.java", src.as_bytes(), &LIMITS).expect("accepted");
+    stop(&JavaSource, "A.java", java);
+    stop(
+        &PythonSource,
+        "a.py",
+        format!("import hashlib\n{}", "hashlib.md5()\n".repeat(200)),
+    );
+}
+
+fn stop(reader: &dyn Extractor, name: &str, src: String) {
+    let all = run(reader, name, src.as_bytes(), &LIMITS).expect("accepted");
     assert_eq!((all.0.len(), all.1), (200, None));
 
     let few = Limits {
         max_nodes: 600,
         ..LIMITS
     };
-    let (facts, stopped) = run("A.java", src.as_bytes(), &few).expect("accepted");
+    let (facts, stopped) = run(reader, name, src.as_bytes(), &few).expect("accepted");
     assert!(matches!(
         stopped,
         Some(ExtractError::LimitExceeded(fx_core::LimitKind::Nodes))
@@ -231,14 +264,14 @@ fn budgets_stop_the_file() {
         max_bytes: 100,
         ..LIMITS
     };
-    let (facts, stopped) = run("A.java", src.as_bytes(), &small).expect("accepted");
+    let (facts, stopped) = run(reader, name, src.as_bytes(), &small).expect("accepted");
     assert!(facts.is_empty());
     assert!(matches!(
         stopped,
         Some(ExtractError::LimitExceeded(fx_core::LimitKind::Bytes))
     ));
     let big = src + &" ".repeat(usize::try_from(fx_lang_tree::MAX_BYTES).expect("fits"));
-    let (_, stopped) = run("A.java", big.as_bytes(), &LIMITS).expect("accepted");
+    let (_, stopped) = run(reader, name, big.as_bytes(), &LIMITS).expect("accepted");
     assert!(matches!(
         stopped,
         Some(ExtractError::LimitExceeded(fx_core::LimitKind::Bytes))
@@ -250,7 +283,7 @@ fn not_utf8_is_malformed() {
     let mut src = b"import java.security.MessageDigest; class A { // ".to_vec();
     let at = src.len();
     src.extend_from_slice(b"\xff\n Object x = MessageDigest.getInstance(\"MD5\"); }");
-    let (facts, stopped) = run("A.java", &src, &LIMITS).expect("accepted");
+    let (facts, stopped) = run(&JavaSource, "A.java", &src, &LIMITS).expect("accepted");
     assert!(facts.is_empty());
     assert_eq!(
         stopped,

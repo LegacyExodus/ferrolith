@@ -1,0 +1,3 @@
+# Python without any of the modules.
+accepts = false
+facts = []

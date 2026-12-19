@@ -1,0 +1,16 @@
+# Where Python binds a name: `case Box(v=x)` binds x and not v; `global` in a
+# class body is not its methods'; a comprehension's first iterable belongs to
+# the scope around it, its other parts do not see a class body (Language
+# Reference 4.2.2, 6.2.4, 8.6.4).
+facts = [
+  { line = 9, symbol = "hashlib.new", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "python-stdlib" },
+  { line = 15, symbol = "hashlib.new", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "python-stdlib" },
+  { line = 21, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256", provider = "python-stdlib" },
+  { line = 29, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-512", role = "hash", name = "sha512", provider = "python-stdlib" },
+  { line = 38, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-384", role = "hash", name = "sha384", provider = "python-stdlib" },
+  { line = 44, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-1", role = "hash", name = "sha1", provider = "python-stdlib" },
+  { line = 51, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-224", role = "hash", name = "sha224", provider = "python-stdlib" },
+  { line = 52, symbol = "hashlib.new", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "python-stdlib" },
+  { line = 53, symbol = "hashlib.new", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "python-stdlib" },
+  { line = 58, symbol = "hashlib.new", confidence = "proven", algorithm = "sha3-256", role = "hash", name = "sha3_256", provider = "python-stdlib" },
+]

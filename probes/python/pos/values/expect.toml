@@ -1,0 +1,20 @@
+# What a name may be: a string, a constant of the file, a constant of another
+# file, something computed.
+facts = [
+  { line = 9, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256", provider = "python-stdlib" },
+  { line = 10, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256", provider = "python-stdlib" },
+  { line = 11, symbol = "hashlib.new", confidence = "proven", algorithm = "md5", role = "hash", name = "md5", provider = "python-stdlib" },
+  { line = 12, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-1", role = "hash", name = "sha1", provider = "python-stdlib" },
+  { line = 13, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-384", role = "hash", name = "sha384", provider = "python-stdlib" },
+  { line = 14, symbol = "hashlib.new", confidence = "proven", algorithm = "md5", role = "hash", name = "md5", provider = "python-stdlib" },
+  { line = 15, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "unresolved-import", provider = "python-stdlib" },
+  { line = 16, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "unresolved-import", provider = "python-stdlib" },
+  { line = 17, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "dynamic-value", provider = "python-stdlib" },
+  { line = 18, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "dynamic-value", provider = "python-stdlib" },
+  { line = 19, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "unsupported-syntax", provider = "python-stdlib" },
+  { line = 20, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "unsupported-syntax", provider = "python-stdlib" },
+  { line = 21, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "dynamic-value", provider = "python-stdlib" },
+  { line = 22, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "dynamic-value", provider = "python-stdlib" },
+  { line = 23, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "dynamic-value", provider = "python-stdlib" },
+  { line = 24, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "unsupported-syntax", provider = "python-stdlib" },
+]

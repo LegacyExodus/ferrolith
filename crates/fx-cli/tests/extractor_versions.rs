@@ -242,6 +242,12 @@ const PINS: &[(&str, u32, &str)] = &[
         2,
         "89b934bbe8612fd2ccd8fd7b8359e1e817c8a32af6ea56236b042711f043cead",
     ),
+    // B-07c: Python.
+    (
+        "lang-python",
+        2,
+        "09aca65c08af9ac96af525a61d009014834aab99c705279f77275712e9535479",
+    ),
 ];
 
 /// What `extractor` gives over the probes, and how many files it accepted.

@@ -1,0 +1,21 @@
+# Names by Python's scope rules: a function does not see its class's names, a
+# default is evaluated outside, a comprehension has its own names but := binds
+# around it, global writes the module's. A name with two meanings is inferred
+# when one is ours.
+facts = [
+  { line = 9, symbol = "hashlib.sha512", confidence = "inferred", algorithm = "sha-512", role = "hash", name = "sha512", provider = "python-stdlib" },
+  { line = 15, symbol = "hashlib.new", confidence = "proven", algorithm = "md5", role = "hash", name = "md5", provider = "python-stdlib" },
+  { line = 18, symbol = "hashlib.md5", confidence = "proven", algorithm = "md5", role = "hash", name = "md5", provider = "python-stdlib" },
+  { line = 20, symbol = "hashlib.sha1", confidence = "proven", algorithm = "sha-1", role = "hash", name = "sha1", provider = "python-stdlib" },
+  { line = 25, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "dynamic-value", provider = "python-stdlib" },
+  { line = 32, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-224", role = "hash", name = "sha224", provider = "python-stdlib" },
+  { line = 45, symbol = "hashlib.new", confidence = "proven", algorithm = "sha3-512", role = "hash", name = "sha3_512", provider = "python-stdlib" },
+  { line = 47, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "dynamic-value", provider = "python-stdlib" },
+  { line = 48, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-384", role = "hash", name = "sha384", provider = "python-stdlib" },
+  { line = 55, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "dynamic-value", provider = "python-stdlib" },
+  { line = 64, symbol = "hashlib.sha256", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256", provider = "python-stdlib" },
+  { line = 71, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "dynamic-value", provider = "python-stdlib" },
+  { line = 82, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-224", role = "hash", name = "sha224", provider = "python-stdlib" },
+  { line = 84, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "dynamic-value", provider = "python-stdlib" },
+  { line = 103, symbol = "hashlib.sha256", confidence = "inferred", algorithm = "sha-256", role = "hash", name = "sha256", provider = "python-stdlib" },
+]

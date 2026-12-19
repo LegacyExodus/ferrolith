@@ -1,0 +1,5 @@
+# A syntax error: what was read is kept, at most inferred, and the file is listed.
+malformed = true
+facts = [
+  { line = 3, symbol = "hashlib.md5", confidence = "inferred", algorithm = "md5", role = "hash", name = "md5", provider = "python-stdlib" },
+]

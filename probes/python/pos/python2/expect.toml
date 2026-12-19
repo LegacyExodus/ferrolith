@@ -1,0 +1,4 @@
+# Python 2 as tree-sitter reads it: print and exec statements, tuple parameters.
+facts = [
+  { line = 2, symbol = "hashlib.md5", confidence = "proven", algorithm = "md5", role = "hash", name = "md5", provider = "python-stdlib" },
+]

@@ -1,0 +1,18 @@
+# What an argument says: an AES-SIV key is two AES keys (RFC 5297); with
+# `prf=` PyCryptodome's PBKDF2 uses that function and not its default SHA-1;
+# a variable that holds None is None.
+facts = [
+  { line = 9, symbol = "cryptography.hazmat.primitives.ciphers.aead.AESSIV.generate_key", confidence = "proven", algorithm = "aes-128", role = "symmetric-encryption", mode = "siv", name = "AESSIV", provider = "pyca-cryptography" },
+  { line = 10, symbol = "cryptography.hazmat.primitives.ciphers.aead.AESSIV.generate_key", confidence = "proven", algorithm = "aes-192", role = "symmetric-encryption", mode = "siv", name = "AESSIV", provider = "pyca-cryptography" },
+  { line = 11, symbol = "cryptography.hazmat.primitives.ciphers.aead.AESSIV.generate_key", confidence = "proven", algorithm = "aes-256", role = "symmetric-encryption", mode = "siv", name = "AESSIV", provider = "pyca-cryptography" },
+  { line = 12, symbol = "cryptography.hazmat.primitives.ciphers.aead.AESSIV.generate_key", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", key_bits = 128, mode = "siv", name = "AESSIV", provider = "pyca-cryptography" },
+  { line = 13, symbol = "cryptography.hazmat.primitives.ciphers.aead.AESGCM.generate_key", confidence = "proven", algorithm = "aes-256", role = "symmetric-encryption", mode = "gcm", name = "AESGCM", provider = "pyca-cryptography" },
+  { line = 15, symbol = "Crypto.Protocol.KDF.PBKDF2", confidence = "proven", algorithm = "pbkdf2", role = "kdf", name = "PBKDF2", unknown = ["hash"], provider = "pycryptodome" },
+  { line = 15, symbol = "Crypto.Hash.HMAC.new", confidence = "proven", algorithm = "hmac", role = "mac", hash = "sha-256", name = "HMAC", provider = "pycryptodome" },
+  { line = 16, symbol = "Crypto.Protocol.KDF.PBKDF2", confidence = "proven", algorithm = "pbkdf2", role = "kdf", name = "PBKDF2", unknown = ["hash"], provider = "pycryptodome" },
+  { line = 16, symbol = "hmac.digest", confidence = "proven", algorithm = "hmac", role = "mac", hash = "sha-512", name = "digest", provider = "python-stdlib" },
+  { line = 17, symbol = "Crypto.Protocol.KDF.PBKDF2", confidence = "proven", algorithm = "pbkdf2", role = "kdf", hash = "sha-1", name = "PBKDF2", assumed = ["hash"], provider = "pycryptodome" },
+  { line = 18, symbol = "Crypto.Protocol.KDF.PBKDF2", confidence = "proven", algorithm = "pbkdf2", role = "kdf", hash = "sha-1", name = "PBKDF2", assumed = ["hash"], provider = "pycryptodome" },
+  { line = 19, symbol = "Crypto.Protocol.KDF.PBKDF2", confidence = "proven", algorithm = "pbkdf2", role = "kdf", hash = "sha-256", name = "PBKDF2", provider = "pycryptodome" },
+  { line = 20, symbol = "Crypto.Protocol.KDF.PBKDF2", confidence = "proven", algorithm = "pbkdf2", role = "kdf", hash = "sha-1", name = "PBKDF2", assumed = ["hash"], provider = "pycryptodome" },
+]
