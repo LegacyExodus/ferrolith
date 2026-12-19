@@ -1,0 +1,13 @@
+# What the parts of a Bouncy Castle object say about it: the bits fed back, a
+# cipher outside the registry, a part that is not certain.
+facts = [
+  { line = 16, symbol = "CFBBlockCipher", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AESEngine", mode = "cfb8", unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 17, symbol = "CFBBlockCipher", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AESEngine", mode = "cfb", unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 18, symbol = "CFBBlockCipher", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AESEngine", unknown = ["key-bits", "mode"], provider = "bouncycastle" },
+  { line = 19, symbol = "OFBBlockCipher", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AESEngine", unknown = ["key-bits", "mode"], provider = "bouncycastle" },
+  { line = 20, symbol = "AESWrapPadEngine", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AESWrapPadEngine", mode = "kwp", unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 21, symbol = "PaddedBufferedBlockCipher", confidence = "unresolved", reason = "unsupported-syntax", role = "symmetric-encryption", name = "TwofishEngine", mode = "ecb", provider = "bouncycastle" },
+  { line = 22, symbol = "JcaContentSignerBuilder", confidence = "unresolved", reason = "unsupported-syntax", role = "digital-signature", name = "GOST3411withGOST3410", provider = "bouncycastle" },
+  { line = 24, symbol = "HMac", confidence = "proven", algorithm = "hmac", role = "mac", name = "HMac", unknown = ["hash"], provider = "bouncycastle" },
+  { line = 30, symbol = "SICBlockCipher", confidence = "inferred", algorithm = "aes", role = "symmetric-encryption", name = "AESEngine", mode = "ctr", unknown = ["key-bits"], provider = "bouncycastle" },
+]

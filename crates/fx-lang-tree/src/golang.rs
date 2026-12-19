@@ -7,7 +7,7 @@
 //! Every node and every step of a lookup spends `max_nodes`.
 
 use crate::facts::{
-    Call, Found, alg, known, long, offset, param, push, push_tls, push_tls_group, push_tls_suites, text_param, unknown,
+    Call, Found, alg, known, long, offset, param, push, push_tls, push_tls_suites, push_tls_use, text_param, unknown,
     unresolved,
 };
 use crate::goapi::{self, HashOf, Plain, What};
@@ -1427,7 +1427,7 @@ impl<'t> File<'t> {
             x.confidence = call.confidence;
         }
         text_param(&mut x.params, "name", self.text(e), Via::Import, call.confidence);
-        push_tls_group(sink, &call, x)
+        push_tls_use(sink, &call, x)
     }
 }
 

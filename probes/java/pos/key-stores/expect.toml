@@ -1,0 +1,10 @@
+# A JKS store is protected by SHA-1 and a key cipher built on it, a JCEKS store
+# by SHA-1 and PBEWithMD5AndTripleDES (JDK 25: JavaKeyStore, JceKeyStore,
+# KeyProtector). The type implies them; the file does not write them.
+facts = [
+  { line = 5, symbol = "KeyStore.getInstance", confidence = "inferred", algorithm = "sha-1", role = "hash", name = "JKS", provider = "jca" },
+  { line = 6, symbol = "KeyStore.getInstance", confidence = "inferred", algorithm = "sha-1", role = "hash", name = "jceks", provider = "jca" },
+  { line = 6, symbol = "KeyStore.getInstance", confidence = "inferred", algorithm = "3des", role = "symmetric-encryption", name = "jceks", mode = "cbc", hash = "md5", assumed = ["hash", "mode"], provider = "jca" },
+  { line = 7, symbol = "KeyStore.getInstance", confidence = "unresolved", reason = "unsupported-syntax", name = "BKS", provider = "jca" },
+  { line = 8, symbol = "KeyStore.getInstance", confidence = "unresolved", reason = "dynamic-value", provider = "jca" },
+]

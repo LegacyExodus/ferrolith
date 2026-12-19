@@ -1,0 +1,9 @@
+# A TLS list is proven only when the object, every name and the end of the list
+# are certain.
+facts = [
+  { line = 10, symbol = "SSLEngine.setEnabledProtocols", confidence = "inferred", setting = "versions", versions = ["tls1.0", "tls1.1"] },
+  { line = 11, symbol = "SSLEngine.setEnabledProtocols", confidence = "proven", setting = "versions", versions = ["tls1.2"] },
+  { line = 13, symbol = "SSLEngine.setEnabledProtocols", confidence = "inferred", setting = "versions", versions = ["tls1.0"] },
+  { line = 19, symbol = "SSLEngine.setEnabledProtocols", confidence = "inferred", setting = "versions", versions = ["tls1.3"] },
+  { line = 20, symbol = "SSLEngine.setEnabledProtocols", confidence = "inferred", setting = "versions", versions = ["tls1.2"] },
+]

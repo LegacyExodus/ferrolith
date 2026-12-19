@@ -1,0 +1,22 @@
+# Bouncy Castle's own classes: the class names the algorithm (r1rv87).
+facts = [
+  { line = 16, symbol = "MD5Digest", confidence = "proven", algorithm = "md5", role = "hash", name = "MD5Digest", provider = "bouncycastle" },
+  { line = 17, symbol = "SHA1Digest", confidence = "inferred", algorithm = "sha-1", role = "hash", name = "SHA1Digest", provider = "bouncycastle" },
+  { line = 18, symbol = "SHA3Digest", confidence = "proven", algorithm = "sha3-256", role = "hash", name = "SHA3Digest", provider = "bouncycastle" },
+  { line = 19, symbol = "SHA3Digest", confidence = "proven", algorithm = "sha3-512", role = "hash", name = "SHA3Digest", provider = "bouncycastle" },
+  { line = 20, symbol = "SHA3Digest", confidence = "unresolved", reason = "dynamic-value", role = "hash", name = "SHA3Digest", provider = "bouncycastle" },
+  { line = 21, symbol = "WhirlpoolDigest", confidence = "unresolved", reason = "unsupported-syntax", role = "hash", name = "WhirlpoolDigest", provider = "bouncycastle" },
+  { line = 22, symbol = "SHA256Digest", confidence = "proven", algorithm = "sha-256", role = "hash", name = "SHA256Digest", provider = "bouncycastle" },
+  { line = 23, symbol = "DigestFactory.createSHA384", confidence = "proven", algorithm = "sha-384", role = "hash", name = "createSHA384", provider = "bouncycastle" },
+  { line = 24, symbol = "ChaCha7539Engine", confidence = "proven", algorithm = "chacha20", role = "symmetric-encryption", name = "ChaCha7539Engine", provider = "bouncycastle" },
+  { line = 25, symbol = "SCrypt.generate", confidence = "proven", algorithm = "scrypt", role = "kdf", name = "SCrypt", provider = "bouncycastle" },
+  { line = 26, symbol = "OpenBSDBCrypt.generate", confidence = "proven", algorithm = "bcrypt", role = "kdf", name = "OpenBSDBCrypt", provider = "bouncycastle" },
+  { line = 27, symbol = "Argon2Parameters.Builder", confidence = "proven", algorithm = "argon2id", role = "kdf", name = "Argon2Parameters.Builder", provider = "bouncycastle" },
+  { line = 28, symbol = "Argon2Parameters.Builder", confidence = "proven", algorithm = "argon2i", role = "kdf", name = "Argon2Parameters.Builder", provider = "bouncycastle" },
+  { line = 29, symbol = "X25519Agreement", confidence = "proven", algorithm = "x25519", role = "key-establishment", name = "X25519Agreement", provider = "bouncycastle" },
+  { line = 30, symbol = "Ed25519Signer", confidence = "proven", algorithm = "ed25519", role = "digital-signature", name = "Ed25519Signer", provider = "bouncycastle" },
+  { line = 31, symbol = "JcaContentSignerBuilder", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "SHA256WithRSAEncryption", hash = "sha-256", padding = "pkcs1-v1_5", unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 32, symbol = "JcaContentSignerBuilder", confidence = "proven", algorithm = "ml-dsa-65", role = "digital-signature", name = "ML-DSA-65", provider = "bouncycastle" },
+  { line = 33, symbol = "JcaContentSignerBuilder", confidence = "unresolved", reason = "dynamic-value", role = "digital-signature", provider = "bouncycastle" },
+  { line = 34, symbol = "BcRSAContentSignerBuilder", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "BcRSAContentSignerBuilder", unknown = ["hash", "key-bits"], provider = "bouncycastle" },
+]

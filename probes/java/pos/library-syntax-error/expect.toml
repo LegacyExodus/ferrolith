@@ -1,0 +1,7 @@
+# The file does not parse: nothing in it is proven, and it is listed.
+malformed = true
+facts = [
+  { line = 7, symbol = "MD5Digest", confidence = "inferred", algorithm = "md5", role = "hash", name = "MD5Digest", provider = "bouncycastle" },
+  { line = 8, symbol = "Algorithm.HMAC256", confidence = "inferred", algorithm = "hmac", role = "mac", name = "HMAC256", hash = "sha-256", provider = "java-jwt" },
+  { line = 9, symbol = "SSLEngine.setEnabledProtocols", confidence = "inferred", setting = "versions", versions = ["tls1.0"] },
+]

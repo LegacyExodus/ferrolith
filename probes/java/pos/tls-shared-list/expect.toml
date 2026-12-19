@@ -1,0 +1,10 @@
+# One list, given by two calls: two uses, each at its call. What is not known in
+# it is said once per call, with the first reason; so is a group named twice.
+facts = [
+  { line = 9, symbol = "SSLParameters.setNamedGroups", confidence = "inferred", algorithm = "x25519", role = "key-establishment", name = "x25519", context = "tls", provider = "jsse" },
+  { line = 9, symbol = "SSLParameters.setNamedGroups", confidence = "unresolved", reason = "dynamic-value", role = "key-establishment", context = "tls", provider = "jsse" },
+  { line = 9, symbol = "SSLParameters.setNamedGroups", confidence = "unresolved", reason = "unsupported-syntax", role = "key-establishment", name = "kyber", context = "tls", provider = "jsse" },
+  { line = 13, symbol = "SSLParameters.setNamedGroups", confidence = "inferred", algorithm = "x25519", role = "key-establishment", name = "x25519", context = "tls", provider = "jsse" },
+  { line = 13, symbol = "SSLParameters.setNamedGroups", confidence = "unresolved", reason = "dynamic-value", role = "key-establishment", context = "tls", provider = "jsse" },
+  { line = 13, symbol = "SSLParameters.setNamedGroups", confidence = "unresolved", reason = "unsupported-syntax", role = "key-establishment", name = "kyber", context = "tls", provider = "jsse" },
+]

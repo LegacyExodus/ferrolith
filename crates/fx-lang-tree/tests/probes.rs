@@ -305,3 +305,36 @@ fn not_utf8_is_malformed() {
         })
     );
 }
+
+/// The gate keeps most files from the parser; it must not keep one that the
+/// reader would find something in.
+#[test]
+fn java_is_parsed_for_each_thing_it_is_read_for() {
+    for (code, parsed) in [
+        ("java.security.MessageDigest.getInstance(a)", true),
+        ("javax.crypto.Cipher . getInstance(a)", true),
+        ("javax.net.ssl.SSLContext.getInstance(a)", true),
+        ("new org.bouncycastle.crypto.digests.MD5Digest()", true),
+        ("io.jsonwebtoken.SignatureAlgorithm.RS256", true),
+        ("com.nimbusds.jose.JWSAlgorithm.RS256", true),
+        ("com.auth0.jwt.algorithms.Algorithm.HMAC256(a)", true),
+        ("new SSLParameters(a, b)", true),
+        ("a.setEnabledProtocols(b)", true),
+        ("a.setEnabledCipherSuites(b)", true),
+        ("a.setProtocols(b)", true),
+        ("a.setCipherSuites(b)", true),
+        ("a.setNamedGroups(b)", true),
+        ("System.setProperty(\"https.protocols\", a)", true),
+        ("System.setProperty(\"https.cipherSuites\", a)", true),
+        ("System.setProperty(\"jdk.tls.client.protocols\", a)", true),
+        ("Calendar.getInstance()", false),
+        ("new javax.crypto.spec.SecretKeySpec(a, b)", false),
+        ("new javax.net.ssl.HttpsURLConnection()", false),
+    ] {
+        assert_eq!(
+            run(&JavaSource, "A.java", code.as_bytes(), &LIMITS).is_some(),
+            parsed,
+            "{code}"
+        );
+    }
+}

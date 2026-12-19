@@ -44,7 +44,9 @@ mod facts;
 mod goapi;
 mod golang;
 mod java;
+mod javalib;
 mod jca;
+mod jsse;
 mod pyapi;
 mod python;
 
@@ -72,15 +74,39 @@ pub struct GoSource;
 /// Every extractor in this crate.
 pub static EXTRACTORS: &[&dyn Extractor] = &[&JavaSource, &PythonSource, &GoSource];
 
-/// Every JCA call spells `getInstance`, and its class is imported from, or
-/// written with, `java.security` or `javax.crypto`. Spaces are legal around
-/// the dot, so the last words are looked for alone.
+/// A library, a method or a property only this reader knows; or
+/// `getInstance`, which every JCA call spells, with the package its class is
+/// imported from. Spaces are legal around the dot, so the last words are
+/// looked for alone.
 fn gate(bytes: &[u8]) -> bool {
     static GATE: OnceLock<AhoCorasick> = OnceLock::new();
-    let gate = GATE.get_or_init(|| AhoCorasick::new(["getInstance", "security", "crypto"]).expect("a valid gate"));
+    const WORDS: [&str; 17] = [
+        "getInstance",
+        "security",
+        "crypto",
+        "ssl",
+        "bouncycastle",
+        "jsonwebtoken",
+        "jose",
+        "auth0",
+        "SSLParameters",
+        "setEnabledProtocols",
+        "setEnabledCipherSuites",
+        "setProtocols",
+        "setCipherSuites",
+        "setNamedGroups",
+        "https.protocols",
+        "https.cipherSuites",
+        "jdk.tls.",
+    ];
+    let gate = GATE.get_or_init(|| AhoCorasick::new(WORDS).expect("a valid gate"));
     let mut seen = [false; 2];
     for m in gate.find_overlapping_iter(bytes) {
-        seen[usize::from(m.pattern().as_usize() != 0)] = true;
+        match m.pattern().as_usize() {
+            0 => seen[0] = true,
+            1..=3 => seen[1] = true,
+            _ => return true,
+        }
         if seen == [true; 2] {
             return true;
         }
@@ -132,8 +158,8 @@ impl Extractor for JavaSource {
     }
 
     fn version(&self) -> u32 {
-        // Counting starts at 2 (A-64).
-        2
+        // 3: TLS settings, key stores, Bouncy Castle and JWT names (B-07e).
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {

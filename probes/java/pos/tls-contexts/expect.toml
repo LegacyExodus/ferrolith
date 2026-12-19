@@ -1,0 +1,12 @@
+# A context named after a version limits what its clients offer to that version
+# and below (SunJSSE: "SSLv3" is an alias of "TLSv1"). A server made from it
+# still accepts every version, so the limit is inferred.
+facts = [
+  { line = 7, symbol = "SSLContext.getInstance", confidence = "inferred", setting = "max-version", versions = ["tls1.2"] },
+  { line = 8, symbol = "SSLContext.getInstance", confidence = "inferred", setting = "max-version", versions = ["tls1.1"] },
+  { line = 9, symbol = "SSLContext.getInstance", confidence = "inferred", setting = "max-version", versions = ["tls1.0"] },
+  { line = 10, symbol = "SSLContext.getInstance", confidence = "inferred", setting = "max-version", versions = ["dtls1.2"] },
+  { line = 11, symbol = "SSLContext.getInstance", confidence = "inferred", setting = "max-version", versions = ["tls1.3"] },
+  { line = 12, symbol = "SSLContext.getInstance", confidence = "unresolved", reason = "dynamic-value", context = "tls", provider = "jsse" },
+  { line = 13, symbol = "SSLContext.getInstance", confidence = "unresolved", reason = "unsupported-syntax", name = "GMTLS", context = "tls", provider = "jsse" },
+]

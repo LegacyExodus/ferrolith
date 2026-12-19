@@ -110,6 +110,71 @@ const SHAPES: &[Shape] = &[
     ("strings-open", |n| method(&"\"".repeat(n))),
     ("text-blocks-open", |n| method(&"\"\"\"".repeat(n))),
     ("comments-open", |n| method(&"/*".repeat(n))),
+    ("castle-nested", |n| {
+        format!(
+            "import org.bouncycastle.crypto.modes.*;\n{}",
+            method(&format!("{}x{};", "new CBCBlockCipher(".repeat(n), ")".repeat(n)))
+        )
+    }),
+    // Each object is built twice around the one before.
+    ("castle-doubling", |n| {
+        let chain: String = (0..n)
+            .map(|i| format!("Object a{} = new DSADigestSigner(a{i}, a{i});\n", i + 1))
+            .collect();
+        format!(
+            "import org.bouncycastle.crypto.signers.*;\n{}",
+            method(&format!("Object a0 = new ECDSASigner();\n{chain}"))
+        )
+    }),
+    ("castle-many-imports", |n| {
+        let many: String = (0..n).map(|i| format!("import a{i}.*;\n")).collect();
+        format!(
+            "{many}import org.bouncycastle.crypto.engines.*;\n{}",
+            method(&"new B();".repeat(n))
+        )
+    }),
+    ("jwt-fields", |n| {
+        format!(
+            "import io.jsonwebtoken.Jwts;\n{}",
+            method(&format!("x = Jwts{};", ".SIG".repeat(n)))
+        )
+    }),
+    ("jwt-long-name", |n| {
+        format!(
+            "import io.jsonwebtoken.Jwts;\n{}",
+            method(&format!("x = Jwts.SIG.{};", "A".repeat(n)))
+        )
+    }),
+    ("jwt-calls", |n| {
+        format!(
+            "import com.auth0.jwt.algorithms.Algorithm;\n{}",
+            method(&format!("Algorithm{};", ".RSA256(1)".repeat(n)))
+        )
+    }),
+    ("tls-long-list", |n| {
+        format!(
+            "import javax.net.ssl.*;\n{}",
+            method(&format!(
+                "SSLEngine e; e.setProtocols(new String[] {{{}}});",
+                "\"TLSv1\",".repeat(n)
+            ))
+        )
+    }),
+    // One list that every line uses.
+    ("tls-shared-list", |n| {
+        format!(
+            "import javax.net.ssl.*;\nclass A {{ final String[] X = {{{}}}; void f(SSLEngine e) {{ {} }} }}",
+            "x,".repeat(n),
+            "e.setProtocols(X);\n".repeat(n)
+        )
+    }),
+    ("tls-shared-property", |n| {
+        format!(
+            "class A {{ static final String X = \"{}\"; void f() {{ {} }} }}",
+            (0..500).map(|i| format!("{i},")).collect::<String>(),
+            "System.setProperty(\"https.protocols\", X);\n".repeat(n)
+        )
+    }),
 ];
 
 const PY: &str = "hashlib.md5(b'')";
@@ -336,6 +401,44 @@ const GO: &[Shape] = &[
 fn no_shape_overflows_or_hangs() {
     let java = "import java.security.MessageDigest; import java.security.KeyPairGenerator; // getInstance\n";
     run(&JavaSource, "A.java", java, SHAPES);
+}
+
+/// Objects that are each built twice around the one before cost their number,
+/// not a power of their depth: this budget holds the first, not the second.
+#[test]
+fn bouncy_castle_objects_have_a_bounded_number_of_parts() {
+    let chain: String = (0..2_000)
+        .map(|i| format!("Object a{} = new DSADigestSigner(a{i}, a{i});\n", i + 1))
+        .collect();
+    let src = format!(
+        "import org.bouncycastle.crypto.signers.*;\n{}",
+        method(&format!("Object a0 = new ECDSASigner();\n{chain}"))
+    );
+    let path = RelPath::new("A.java").expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, src.as_bytes());
+    let limits = Limits {
+        max_nodes: 600_000,
+        ..LIMITS
+    };
+    assert_eq!(JavaSource.extract(&mut FactSink::new(&file), &limits), Ok(()));
+}
+
+/// One long list that many calls use gives facts up to a bound, then says that
+/// it stopped.
+#[test]
+fn shared_java_lists_give_bounded_facts() {
+    let groups: String = (0..500).map(|i| format!("\"g{i}\",")).collect();
+    let uses = "e.setNamedGroups(X);\n".repeat(400);
+    let src = format!(
+        "import javax.net.ssl.*;\nclass A {{ final String[] X = {{{groups}}}; void f(SSLParameters e) {{ {uses} }} }}"
+    );
+    let path = RelPath::new("A.java").expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, src.as_bytes());
+    let mut sink = FactSink::new(&file);
+    assert_eq!(JavaSource.extract(&mut sink, &LIMITS), Ok(()));
+    let facts = sink.finish().expect("valid facts");
+    // 131 uses of 500 names, and 269 that say the limit was reached.
+    assert_eq!(facts.len(), 131 * 500 + 269);
 }
 
 #[test]

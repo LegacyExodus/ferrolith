@@ -1,0 +1,21 @@
+# The names of JOSE algorithms (RFC 7518, 8037, 8812) in the JWT libraries. A
+# constant is a name, perhaps only compared with: inferred. A call that makes
+# the algorithm is proven.
+facts = [
+  { line = 11, symbol = "SignatureAlgorithm.RS256", confidence = "inferred", algorithm = "rsa", role = "digital-signature", name = "RS256", padding = "pkcs1-v1_5", hash = "sha-256", unknown = ["key-bits"], provider = "jjwt" },
+  { line = 12, symbol = "SignatureAlgorithm.HS512", confidence = "inferred", algorithm = "hmac", role = "mac", name = "HS512", hash = "sha-512", provider = "jjwt" },
+  { line = 14, symbol = "Jwts.SIG.ES384", confidence = "inferred", algorithm = "ecdsa-p384", role = "digital-signature", name = "ES384", hash = "sha-384", provider = "jjwt" },
+  { line = 15, symbol = "Jwts.ENC.A256GCM", confidence = "inferred", algorithm = "aes-256", role = "symmetric-encryption", name = "A256GCM", mode = "gcm", provider = "jjwt" },
+  { line = 16, symbol = "JWSAlgorithm.PS256", confidence = "inferred", algorithm = "rsa", role = "digital-signature", name = "PS256", padding = "pss", hash = "sha-256", unknown = ["key-bits"], provider = "nimbus-jose-jwt" },
+  { line = 17, symbol = "JWSAlgorithm.EdDSA", confidence = "unresolved", reason = "dynamic-value", role = "digital-signature", name = "EdDSA", provider = "nimbus-jose-jwt" },
+  { line = 18, symbol = "JWSAlgorithm.ES256K", confidence = "inferred", algorithm = "ecdsa-secp256k1", role = "digital-signature", name = "ES256K", hash = "sha-256", provider = "nimbus-jose-jwt" },
+  { line = 20, symbol = "JWEAlgorithm.RSA1_5", confidence = "inferred", algorithm = "rsa", role = "asymmetric-encryption", name = "RSA1_5", padding = "pkcs1-v1_5", unknown = ["key-bits"], provider = "nimbus-jose-jwt" },
+  { line = 21, symbol = "JWEAlgorithm.RSA_OAEP", confidence = "inferred", algorithm = "rsa", role = "asymmetric-encryption", name = "RSA_OAEP", padding = "oaep", hash = "sha-1", unknown = ["key-bits"], provider = "nimbus-jose-jwt" },
+  { line = 22, symbol = "JWEAlgorithm.ECDH_ES_A128KW", confidence = "inferred", algorithm = "ecdh", role = "key-establishment", name = "ECDH_ES_A128KW", unknown = ["curve"], provider = "nimbus-jose-jwt" },
+  { line = 23, symbol = "JWEAlgorithm.PBES2_HS256_A128KW", confidence = "inferred", algorithm = "pbkdf2", role = "kdf", name = "PBES2_HS256_A128KW", hash = "sha-256", provider = "nimbus-jose-jwt" },
+  { line = 25, symbol = "EncryptionMethod.A128CBC_HS256", confidence = "inferred", algorithm = "aes-128", role = "symmetric-encryption", name = "A128CBC_HS256", mode = "cbc", hash = "sha-256", provider = "nimbus-jose-jwt" },
+  { line = 26, symbol = "EncryptionMethod.XC20P", confidence = "unresolved", reason = "unsupported-syntax", name = "XC20P", provider = "nimbus-jose-jwt" },
+  { line = 27, symbol = "Algorithm.HMAC256", confidence = "proven", algorithm = "hmac", role = "mac", name = "HMAC256", hash = "sha-256", provider = "java-jwt" },
+  { line = 28, symbol = "Algorithm.RSA512", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "RSA512", padding = "pkcs1-v1_5", hash = "sha-512", unknown = ["key-bits"], provider = "java-jwt" },
+  { line = 29, symbol = "MacAlgorithm.HS384", confidence = "inferred", algorithm = "hmac", role = "mac", name = "HS384", hash = "sha-384", provider = "spring-security" },
+]

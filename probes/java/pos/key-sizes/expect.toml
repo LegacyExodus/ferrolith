@@ -31,4 +31,5 @@ facts = [
   { line = 70, symbol = "KeyGenerator.getInstance", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AES", key_bits = 512, provider = "jca" },
   { line = 72, symbol = "KeyGenerator.getInstance", confidence = "proven", algorithm = "hmac", role = "mac", name = "HmacSHA256", hash = "sha-256", key_bits = 128, provider = "jca" },
   { line = 74, symbol = "KeyGenerator.getInstance", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AES", unknown = ["key-bits"], provider = "jca" },
+  { line = 79, symbol = "KeyPairGenerator.getInstance", confidence = "proven", algorithm = "ml-kem", role = "key-establishment", name = "ML-KEM", provider = "jca" },
 ]
