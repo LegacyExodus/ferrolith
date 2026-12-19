@@ -254,6 +254,12 @@ const PINS: &[(&str, u32, &str)] = &[
         2,
         "d5a7b3878c5fbace1fd271d6c7df093fe6bcb94ff70343316c0552e44e3c07ac",
     ),
+    // B-07e: TLS settings, key stores, Bouncy Castle and JWT names.
+    (
+        "lang-java",
+        3,
+        "0000000000000000000000000000000000000000000000000000000000000000",
+    ),
 ];
 
 /// What `extractor` gives over the probes, and how many files it accepted.

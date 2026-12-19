@@ -1,0 +1,10 @@
+# The JDK's system properties for TLS. Inferred: the package may have its own
+# `System`, and the property may be set too late to count.
+facts = [
+  { line = 3, symbol = "https.protocols", confidence = "inferred", setting = "versions", versions = ["tls1.0", "tls1.2"] },
+  { line = 4, symbol = "jdk.tls.client.protocols", confidence = "inferred", setting = "versions", versions = ["tls1.3"] },
+  { line = 5, symbol = "jdk.tls.server.protocols", confidence = "unresolved", reason = "dynamic-value", context = "tls", provider = "jsse" },
+  { line = 6, symbol = "https.cipherSuites", confidence = "inferred", setting = "cipher-selector", items = ["TLS_AES_128_GCM_SHA256", "TLS_RSA_WITH_AES_128_CBC_SHA"] },
+  { line = 7, symbol = "jdk.tls.namedGroups", confidence = "inferred", algorithm = "x25519", role = "key-establishment", name = "x25519", context = "tls", provider = "jsse" },
+  { line = 7, symbol = "jdk.tls.namedGroups", confidence = "inferred", algorithm = "ecdh-p256", role = "key-establishment", name = "secp256r1", context = "tls", provider = "jsse" },
+]

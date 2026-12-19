@@ -16,7 +16,7 @@ class Lookalikes<Mac> {
     Signature.getInstance("MD5withRSA");
     Mac.getInstance("HmacMD5");
     Calendar.getInstance("RSA");
-    KeyStore.getInstance("JKS");
+    KeyStore.getInstance("PKCS12");
     com.acme.Cipher.getInstance("DES");
     other().getInstance("DES");
     getInstance("DES");

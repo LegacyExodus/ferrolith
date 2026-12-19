@@ -47,8 +47,8 @@ pub(crate) fn push(sink: &mut FactSink<'_>, call: &Call, x: Found) -> Result<(),
     push_in(sink, call, x, context)
 }
 
-/// A group a TLS configuration offers.
-pub(crate) fn push_tls_group(sink: &mut FactSink<'_>, call: &Call, x: Found) -> Result<(), ExtractError> {
+/// A use in a TLS configuration: a group it offers, or a value not known.
+pub(crate) fn push_tls_use(sink: &mut FactSink<'_>, call: &Call, x: Found) -> Result<(), ExtractError> {
     push_in(sink, call, x, known(UsageContext::Tls, Via::Import, call.confidence))
 }
 
@@ -88,7 +88,18 @@ pub(crate) fn push_tls(
     setting: Setting,
     version: ProtocolVersion,
 ) -> Result<(), ExtractError> {
-    push_setting(sink, call, at, setting, vec![version], Vec::new())
+    push_tls_list(sink, call, at, setting, vec![version])
+}
+
+/// The TLS versions a program sets together.
+pub(crate) fn push_tls_list(
+    sink: &mut FactSink<'_>,
+    call: &Call,
+    at: &Range<usize>,
+    setting: Setting,
+    versions: Vec<ProtocolVersion>,
+) -> Result<(), ExtractError> {
+    push_setting(sink, call, at, setting, versions, Vec::new())
 }
 
 /// The suites a program offers for TLS 1.2 and below, by their names.

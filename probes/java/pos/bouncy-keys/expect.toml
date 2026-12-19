@@ -1,0 +1,10 @@
+# Bouncy Castle's key generators, sized by their one `init`.
+facts = [
+  { line = 11, symbol = "RSAKeyPairGenerator", confidence = "proven", algorithm = "rsa", name = "RSAKeyPairGenerator", key_bits = 1024, provider = "bouncycastle" },
+  { line = 13, symbol = "MLKEMKeyPairGenerator", confidence = "inferred", algorithm = "ml-kem-768", role = "key-establishment", name = "MLKEMKeyPairGenerator", provider = "bouncycastle" },
+  { line = 15, symbol = "SLHDSAKeyPairGenerator", confidence = "inferred", algorithm = "slh-dsa-sha2-128s", role = "digital-signature", name = "SLHDSAKeyPairGenerator", provider = "bouncycastle" },
+  { line = 17, symbol = "ECKeyPairGenerator", confidence = "candidate", algorithm = "ecdsa", role = "digital-signature", name = "ECKeyPairGenerator", unknown = ["curve"], provider = "bouncycastle" },
+  { line = 17, symbol = "ECKeyPairGenerator", confidence = "candidate", algorithm = "ecdh", role = "key-establishment", name = "ECKeyPairGenerator", unknown = ["curve"], provider = "bouncycastle" },
+  { line = 18, symbol = "Ed448KeyPairGenerator", confidence = "proven", algorithm = "ed448", role = "digital-signature", name = "Ed448KeyPairGenerator", provider = "bouncycastle" },
+  { line = 19, symbol = "MLKEMExtractor", confidence = "proven", algorithm = "ml-kem", role = "key-establishment", name = "MLKEMExtractor", provider = "bouncycastle" },
+]

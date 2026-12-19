@@ -41,6 +41,10 @@ pub(crate) enum Names {
     Parameters,
     /// `KeyFactory`: a key of this type, its size unknown here.
     KeyType,
+    /// `KeyStore`: a format, which may imply what protects it ([`key_store`]).
+    KeyStore,
+    /// `SSLContext`: read by `java::tls`.
+    TlsContext,
 }
 
 /// One JCA engine class.
@@ -107,6 +111,8 @@ pub(crate) const ENGINES: &[Engine] = &[
     ),
     e("KEM", CRYPTO, Names::Kem, Some(Role::KeyEstablishment), None),
     e("KDF", CRYPTO, Names::Kdf, Some(Role::Kdf), None),
+    e("KeyStore", SECURITY, Names::KeyStore, None, None),
+    e("SSLContext", crate::jsse::PACKAGE, Names::TlsContext, None, None),
 ];
 
 /// The engine class `class`, by its simple name.
@@ -193,6 +199,31 @@ pub(crate) fn map(names: Names, name: &str) -> Mapped {
             }
         },
         Names::KeyPair | Names::KeyType | Names::Parameters => key(&l),
+        // Not names of algorithms.
+        Names::KeyStore | Names::TlsContext => Mapped::default(),
+    }
+}
+
+/// What protects a key store of this type, if the type says so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Store {
+    /// SHA-1, over the store and as the key cipher's only primitive.
+    Jks,
+    /// SHA-1 over the store, `PBEWithMD5AndTripleDES` for its keys.
+    Jceks,
+    /// The store, its token or the JDK's settings decide.
+    Open,
+    Other,
+}
+
+/// A key store's type. JDK 25: `JavaKeyStore`, `JceKeyStore`, `KeyProtector`.
+pub(crate) fn key_store(name: &str) -> Store {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "jks" | "caseexactjks" => Store::Jks,
+        "jceks" => Store::Jceks,
+        "pkcs12" | "pkcs11" | "dks" | "keychainstore" | "keychainstore-root" => Store::Open,
+        l if l.starts_with("windows-my") || l.starts_with("windows-root") => Store::Open,
+        _ => Store::Other,
     }
 }
 

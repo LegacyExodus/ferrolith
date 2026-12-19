@@ -4,11 +4,19 @@
 //! every declaration and every `getInstance`, `initialize` and `init`. Names
 //! are then looked up by Java's scope rules (JLS 6.3 and 6.4). Every node
 //! and every step of a lookup spends `max_nodes`.
+//!
+//! [`tls`] reads JSSE's settings, [`library`] Bouncy Castle and JWT names.
+
+mod library;
+mod tls;
 
 use crate::facts::{Call, Found, alg, known, long, offset, param, push, text_param};
-use crate::jca::{self, Engine, Open};
-use fx_core::{Confidence, ExtractError, FactSink, LimitKind, ParamValue, Resolved, Role, UnresolvedReason, Via};
-use std::cell::Cell;
+use crate::jca::{self, Engine, Mapped, Names, Open, Store};
+use crate::{javalib, jsse};
+use fx_core::{
+    Confidence, ExtractError, FactSink, LimitKind, ParamName, ParamValue, Resolved, Role, UnresolvedReason, Via,
+};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use tree_sitter::{Node, Parser};
@@ -20,6 +28,15 @@ const MAX_VALUE_STEPS: u32 = 256;
 const MAX_VALUE_DEPTH: u32 = 16;
 /// Most parentheses and casts around one expression.
 const MAX_WRAPPERS: u32 = 16;
+/// Imports on demand looked through without spending the budget.
+const FREE_IMPORTS: usize = 64;
+/// Most names of lists read through variables, over the file: one long list
+/// that every line uses must not give facts without bound.
+const MAX_HELD: usize = 1 << 16;
+/// Most arguments looked at: one more than a list read may have.
+const MAX_ARGUMENTS: usize = 513;
+/// The longest qualified name of a class.
+const MAX_PATH: usize = 256;
 
 /// Reads `bytes` as Java and pushes its facts.
 pub(crate) fn extract(bytes: &[u8], sink: &mut FactSink<'_>, max_nodes: u64) -> Result<(), ExtractError> {
@@ -35,8 +52,13 @@ pub(crate) fn extract(bytes: &[u8], sink: &mut FactSink<'_>, max_nodes: u64) -> 
         .expect("a parse without a timeout or a cancel flag always returns a tree");
     let mut file = File::new(bytes, max_nodes);
     let complete = file.walk(tree.root_node());
+    file.partial = file.error_at.is_some() || !complete;
     let objects = file.objects();
     for site in &file.sites {
+        if site.engine.names == Names::TlsContext {
+            file.context(sink, site)?;
+            continue;
+        }
         for fact in file.facts(site, &objects) {
             push(
                 sink,
@@ -52,6 +74,20 @@ pub(crate) fn extract(bytes: &[u8], sink: &mut FactSink<'_>, max_nodes: u64) -> 
                 fact,
             )?;
         }
+    }
+    for (call, fact) in file.castle(&objects) {
+        push(sink, &call, fact)?;
+    }
+    for (n, scope) in &file.tokens {
+        for (call, fact) in file.token(*n, *scope) {
+            push(sink, &call, fact)?;
+        }
+    }
+    for g in &file.lists {
+        file.given_list(sink, g)?;
+    }
+    for g in &file.properties {
+        file.property(sink, g)?;
     }
     if !complete || file.fuel.get() == 0 {
         return Err(ExtractError::LimitExceeded(LimitKind::Nodes));
@@ -91,6 +127,8 @@ enum Kind {
 #[derive(Clone, Copy, Debug)]
 struct Binding<'t> {
     kind: Kind,
+    /// Its type as declared, or for `var` the `new` it starts with.
+    of: Option<Node<'t>>,
     init: Option<Node<'t>>,
     start: usize,
 }
@@ -170,14 +208,39 @@ enum Size {
     Unknown(UnresolvedReason),
 }
 
+/// What every fact of one expression shares.
+#[derive(Debug)]
+struct Basis {
+    params: BTreeMap<ParamName, Resolved<ParamValue>>,
+    at: Range<usize>,
+    value: Option<Range<usize>>,
+    /// How the algorithm is known.
+    via: Via,
+    confidence: Confidence,
+    role: Resolved<Role>,
+    /// Where a parameter set is written, when it was read.
+    sized: Option<Range<usize>>,
+}
+
 struct File<'t> {
     src: &'t [u8],
+    /// A syntax error, or the node budget ran out: nothing is proven.
+    partial: bool,
+    /// The file names Bouncy Castle, or a JWT library.
+    castle: bool,
+    jwt: bool,
     fuel: Cell<u64>,
+    /// What is left of [`MAX_HELD`].
+    held: Cell<usize>,
+    /// Where a list holds something not known, and its name if it has one.
+    unknown: RefCell<BTreeSet<(usize, String)>>,
     scopes: Vec<Scope>,
     bindings: BTreeMap<Key<'t>, Binding<'t>>,
     /// Every name a variable has anywhere, and every name written to.
     variables: BTreeSet<&'t str>,
     assigned: BTreeSet<&'t str>,
+    /// Every array with an element written to.
+    elements_set: BTreeSet<&'t str>,
     /// Types and type parameters, by the scope that declares them.
     types: BTreeMap<Key<'t>, Type>,
     /// Every name a type has anywhere in the file.
@@ -192,6 +255,13 @@ struct File<'t> {
     sites: Vec<Site<'t>>,
     pending: Vec<(Node<'t>, usize)>,
     sizings: Vec<Sizing<'t>>,
+    /// Objects and calls that may be Bouncy Castle's.
+    makes: Vec<(Node<'t>, usize)>,
+    /// Constants and calls that may name a JOSE algorithm.
+    tokens: Vec<(Node<'t>, usize)>,
+    lists: Vec<tls::Given<'t>>,
+    /// Calls of `setProperty`.
+    properties: Vec<tls::Given<'t>>,
     /// The variable each initializer or assigned expression goes to.
     goes_to: BTreeMap<usize, Use<'t>>,
     /// Every value given to a name: the name and the expression.
@@ -201,9 +271,15 @@ struct File<'t> {
 
 impl<'t> File<'t> {
     fn new(src: &'t [u8], max_nodes: u64) -> Self {
+        let holds = |word: &str| memchr::memmem::find(src, word.as_bytes()).is_some();
         Self {
             src,
+            partial: false,
+            castle: holds(javalib::CASTLE),
+            jwt: holds("jsonwebtoken") || holds("jose") || holds("auth0"),
             fuel: Cell::new(max_nodes),
+            held: Cell::new(MAX_HELD),
+            unknown: RefCell::new(BTreeSet::new()),
             scopes: vec![Scope {
                 parent: None,
                 body: None,
@@ -211,6 +287,7 @@ impl<'t> File<'t> {
             bindings: BTreeMap::new(),
             variables: BTreeSet::new(),
             assigned: BTreeSet::new(),
+            elements_set: BTreeSet::new(),
             types: BTreeMap::new(),
             type_names: BTreeSet::new(),
             single: BTreeMap::new(),
@@ -220,6 +297,10 @@ impl<'t> File<'t> {
             sites: Vec::new(),
             pending: Vec::new(),
             sizings: Vec::new(),
+            makes: Vec::new(),
+            tokens: Vec::new(),
+            lists: Vec::new(),
+            properties: Vec::new(),
             goes_to: BTreeMap::new(),
             given: Vec::new(),
             error_at: None,
@@ -231,6 +312,13 @@ impl<'t> File<'t> {
         let left = self.fuel.get();
         self.fuel.set(left.saturating_sub(1));
         left > 1
+    }
+
+    /// Takes `n` names from [`MAX_HELD`]; false when they are not left.
+    fn take_held(&self, n: usize) -> bool {
+        let left = self.held.get().checked_sub(n);
+        self.held.set(left.unwrap_or(0));
+        left.is_some()
     }
 
     fn text(&self, n: Node<'_>) -> &'t str {
@@ -324,7 +412,7 @@ impl<'t> File<'t> {
                     .child_by_field_name("parameters")
                     .filter(|p| p.kind() == "identifier");
                 for name in loop_variable.into_iter().chain(bare) {
-                    self.declare(name, inside, Kind::Opaque, None);
+                    self.declare(name, inside, Kind::Opaque, None, node.child_by_field_name("type"));
                 }
                 return inside;
             }
@@ -344,7 +432,10 @@ impl<'t> File<'t> {
             "variable_declarator" => self.variable(node, parent, scope),
             "formal_parameter" | "catch_formal_parameter" | "resource" | "instanceof_expression" => {
                 if let Some(n) = node.child_by_field_name("name") {
-                    self.declare(n, scope, Kind::Opaque, None);
+                    let of = node
+                        .child_by_field_name("type")
+                        .or_else(|| node.child_by_field_name("right"));
+                    self.declare(n, scope, Kind::Opaque, None, of);
                 }
             }
             "identifier"
@@ -355,7 +446,7 @@ impl<'t> File<'t> {
                     )
                 }) =>
             {
-                self.declare(node, scope, Kind::Opaque, None);
+                self.declare(node, scope, Kind::Opaque, None, None);
             }
             "assignment_expression" => self.assignment(node, scope),
             // `x++`
@@ -365,6 +456,18 @@ impl<'t> File<'t> {
                 }
             }
             "method_invocation" => self.invocation(node, scope),
+            "object_creation_expression" => {
+                if self.castle {
+                    self.makes.push((node, scope));
+                }
+                if node
+                    .child_by_field_name("type")
+                    .is_some_and(|t| self.text_of(t).ends_with("SSLParameters"))
+                {
+                    self.lists.push(tls::Given { node, scope });
+                }
+            }
+            "field_access" if self.jwt => self.tokens.push((node, scope)),
             _ => {}
         }
         scope
@@ -438,9 +541,10 @@ impl<'t> File<'t> {
         (None, certain)
     }
 
-    fn declare(&mut self, name: Node<'t>, scope: usize, kind: Kind, init: Option<Node<'t>>) {
+    fn declare(&mut self, name: Node<'t>, scope: usize, kind: Kind, init: Option<Node<'t>>, of: Option<Node<'t>>) {
         let binding = Binding {
             kind,
+            of,
             init,
             start: name.start_byte(),
         };
@@ -449,7 +553,10 @@ impl<'t> File<'t> {
         self.bindings
             .entry((scope, name))
             // Pattern variables of one block may share a name: no value then.
-            .and_modify(|b| b.kind = Kind::Opaque)
+            .and_modify(|b| {
+                b.kind = Kind::Opaque;
+                b.of = None;
+            })
             .or_insert(binding);
     }
 
@@ -483,7 +590,13 @@ impl<'t> File<'t> {
         let init = node
             .child_by_field_name("value")
             .filter(|_| node.child_by_field_name("dimensions").is_none());
-        self.declare(name, scope, kind, init);
+        let of = parent.and_then(|p| p.child_by_field_name("type"));
+        let of = if of.is_some_and(|t| self.text_of(t) == "var") {
+            init.map(inner).filter(|v| v.kind() == "object_creation_expression")
+        } else {
+            of
+        };
+        self.declare(name, scope, kind, init, of);
         if let Some(v) = init {
             let to = Use {
                 name: self.text(name),
@@ -506,6 +619,10 @@ impl<'t> File<'t> {
         } else if let Some(name) = inner(left).child_by_field_name("field") {
             // `other.x = …`: some `x` is written.
             self.assigned.insert(self.text(name));
+        } else if let Some(array) = inner(left).child_by_field_name("array") {
+            // `x[0] = …`
+            let name = array.child_by_field_name("field").unwrap_or(array);
+            self.elements_set.insert(self.text_of(name));
         }
     }
 
@@ -580,8 +697,94 @@ impl<'t> File<'t> {
                     });
                 }
             }
-            _ => {}
+            "setProperty" => self.properties.push(tls::Given { node, scope }),
+            method if jsse::setter(method).is_some() => self.lists.push(tls::Given { node, scope }),
+            _ => {
+                if self.castle {
+                    self.makes.push((node, scope));
+                }
+                if self.jwt {
+                    self.tokens.push((node, scope));
+                }
+            }
         }
+    }
+
+    /// The text of a name; nothing for an expression longer than one.
+    fn text_of(&self, n: Node<'_>) -> &'t str {
+        if n.byte_range().len() > MAX_PATH {
+            return "";
+        }
+        self.text(n)
+    }
+
+    /// Whether the file imports from `package`.
+    fn imports(&self, package: &str) -> bool {
+        self.on_demand.contains_key(package)
+            || self
+                .single
+                .values()
+                .any(|(full, _)| full.strip_prefix(package).is_some_and(|r| r.starts_with('.')))
+    }
+
+    /// What a fact of this file can be at most.
+    fn rate(&self, c: Confidence) -> Confidence {
+        if self.partial {
+            weaker(c, Confidence::Inferred)
+        } else {
+            c
+        }
+    }
+
+    /// The class `n` names, if `known` has it by its full name; how sure
+    /// that is, and the import that says so.
+    fn class_of<T>(
+        &self,
+        n: Node<'t>,
+        scope: usize,
+        known: impl Fn(&str) -> Option<T>,
+    ) -> Option<(T, Confidence, Option<Range<usize>>)> {
+        let value = matches!(n.kind(), "identifier" | "field_access");
+        if !value && !matches!(n.kind(), "type_identifier" | "scoped_type_identifier") {
+            return None;
+        }
+        let text = self.text_of(n);
+        let path = squeeze(text);
+        // Compared as written: `head` is a word of the source.
+        let word = text
+            .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '$')
+            .map_or(text, |i| text.get(..i).unwrap_or(""));
+        if word.is_empty() {
+            return None;
+        }
+        let (own, certain) = self.named_type(word, scope, n.start_byte());
+        if own.is_some() {
+            return None;
+        }
+        // A variable of that name would hide the class (JLS 6.4.2).
+        let sure = certain && !(value && self.variables.contains(word));
+        let rated = |c| if sure { c } else { Confidence::Inferred };
+        if let Some((full, at)) = self.single.get(word) {
+            let rest = path.strip_prefix(word).unwrap_or("");
+            let found = known(&format!("{full}{rest}"))?;
+            return Some((found, rated(Confidence::Proven), Some(at.clone())));
+        }
+        if path.len() > word.len()
+            && let Some(found) = known(&path)
+        {
+            return Some((found, Confidence::Proven, None));
+        }
+        for (i, (package, at)) in self.on_demand.iter().enumerate() {
+            // Read even when the walk spent the budget: the first few are few.
+            if i >= FREE_IMPORTS && !self.spend() {
+                return None;
+            }
+            if let Some(found) = known(&format!("{package}.{path}")) {
+                // A class of the file's package would win.
+                return Some((found, Confidence::Inferred, Some(at.clone())));
+            }
+        }
+        None
     }
 
     /// The JCA class a `getInstance` call is on, and how sure that is.
@@ -599,34 +802,7 @@ impl<'t> File<'t> {
                 Some(_) => None,
             };
         };
-        match object.kind() {
-            "identifier" => {
-                let class = self.text(object);
-                let engine = jca::engine(class)?;
-                let (own, certain) = self.named_type(class, scope, object.start_byte());
-                if own.is_some() {
-                    return None;
-                }
-                let (confidence, at) = match self.single.get(class) {
-                    Some((full, at)) if full_engine(full).is_some() => (Confidence::Proven, at),
-                    // Another package's class of that name.
-                    Some(_) => return None,
-                    None => (Confidence::Inferred, self.on_demand.get(engine.package)?),
-                };
-                // A variable of that name would hide the class (JLS 6.4.2).
-                let confidence = if self.variables.contains(class) || !certain {
-                    Confidence::Inferred
-                } else {
-                    confidence
-                };
-                Some((engine, confidence, Some(at.clone())))
-            }
-            // `java.security.MessageDigest`, with room for spaces.
-            "field_access" if object.byte_range().len() <= 256 => {
-                Some((full_engine(&squeeze(self.text(object)))?, Confidence::Proven, None))
-            }
-            _ => None,
-        }
+        self.class_of(object, scope, full_engine)
     }
 
     /// The declaration a use refers to, and whether that is certain: a type
@@ -809,13 +985,18 @@ impl<'t> File<'t> {
 
     /// The size the generator made at `site` is given.
     fn size(&self, site: &Site<'t>, objects: &Objects<'t>) -> Size {
+        match site.engine.sized_by {
+            Some(method) => self.size_of(site.call, method, objects),
+            None => Size::Unknown(UnresolvedReason::DynamicValue),
+        }
+    }
+
+    /// The size `method` gives the generator that `made` makes.
+    fn size_of(&self, made: Node<'t>, method: &str, objects: &Objects<'t>) -> Size {
         // Not set where this file shows it: the provider's default, or a key
         // from elsewhere.
         let unset = Size::Unknown(UnresolvedReason::DynamicValue);
-        let Some(method) = site.engine.sized_by else {
-            return unset;
-        };
-        let Some((key, _)) = self.goes_to.get(&site.call.id()).and_then(|to| self.resolve(*to)) else {
+        let Some((key, _)) = self.goes_to.get(&made.id()).and_then(|to| self.resolve(*to)) else {
             return unset;
         };
         if objects.values.get(&key) != Some(&1) {
@@ -866,6 +1047,14 @@ impl<'t> File<'t> {
                     "ECGenParameterSpec" => name(argument(n), Size::Curve),
                     "NamedParameterSpec" => name(argument(n), |s, _, at| Size::Set(s, at)),
                     "RSAKeyGenParameterSpec" | "DHGenParameterSpec" => bits(argument(n)),
+                    // Bouncy Castle's: `(exponent, random, strength, certainty)`.
+                    "RSAKeyGenerationParameters" => bits(arguments(n).get(2).copied()),
+                    // `(random, MLKEMParameters.ml_kem_768)`
+                    "MLKEMKeyGenerationParameters"
+                    | "MLDSAKeyGenerationParameters"
+                    | "SLHDSAKeyGenerationParameters" => {
+                        arguments(n).get(1).map_or(unknown, |a| self.spec(*a, scope, depth - 1))
+                    }
                     _ => unknown,
                 }
             }
@@ -885,12 +1074,21 @@ impl<'t> File<'t> {
                 if n.child_by_field_name("object").is_some_and(|o| {
                     matches!(
                         self.text(o),
-                        "NamedParameterSpec" | "MLKEMParameterSpec" | "MLDSAParameterSpec" | "SLHDSAParameterSpec"
+                        "NamedParameterSpec"
+                            | "MLKEMParameterSpec"
+                            | "MLDSAParameterSpec"
+                            | "SLHDSAParameterSpec"
+                            | "MLKEMParameters"
+                            | "MLDSAParameters"
+                            | "SLHDSAParameters"
                     )
                 }) =>
             {
                 let set = n.child_by_field_name("field").map_or("", |x| self.text(x));
-                Size::Set(set.replace('_', "-"), at)
+                let set = set.replace('_', "-");
+                // `SLHDSAParameters.sha2_128s` leaves the family out.
+                let bare = set.starts_with("sha");
+                Size::Set(if bare { format!("slh-dsa-{set}") } else { set }, at)
             }
             "identifier" | "field_access" => match self.constant(n, scope) {
                 Ok((init, scope, _)) => match self.spec(init, scope, depth - 1) {
@@ -932,100 +1130,173 @@ impl<'t> File<'t> {
             return vec![unresolved(UnresolvedReason::LimitExceeded, call_span(site.call), None)];
         }
         let at = a.byte_range();
+        if site.engine.names == Names::KeyStore && self.is_default_type(a) {
+            return Vec::new();
+        }
         let (name, via, sure, from) = match self.argument(a, site.scope) {
             Value::Str { text, via, sure, from } => (text, via, sure, from),
             Value::Int { .. } => return vec![unresolved(UnresolvedReason::UnsupportedSyntax, at, None)],
             Value::Unknown(why) => return vec![unresolved(why, at, None)],
         };
         let confidence = if sure { site.confidence } else { Confidence::Inferred };
-        let mut m = jca::map(site.engine.names, &name);
+        let mut params = BTreeMap::new();
+        text_param(&mut params, "name", &name, via, confidence);
+        if site.engine.names == Names::KeyStore {
+            return key_store(&name, params, &at, &from);
+        }
+        let m = jca::map(site.engine.names, &name);
         let size = if m.open == Open::Nothing {
             Size::Unknown(UnresolvedReason::DynamicValue)
         } else {
             self.size(site, objects)
         };
-        let mut sized = None;
         // A generic name (`XDH`, `ML-KEM`) with its set, by name or by size.
-        if m.open == Open::Set
-            && let Some((set, r)) = parameter_set(&name, &size)
-            && let Some(x) = jca::parameter_set(&set)
-            && x.role == m.role
-            // `ML-KEM` is not set to X25519.
-            && m.id.is_none_or(|g| x.id.is_some_and(|i| i.starts_with(g)))
-        {
-            m = x;
-            sized = Some(r);
-        }
-
-        let mut params = BTreeMap::new();
-        text_param(&mut params, "name", &name, via, confidence);
-        let Some(id) = m.id else {
-            // XDH and EdDSA: the key says which curve. Else not registered.
-            let why = if m.open == Open::Set {
-                UnresolvedReason::DynamicValue
-            } else {
-                UnresolvedReason::UnsupportedSyntax
-            };
-            return vec![Found {
-                params,
-                value: Some(from),
-                ..unresolved(why, at, m.role)
-            }];
+        let (m, sized) = match library::with_set(m, &name, &size) {
+            Some((m, at)) => (m, Some(at)),
+            None => (m, None),
         };
-        if let Some(mode) = m.mode {
-            text_param(&mut params, "mode", mode, via, confidence);
-        } else if m.default_mode {
-            // SunJCE's default, which the file does not state.
-            text_param(&mut params, "mode", "ecb", Via::LibraryDefault, Confidence::Inferred);
-        }
-        for (key, value) in [("hash", m.hash), ("padding", m.padding)] {
-            if let Some(v) = value {
-                text_param(&mut params, key, v, via, confidence);
-            }
-        }
-        if m.other_hash {
-            params.insert(param("hash"), Resolved::unknown(UnresolvedReason::UnsupportedSyntax));
-        }
-        let confidence = if sized.is_some() {
-            Confidence::Inferred
-        } else {
-            confidence
-        };
-        let found = Found {
-            algorithm: known(alg(id), via, confidence),
-            role: role(m.role),
+        let basis = Basis {
             params,
             at,
             value: Some(from),
-            size: sized,
+            via,
             confidence,
+            role: role(m.role),
+            sized,
         };
-        match m.open {
-            Open::Nothing | Open::Set => vec![found],
-            Open::Bits => vec![found.bits(&size)],
-            Open::Aes => vec![found.aes(&size)],
-            Open::Curve => vec![found.curve(id, &size)],
-            // An EC key may sign or agree: one candidate each (ADR-0001).
-            Open::EcKey => [("ecdsa", Role::DigitalSignature), ("ecdh", Role::KeyEstablishment)]
-                .into_iter()
-                .map(|(family, role)| {
-                    let mut x = Found {
-                        algorithm: known(alg(family), via, Confidence::Candidate),
-                        role: known(role, via, Confidence::Candidate),
-                        params: found.params.clone(),
-                        at: found.at.clone(),
-                        value: found.value.clone(),
-                        size: None,
-                        confidence: Confidence::Candidate,
-                    }
-                    .curve(family, &size);
-                    x.algorithm.confidence = Confidence::Candidate;
-                    x.confidence = Confidence::Candidate;
-                    x
-                })
-                .collect(),
+        shape(m, UnresolvedReason::UnsupportedSyntax, basis, &size)
+    }
+
+    /// `KeyStore.getDefaultType()`: `PKCS12`, unless the JDK is set otherwise.
+    fn is_default_type(&self, n: Node<'t>) -> bool {
+        let n = inner(n);
+        n.kind() == "method_invocation"
+            && n.child_by_field_name("name")
+                .is_some_and(|x| self.text(x) == "getDefaultType")
+    }
+}
+
+/// What the type of a key store implies. The file does not write it.
+fn key_store(
+    name: &str,
+    params: BTreeMap<ParamName, Resolved<ParamValue>>,
+    at: &Range<usize>,
+    from: &Range<usize>,
+) -> Vec<Found> {
+    let (via, guess) = (Via::LibraryDefault, Confidence::Inferred);
+    let implied = |id: &str, role| Found {
+        algorithm: known(alg(id), via, guess),
+        role: known(role, via, guess),
+        params: params.clone(),
+        at: at.clone(),
+        value: Some(from.clone()),
+        size: None,
+        confidence: guess,
+    };
+    let sha1 = implied("sha-1", Role::Hash);
+    match jca::key_store(name) {
+        Store::Jks => vec![sha1],
+        Store::Jceks => {
+            let mut keys = implied("3des", Role::SymmetricEncryption);
+            text_param(&mut keys.params, "mode", "cbc", via, guess);
+            text_param(&mut keys.params, "hash", "md5", via, guess);
+            vec![sha1, keys]
+        }
+        Store::Open => Vec::new(),
+        Store::Other => {
+            let why = UnresolvedReason::UnsupportedSyntax;
+            vec![Found {
+                params,
+                value: Some(from.clone()),
+                ..crate::facts::unresolved(why, Resolved::unknown(UnresolvedReason::Ambiguous), at.clone())
+            }]
         }
     }
+}
+
+/// The facts of what a name or a class says. `why`: the reason when the
+/// registry does not have it.
+fn shape(m: Mapped, why: UnresolvedReason, b: Basis, size: &Size) -> Vec<Found> {
+    let Basis {
+        mut params,
+        at,
+        value,
+        via,
+        confidence,
+        role,
+        sized,
+    } = b;
+    if let Some(mode) = m.mode {
+        text_param(&mut params, "mode", mode, via, confidence);
+    } else if m.default_mode {
+        // SunJCE's default, which the file does not state.
+        text_param(&mut params, "mode", "ecb", Via::LibraryDefault, Confidence::Inferred);
+    }
+    for (key, value) in [("hash", m.hash), ("padding", m.padding)] {
+        if let Some(v) = value {
+            text_param(&mut params, key, v, via, confidence);
+        }
+    }
+    if m.other_hash {
+        params.insert(param("hash"), Resolved::unknown(UnresolvedReason::UnsupportedSyntax));
+    }
+    let Some(id) = m.id else {
+        // XDH and EdDSA: the key says which curve.
+        let why = if m.open == Open::Set {
+            UnresolvedReason::DynamicValue
+        } else {
+            why
+        };
+        return vec![Found {
+            params,
+            value,
+            ..crate::facts::unresolved(why, role, at)
+        }];
+    };
+    let confidence = if sized.is_some() {
+        weaker(confidence, Confidence::Inferred)
+    } else {
+        confidence
+    };
+    let found = Found {
+        algorithm: known(alg(id), via, confidence),
+        role,
+        params,
+        at,
+        value,
+        size: sized,
+        confidence,
+    };
+    match m.open {
+        Open::Nothing | Open::Set => vec![found],
+        Open::Bits => vec![found.bits(size)],
+        Open::Aes => vec![found.aes(size)],
+        Open::Curve => vec![found.curve(id, size)],
+        // An EC key may sign or agree: one candidate each (ADR-0001).
+        Open::EcKey => [("ecdsa", Role::DigitalSignature), ("ecdh", Role::KeyEstablishment)]
+            .into_iter()
+            .map(|(family, role)| {
+                let mut x = Found {
+                    algorithm: known(alg(family), via, Confidence::Candidate),
+                    role: known(role, via, Confidence::Candidate),
+                    params: found.params.clone(),
+                    at: found.at.clone(),
+                    value: found.value.clone(),
+                    size: None,
+                    confidence: Confidence::Candidate,
+                }
+                .curve(family, size);
+                x.algorithm.confidence = Confidence::Candidate;
+                x.confidence = Confidence::Candidate;
+                x
+            })
+            .collect(),
+    }
+}
+
+/// The less sure of two.
+fn weaker(a: Confidence, b: Confidence) -> Confidence {
+    if a == Confidence::Proven { b } else { a }
 }
 
 impl Found {
@@ -1107,9 +1378,13 @@ fn full_engine(full: &str) -> Option<&'static Engine> {
     jca::engine(class).filter(|e| e.package == package)
 }
 
-/// The call, or its method name when the call is too long for a span.
+/// The call, or the name of its method or class when the call is too long for
+/// a span.
 fn call_span(call: Node<'_>) -> Range<usize> {
-    match call.child_by_field_name("name") {
+    let name = call
+        .child_by_field_name("name")
+        .or_else(|| call.child_by_field_name("type"));
+    match name {
         Some(name) if long(call) => name.byte_range(),
         _ => call.byte_range(),
     }
@@ -1119,6 +1394,18 @@ fn call_span(call: Node<'_>) -> Range<usize> {
 fn first(n: Node<'_>) -> Option<Node<'_>> {
     let mut c = n.walk();
     n.named_children(&mut c).find(|x| !x.kind().ends_with("_comment"))
+}
+
+/// The arguments of a call or a constructor.
+fn arguments(call: Node<'_>) -> Vec<Node<'_>> {
+    let Some(list) = call.child_by_field_name("arguments") else {
+        return Vec::new();
+    };
+    let mut c = list.walk();
+    list.named_children(&mut c)
+        .filter(|x| !x.kind().ends_with("_comment"))
+        .take(MAX_ARGUMENTS)
+        .collect()
 }
 
 /// The first argument of a call or a constructor.

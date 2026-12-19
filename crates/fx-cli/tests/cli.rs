@@ -99,7 +99,7 @@ fn the_report_digest_is_the_same_at_one_and_four_threads() {
             ("x509-cert", 5),
             ("x509-key", 5),
             ("lang-js", 3),
-            ("lang-java", 2),
+            ("lang-java", 3),
             ("lang-python", 2),
             ("lang-go", 2),
         ]

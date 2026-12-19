@@ -1,0 +1,23 @@
+# A mode, a padding or a signer is built around a cipher and a digest. One use,
+# one fact, at the outermost: the parts are its parameters, whether they are
+# written there or held in a variable.
+facts = [
+  { line = 26, symbol = "GCMBlockCipher.newInstance", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AESEngine", mode = "gcm", unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 27, symbol = "PaddedBufferedBlockCipher", confidence = "proven", algorithm = "3des", role = "symmetric-encryption", name = "DESedeEngine", mode = "cbc", provider = "bouncycastle" },
+  { line = 28, symbol = "PaddedBufferedBlockCipher", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AESEngine", mode = "ecb", unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 29, symbol = "AESEngine", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AESEngine", unknown = ["key-bits", "mode"], provider = "bouncycastle" },
+  { line = 31, symbol = "SICBlockCipher", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AESEngine", mode = "ctr", unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 32, symbol = "GCMBlockCipher", confidence = "unresolved", reason = "dynamic-value", role = "symmetric-encryption", mode = "gcm", provider = "bouncycastle" },
+  { line = 33, symbol = "RFC3394WrapEngine", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "AESEngine", mode = "kw", unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 34, symbol = "HMac", confidence = "proven", algorithm = "hmac", role = "mac", name = "HMac", hash = "sha-256", provider = "bouncycastle" },
+  { line = 35, symbol = "HMac", confidence = "proven", algorithm = "hmac", role = "mac", name = "HMac", unknown = ["hash"], provider = "bouncycastle" },
+  { line = 36, symbol = "CMac", confidence = "proven", algorithm = "cmac", role = "mac", name = "CMac", provider = "bouncycastle" },
+  { line = 37, symbol = "HKDFBytesGenerator", confidence = "proven", algorithm = "hkdf", role = "kdf", name = "HKDFBytesGenerator", hash = "sha-256", provider = "bouncycastle" },
+  { line = 38, symbol = "PKCS5S2ParametersGenerator", confidence = "proven", algorithm = "pbkdf2", role = "kdf", name = "PKCS5S2ParametersGenerator", hash = "sha-1", assumed = ["hash"], provider = "bouncycastle" },
+  { line = 39, symbol = "OAEPEncoding", confidence = "proven", algorithm = "rsa", role = "asymmetric-encryption", name = "RSAEngine", padding = "oaep", hash = "sha-1", assumed = ["hash"], unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 40, symbol = "OAEPEncoding", confidence = "proven", algorithm = "rsa", role = "asymmetric-encryption", name = "RSAEngine", padding = "oaep", hash = "sha-256", unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 41, symbol = "PKCS1Encoding", confidence = "proven", algorithm = "rsa", name = "RSAEngine", padding = "pkcs1-v1_5", unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 42, symbol = "PSSSigner", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "RSAEngine", padding = "pss", hash = "sha-256", unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 43, symbol = "RSADigestSigner", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "RSADigestSigner", padding = "pkcs1-v1_5", hash = "md5", unknown = ["key-bits"], provider = "bouncycastle" },
+  { line = 44, symbol = "DSADigestSigner", confidence = "proven", algorithm = "ecdsa", role = "digital-signature", name = "ECDSASigner", hash = "sha-256", unknown = ["curve"], provider = "bouncycastle" },
+]
