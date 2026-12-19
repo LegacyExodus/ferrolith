@@ -336,6 +336,7 @@ name = "fx-config"
 version = "0.0.0"
 dependencies = [
  "fx-core",
+ "fx-intake",
  "proptest",
  "serde",
  "toml",
@@ -459,6 +460,7 @@ name = "fx-x509"
 version = "0.0.0"
 dependencies = [
  "fx-core",
+ "fx-intake",
  "proptest",
  "serde",
  "toml",

@@ -1,0 +1,11 @@
+# The #98 re-review: streamed CMS (BER, indefinite lengths) over a 10,241-byte
+# ASCII payload in 1,000-byte OCTET STRINGs, from openssl cms -sign -nodetach
+# -stream -binary. The first 0x00 is at byte 10,336, past the 8 KiB sniff.
+# openssl cms -verify reads it. openssl x509 -text on the signer: EC P-256,
+# ecdsa-with-SHA256, CA, self-signed.
+facts = [
+  { kind = "certificate", line = 0, format = "der", not_before = "2026-12-19T08:14:18Z", not_after = "2027-12-19T08:14:18Z", ca = true, self_issued = true, version = 3, self_signed = true },
+  { kind = "use", line = 0, field = "signature", algorithm = "ecdsa-p256", role = "digital-signature", own_key = true },
+  { kind = "use", line = 0, field = "signature", algorithm = "sha-256", role = "hash" },
+  { kind = "use", line = 0, field = "subject-public-key", algorithm = "ecdsa-p256", role = "digital-signature", inferred = true },
+]
