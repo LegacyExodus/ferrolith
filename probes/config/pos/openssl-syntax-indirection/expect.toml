@@ -1,0 +1,12 @@
+facts = [
+  { reason = "config-indirection", symbol = ".include", name = "extra.cnf", line = 1 },
+  { reason = "config-indirection", symbol = "fallback", name = "no_such_sect", line = 13 },
+  { reason = "config-indirection", symbol = "loop", name = "ssl_sect", line = 14 },
+  { algorithm = "x25519mlkem768", symbol = "Groups", name = "X25519MLKEM768", position = 1, line = 18 },
+  { algorithm = "x25519", symbol = "Groups", name = "X25519", position = 2, line = 18 },
+  { reason = "config-indirection", symbol = "CipherString", line = 20 },
+  { algorithm = "x25519", symbol = "Curves", name = "X25519", position = 1, line = 21 },
+  { algorithm = "ecdh-p384", symbol = "Curves", name = "P-384", position = 2, line = 21 },
+  { algorithm = "ecdh-p384", symbol = "Curves", name = "P-384", position = 1, line = 28 },
+  { reason = "config-indirection", role = "key-establishment", symbol = "Curves", name = "$classic", line = 29 },
+]

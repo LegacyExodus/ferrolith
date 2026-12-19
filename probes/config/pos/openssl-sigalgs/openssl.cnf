@@ -1,0 +1,11 @@
+openssl_conf = openssl_init
+
+[openssl_init]
+ssl_conf = ssl_sect
+
+[ssl_sect]
+system_default = system_default_sect
+
+[system_default_sect]
+SignatureAlgorithms = mldsa65:ECDSA+SHA384:SHA256+RSA:PSS+SHA256:ed25519:?nonex
+ClientSignatureAlgorithms = ML-DSA-44:rsa_pss_pss_sha512:SLH-DSA-SHA2-128s

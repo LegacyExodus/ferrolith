@@ -38,6 +38,11 @@ const PINS: &[(&str, u32, &str)] = &[
         "ef0ca38ff8e27b982ee260a677af1d5b905e9c4fc6550588330a31b3f25d97b6",
     ),
     (
+        "config-openssl",
+        2,
+        "99aafd6d2206fc46ebc2058f85f6eef56ed7b3addf49f796b0cebd16c16a91f5",
+    ),
+    (
         "deps-cargo",
         2,
         "3e3a5d3c20f3bed61571a6d4712dbbce048a4eec1b549a9a1d49bd64c2b26f72",
@@ -175,6 +180,11 @@ const PINS: &[(&str, u32, &str)] = &[
         "x509-key",
         4,
         "6f371b557457f9757d57491bb51f28b0ec60ce2d10ccc509ea9c5696f8641dcd",
+    ),
+    (
+        "config-openssl",
+        3,
+        "bb12b084ee135d48c332e882880cd664e82c31b14834b664c7d95f59a17097ec",
     ),
     // B-01c: certificates inside PKCS #7 and CMS bundles.
     (

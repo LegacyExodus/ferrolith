@@ -1,0 +1,29 @@
+.include extra.cnf
+classic = X25519
+openssl_conf = openssl_init
+
+[vars]
+pq_group = X25519MLKEM768
+
+[openssl_init]
+ssl_conf = ssl_sect
+
+[ssl_sect]
+system_default = system_default_sect
+fallback = no_such_sect
+loop = ssl_sect
+
+[system_default_sect]
+# Variables, continuations, quotes, pragma, and unresolved env vars
+Groups = ${vars::pq_group}:\
+$classic
+CipherString = ${ENV::CIPHERS}
+1.Curves = "X25519":'P-384'
+
+.pragma dollarid:on
+[dollar_vars]
+pq$id = P-384
+
+[system_default_sect]
+2.Curves = ${dollar_vars::pq$id}
+3.Curves = $classic

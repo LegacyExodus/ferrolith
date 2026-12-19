@@ -73,6 +73,19 @@ impl<'a> Draft<'a> {
 
     /// A registry algorithm at `at` (proven: every rule has probe pairs, R1).
     pub(crate) fn used(&self, sink: &mut FactSink<'_>, at: &Range<usize>, u: &Use<'_>) -> Result<(), ExtractError> {
+        self.used_with_confidence(sink, at, u, Confidence::Proven)
+    }
+
+    /// A registry algorithm at `at` with an explicit confidence (for example,
+    /// `Inferred` when a TLS 1.2/1.3 signature scheme binds a curve only under
+    /// TLS 1.3).
+    pub(crate) fn used_with_confidence(
+        &self,
+        sink: &mut FactSink<'_>,
+        at: &Range<usize>,
+        u: &Use<'_>,
+        confidence: Confidence,
+    ) -> Result<(), ExtractError> {
         let bad = |_| ExtractError::Malformed { at: offset(at.start) };
         let mut params = self.params(Some(u.name));
         place(&mut params, u.position, u.tuple);
@@ -83,7 +96,8 @@ impl<'a> Draft<'a> {
             params.insert(param("key-bits"), known(ParamValue::Int(bits)));
         }
         let algorithm = AlgorithmId::new(u.id).map_err(bad)?;
-        self.push(sink, at, known(algorithm), known(u.role), params, Confidence::Proven)
+        let alg = Resolved::known(algorithm, Via::Config, confidence).map_err(bad)?;
+        self.push(sink, at, alg, known(u.role), params, confidence)
     }
 
     /// A member of a group list that cannot be named: `DEFAULT`

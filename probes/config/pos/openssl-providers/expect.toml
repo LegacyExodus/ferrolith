@@ -1,0 +1,6 @@
+facts = [
+  { reason = "config-indirection", symbol = "providers", name = "oqsprovider", line = 15 },
+  { reason = "config-indirection", symbol = "providers", name = "default", line = 18 },
+  { reason = "config-indirection", symbol = "providers", name = "fips-custom", line = 22 },
+  { reason = "config-indirection", symbol = "default_properties", name = "provider=default", line = 31 },
+]
