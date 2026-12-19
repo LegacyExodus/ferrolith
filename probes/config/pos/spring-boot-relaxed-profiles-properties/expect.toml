@@ -1,0 +1,29 @@
+[[facts]]
+setting = "versions"
+values = ["tls1.1", "tls1.2"]
+symbol = "server.ssl.enabledProtocols"
+line = 2
+
+[[facts]]
+reason = "config-indirection"
+symbol = "server.ssl.protocol"
+name = "TLS"
+line = 4
+
+[[facts]]
+setting = "versions"
+values = ["tls1.3"]
+symbol = "server.ssl.ENABLED_PROTOCOLS"
+line = 7
+
+[[facts]]
+reason = "config-indirection"
+symbol = "server.ssl.ciphers"
+name = "${PROD_CIPHERS}"
+line = 8
+
+[[facts]]
+reason = "unsupported-syntax"
+symbol = "server.ssl.custom-option"
+name = "strict"
+line = 9

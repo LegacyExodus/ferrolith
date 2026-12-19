@@ -1,0 +1,65 @@
+[[facts]]
+setting = "max-version"
+values = ["tls1.3"]
+symbol = "spring.ssl.bundle.jks.web.protocol"
+line = 6
+
+[[facts]]
+setting = "versions"
+values = ["tls1.2", "tls1.3"]
+symbol = "spring.ssl.bundle.jks.web.options.enabledProtocols"
+line = 9
+
+[[facts]]
+algorithm = "aes-256"
+symbol = "spring.ssl.bundle.jks.web.options.ciphers"
+name = "TLS_AES_256_GCM_SHA384"
+position = 1
+line = 12
+
+[[facts]]
+algorithm = "sha-384"
+symbol = "spring.ssl.bundle.jks.web.options.ciphers"
+name = "TLS_AES_256_GCM_SHA384"
+position = 1
+line = 12
+
+[[facts]]
+algorithm = "chacha20-poly1305"
+symbol = "spring.ssl.bundle.jks.web.options.ciphers"
+name = "TLS_CHACHA20_POLY1305_SHA256"
+position = 2
+line = 13
+
+[[facts]]
+algorithm = "sha-256"
+symbol = "spring.ssl.bundle.jks.web.options.ciphers"
+name = "TLS_CHACHA20_POLY1305_SHA256"
+position = 2
+line = 13
+
+[[facts]]
+reason = "unsupported-syntax"
+symbol = "spring.ssl.bundle.jks.web.keystore.type"
+name = "PKCS12"
+line = 16
+
+[[facts]]
+algorithm = "aes-128"
+symbol = "spring.ssl.bundle.pem.api.options.ciphers"
+name = "TLS_AES_128_GCM_SHA256"
+position = 1
+line = 32
+
+[[facts]]
+algorithm = "sha-256"
+symbol = "spring.ssl.bundle.pem.api.options.ciphers"
+name = "TLS_AES_128_GCM_SHA256"
+position = 1
+line = 32
+
+[[facts]]
+setting = "versions"
+values = ["tls1.3"]
+symbol = "management.server.ssl.enabled-protocols"
+line = 36

@@ -345,6 +345,7 @@ dependencies = [
  "fx-core",
  "fx-intake",
  "proptest",
+ "saphyr-parser",
  "serde",
  "toml",
 ]

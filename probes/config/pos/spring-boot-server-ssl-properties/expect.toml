@@ -1,0 +1,37 @@
+[[facts]]
+setting = "max-version"
+values = ["tls1.2"]
+symbol = "server.ssl.protocol"
+line = 3
+
+[[facts]]
+setting = "versions"
+values = ["tls1.2", "tls1.3"]
+symbol = "server.ssl.enabled-protocols"
+line = 4
+
+[[facts]]
+algorithm = "aes-256"
+symbol = "server.ssl.ciphers"
+name = "TLS_AES_256_GCM_SHA384"
+position = 1
+line = 5
+
+[[facts]]
+algorithm = "sha-384"
+symbol = "server.ssl.ciphers"
+name = "TLS_AES_256_GCM_SHA384"
+position = 1
+line = 5
+
+[[facts]]
+setting = "cipher-selector"
+values = ["TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"]
+symbol = "server.ssl.ciphers"
+line = 5
+
+[[facts]]
+reason = "unsupported-syntax"
+symbol = "server.ssl.key-store-type"
+name = "JKS"
+line = 7

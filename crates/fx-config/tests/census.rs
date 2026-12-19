@@ -47,6 +47,8 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<String>, accepted: &mut u64) {
                 || name.ends_with(".java.security")
                 || name.starts_with("java.security.")
                 || name.ends_with(".properties")
+                || name.ends_with(".yml")
+                || name.ends_with(".yaml")
         } {
             let Some(rel) = path
                 .strip_prefix(root)

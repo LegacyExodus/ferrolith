@@ -260,6 +260,12 @@ const PINS: &[(&str, u32, &str)] = &[
         2,
         "6f6a6a2bd697395635469913878228629f328d89f40b978356b8fe43472c1c8b",
     ),
+    // B-03b: Spring Boot SSL.
+    (
+        "config-spring-ssl",
+        2,
+        "7e8468877d5c03cf8e0fb9cdf80f5155cc4117b1a41657c1bd6d935443c9927a",
+    ),
 ];
 
 /// What `extractor` gives over the probes, and how many files it accepted.

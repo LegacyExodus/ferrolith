@@ -10,12 +10,15 @@
 //! | [`SshConf`] (`config-ssh`) | `sshd_config*`, `ssh_config*`, `.ssh/config`, `ssh/config`, `sshd_config.d/*.conf`, `ssh_config.d/*.conf` | `KexAlgorithms`, `Ciphers`, `MACs`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`/`PubkeyAcceptedKeyTypes`, `CASignatureAlgorithms`, `HostbasedAcceptedAlgorithms`/`HostbasedAcceptedKeyTypes`/`HostbasedKeyTypes` (with `+`, `-`, `^` list edits and wildcards), `FingerprintHash`, `RequiredRSASize`, `Include`; the rest in [`ssh::NOT_ALGORITHMS`] |
 //! | [`StrongswanConf`] (`config-strongswan`) | `swanctl.conf*`, `swanctl/conf.d/*.conf`, `ipsec.conf*` | `proposals`, `esp_proposals`, `ah_proposals`, `ike`, `esp`, `ah` (including `mlkem512`/`mlkem768`/`mlkem1024`, RFC 9370 `ke1_`..`ke7_`, strict `!`, `swanctl.conf` `default`), `include`; constrained `auth`/`leftauth*`/`rightauth*`/`authby`, unquoted second `=` in `ipsec.conf`, and unknown keywords listed, the rest in [`strongswan::SWANCTL_NOT_ALGORITHMS`] / [`strongswan::IPSEC_NOT_ALGORITHMS`] |
 //! | [`JavaSecurityConf`] (`config-java-security`) | `java.security`, `*.java.security`, `java.security.<suffix>`, override `*.properties` with `java.security` keys | `jdk.tls.disabledAlgorithms` (disabled TLS/DTLS versions only, never disabled algorithms as uses), `jdk.certpath.disabledAlgorithms`, `jdk.jar.disabledAlgorithms`, `jdk.tls.legacyAlgorithms`, `jdk.tls.namedGroups`, `jdk.tls.keyLimits`, `securerandom.*`, `keystore.type`, `include`; unknown keys listed, the rest in [`java_security::NOT_ALGORITHMS`] |
+//! | [`SpringBootSslConf`] (`config-spring-ssl`) | `application*.{properties,yml,yaml}`, `bootstrap*.{properties,yml,yaml}` with SSL settings | `server.ssl.*`, `management.server.ssl.*`, `spring.ssl.bundle.{jks,pem}.<name>.*` (`protocol`, `enabled-protocols`, `ciphers`, keystore/truststore `type`/`provider`), with Spring relaxed binding, `${...}` indirection, and multi-document profiles (`#---` / `---`); unknown SSL keys listed, operational keys in [`spring_ssl::SERVER_SSL_NOT_ALGORITHMS`] / [`spring_ssl::BUNDLE_STORE_NOT_ALGORITHMS`] |
 //!
 //! No two extractors accept one file: nginx's directives are `ssl_…`,
 //! `mod_ssl`'s `SSL…` (letters only), HAProxy reads `.cfg` files, OpenSSL
 //! reads `.cnf` files, OpenSSH reads `sshd_config`/`ssh_config` paths,
-//! strongSwan reads `swanctl.conf`/`ipsec.conf`, and Java security reads
-//! `java.security` and override `.properties` files.
+//! strongSwan reads `swanctl.conf`/`ipsec.conf`, Java security reads
+//! `java.security` and non-Spring override `.properties` files, and Spring
+//! Boot reads `application*`/`bootstrap*` `.properties`/`.yml`/`.yaml` files
+//! (refusing Kubernetes `apiVersion:`/`kind:` manifests).
 //!
 //! **Facts.** A group, curve or TLS 1.3 suite is a `crypto-use` fact with its
 //! registry id, its `position` in the list (X20: the first is preferred, the
@@ -37,16 +40,19 @@ pub mod java_security;
 pub mod nginx;
 pub mod openssl;
 mod properties;
+pub mod spring_ssl;
 pub mod ssh;
 pub mod strongswan;
 mod tls;
 mod values;
+mod yaml;
 
 pub use apache::ApacheConf;
 pub use haproxy::HaproxyCfg;
 pub use java_security::JavaSecurityConf;
 pub use nginx::NginxConf;
 pub use openssl::OpensslConf;
+pub use spring_ssl::SpringBootSslConf;
 pub use ssh::SshConf;
 pub use strongswan::StrongswanConf;
 
@@ -61,4 +67,5 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &SshConf,
     &StrongswanConf,
     &JavaSecurityConf,
+    &SpringBootSslConf,
 ];
