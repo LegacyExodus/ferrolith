@@ -144,6 +144,11 @@ const PINS: &[(&str, u32, &str)] = &[
         "26f48078fff9c3d1c1a6613f29ba59efd8d26e9767f174616facb3c04f98f539",
     ),
     (
+        "lang-js",
+        3,
+        "6156125fc289b66915a6bc362fc168354e7d7967863303be5c7ae3b8e22f37fe",
+    ),
+    (
         "x509-cert",
         3,
         "25a84414c5eecddd520b260f8222d610ef5d7cd5061afff8d2f92370e123b3e8",

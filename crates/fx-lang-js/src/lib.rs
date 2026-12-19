@@ -133,7 +133,8 @@ impl Extractor for JsSource {
 
     fn version(&self) -> u32 {
         // Counting starts at 2 (A-64, `fx-cli/tests/extractor_versions.rs`).
-        2
+        // 3: Node's `generateKey("hmac")` records `key-bits` (#96 review).
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {

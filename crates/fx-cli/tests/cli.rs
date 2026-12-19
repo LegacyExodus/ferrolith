@@ -92,7 +92,7 @@ fn the_report_digest_is_the_same_at_one_and_four_threads() {
             ("config-apache", 3),
             ("config-haproxy", 3),
             ("x509-cert", 3),
-            ("lang-js", 2),
+            ("lang-js", 3),
         ]
     );
     assert_ne!(
