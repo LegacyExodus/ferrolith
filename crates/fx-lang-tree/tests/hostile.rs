@@ -423,6 +423,24 @@ fn bouncy_castle_objects_have_a_bounded_number_of_parts() {
     assert_eq!(JavaSource.extract(&mut FactSink::new(&file), &limits), Ok(()));
 }
 
+/// One long list that many calls use gives facts up to a bound, then says that
+/// it stopped.
+#[test]
+fn shared_java_lists_give_bounded_facts() {
+    let groups: String = (0..500).map(|i| format!("\"g{i}\",")).collect();
+    let uses = "e.setNamedGroups(X);\n".repeat(400);
+    let src = format!(
+        "import javax.net.ssl.*;\nclass A {{ final String[] X = {{{groups}}}; void f(SSLParameters e) {{ {uses} }} }}"
+    );
+    let path = RelPath::new("A.java").expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, src.as_bytes());
+    let mut sink = FactSink::new(&file);
+    assert_eq!(JavaSource.extract(&mut sink, &LIMITS), Ok(()));
+    let facts = sink.finish().expect("valid facts");
+    // 131 uses of 500 names, and 269 that say the limit was reached.
+    assert_eq!(facts.len(), 131 * 500 + 269);
+}
+
 #[test]
 fn no_python_shape_overflows_or_hangs() {
     run(&PythonSource, "a.py", "import hashlib, hmac, ssl\n", PYTHON);
