@@ -1,0 +1,12 @@
+# A digest the registry has no id for is unknown, not absent: MD2 is broken,
+# and saying nothing would hide it. `NONEwithRSA` states none.
+facts = [
+  { line = 6, symbol = "Signature.getInstance", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "MD2withRSA", padding = "pkcs1-v1_5", unknown = ["hash", "key-bits"], provider = "jca" },
+  { line = 7, symbol = "Signature.getInstance", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "MD5andSHA1withRSA", padding = "pkcs1-v1_5", unknown = ["hash", "key-bits"], provider = "jca" },
+  { line = 8, symbol = "Signature.getInstance", confidence = "proven", algorithm = "ecdsa", role = "digital-signature", name = "GOST3411withECDSA", unknown = ["curve", "hash"], provider = "jca" },
+  { line = 9, symbol = "Signature.getInstance", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "NONEwithRSA", padding = "pkcs1-v1_5", unknown = ["key-bits"], provider = "jca" },
+  { line = 10, symbol = "Signature.getInstance", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "SHA256withRSA", padding = "pkcs1-v1_5", hash = "sha-256", unknown = ["key-bits"], provider = "jca" },
+  { line = 11, symbol = "Cipher.getInstance", confidence = "proven", algorithm = "rsa", role = "asymmetric-encryption", name = "RSA/ECB/OAEPWithMD2AndMGF1Padding", padding = "oaep", unknown = ["hash", "key-bits"], provider = "jca" },
+  { line = 12, symbol = "Cipher.getInstance", confidence = "proven", algorithm = "rsa", role = "asymmetric-encryption", name = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding", padding = "oaep", hash = "sha-256", unknown = ["key-bits"], provider = "jca" },
+  { line = 13, symbol = "Cipher.getInstance", confidence = "proven", algorithm = "des", role = "symmetric-encryption", name = "PBEWithMD2AndDES", mode = "cbc", unknown = ["hash"], provider = "jca" },
+]
