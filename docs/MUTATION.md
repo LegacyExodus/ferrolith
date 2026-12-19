@@ -36,7 +36,7 @@ cargo-mutants 27.1.0 `--in-diff` over the A-35 change to `fx-assess` (`e7e5a28`)
 | `fx-assess` | 41 | 35 | 0 | 1 | 5 | 2, both equivalent |
 
 - **`lib.rs:998` `<` to `>` and `==` (`groups`, a generic id before the first unknown member):** caught by a test added afterwards, `tls_pq_off_judges_the_first_openssl_tuple` (generic id before and after an unknown member).
-- **`lib.rs:159` deleting `judged` (`document_head`):** caught outside the crate. `fx-cli` fails `tls_pq_off_judges_each_server_block_through_the_extractor` and `verify_finds_every_kind_of_change`; clippy `-D warnings` refuses the unused binding too.
+- **`lib.rs:159` deleting `judged` (`document_head`):** caught outside the crate. `fx-cli` fails `verify_finds_every_kind_of_change`; clippy `-D warnings` refuses the unused binding too.
 - Equivalent: **`lib.rs:998` `<` to `<=`** (the old `lib.rs:802` above) and **`lib.rs:491` `<` to `<=` (`Index::add`)** (the old `lib.rs:373` above).
 
 ## Not run yet
