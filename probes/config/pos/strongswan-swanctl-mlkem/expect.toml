@@ -1,0 +1,15 @@
+facts = [
+  { algorithm = "aes-256", symbol = "proposals", name = "aes256gcm16", position = 1, line = 5 },
+  { algorithm = "hmac", symbol = "proposals", name = "prfsha384", position = 1, line = 5 },
+  { algorithm = "sha-384", symbol = "proposals", name = "prfsha384", position = 1, line = 5 },
+  { algorithm = "x25519", symbol = "proposals", name = "x25519", position = 1, line = 5 },
+  { algorithm = "ml-kem-768", symbol = "proposals", name = "ke1_mlkem768", position = 1, line = 5 },
+  { algorithm = "ml-kem-1024", symbol = "proposals", name = "ke2_mlkem1024", position = 1, line = 5 },
+  { reason = "config-indirection", symbol = "proposals", name = "default", position = 2, line = 5 },
+  { algorithm = "aes-256", symbol = "esp_proposals", name = "aes256gcm16", position = 1, line = 8 },
+  { algorithm = "ml-kem-768", symbol = "esp_proposals", name = "mlkem768", position = 1, line = 8 },
+  { algorithm = "hmac", symbol = "ah_proposals", name = "sha256", position = 1, line = 9 },
+  { algorithm = "sha-256", symbol = "ah_proposals", name = "sha256", position = 1, line = 9 },
+  { algorithm = "dh", symbol = "ah_proposals", name = "modp2048", position = 1, key_bits = 2048, line = 9 },
+  { reason = "config-indirection", symbol = "include", name = "conf.d/*.conf", line = 18 },
+]

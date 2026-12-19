@@ -46,6 +46,7 @@ pub(crate) struct Use<'a> {
 
 /// Writes the facts of one directive.
 pub(crate) struct Draft<'a> {
+    context: UsageContext,
     provider: &'static str,
     symbol: &'a str,
     directive: Range<usize>,
@@ -54,7 +55,17 @@ pub(crate) struct Draft<'a> {
 
 impl<'a> Draft<'a> {
     pub(crate) fn new(provider: &'static str, symbol: &'a str, directive: Range<usize>) -> Self {
+        Self::new_in(UsageContext::Tls, provider, symbol, directive)
+    }
+
+    pub(crate) fn new_in(
+        context: UsageContext,
+        provider: &'static str,
+        symbol: &'a str,
+        directive: Range<usize>,
+    ) -> Self {
         Self {
+            context,
             provider,
             symbol,
             directive,
@@ -115,13 +126,32 @@ impl<'a> Draft<'a> {
         position: Option<u64>,
         tuple: Option<u64>,
     ) -> Result<(), ExtractError> {
+        self.member_in_role(sink, at, Role::KeyEstablishment, reason, name, position, tuple)
+    }
+
+    /// An unresolved member of an ordered algorithm list with an explicit role
+    /// (for example strongSwan IPsec proposals or OpenSSH algorithm lists).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "explicit role and list-placement arguments mirror Draft::member"
+    )]
+    pub(crate) fn member_in_role(
+        &self,
+        sink: &mut FactSink<'_>,
+        at: &Range<usize>,
+        role: Role,
+        reason: UnresolvedReason,
+        name: &str,
+        position: Option<u64>,
+        tuple: Option<u64>,
+    ) -> Result<(), ExtractError> {
         let mut params = self.params(Some(name));
         place(&mut params, position, tuple);
         self.push(
             sink,
             at,
             Resolved::unknown(reason),
-            known(Role::KeyEstablishment),
+            known(role),
             params,
             Confidence::Unresolved { reason },
         )
@@ -136,7 +166,23 @@ impl<'a> Draft<'a> {
         reason: UnresolvedReason,
         name: Option<&str>,
     ) -> Result<(), ExtractError> {
-        let params = self.params(name);
+        self.listed_at(sink, at, reason, name, None)
+    }
+
+    /// Like [`Draft::listed`], attaching an optional 1-based list `position`
+    /// (for example a `default` proposal entry in strongSwan).
+    pub(crate) fn listed_at(
+        &self,
+        sink: &mut FactSink<'_>,
+        at: &Range<usize>,
+        reason: UnresolvedReason,
+        name: Option<&str>,
+        position: Option<u64>,
+    ) -> Result<(), ExtractError> {
+        let mut params = self.params(name);
+        if position.is_some() {
+            place(&mut params, position, None);
+        }
         self.push(
             sink,
             at,
@@ -223,7 +269,7 @@ impl<'a> Draft<'a> {
         let draft = FactDraft {
             range: range(at)?,
             payload,
-            context: known(UsageContext::Tls),
+            context: known(self.context),
             confidence,
             derivation: vec![
                 DraftStep {

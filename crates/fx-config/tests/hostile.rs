@@ -787,3 +787,213 @@ proptest! {
         prop_assert_eq!(openssl(raw.as_bytes(), &LIMITS), first);
     }
 }
+
+// ---------- strongSwan (B-02d) ----------
+
+fn strongswan(name: &str, raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
+    let path = RelPath::new(name).expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    let mut sink = FactSink::new(&file);
+    fx_config::StrongswanConf.extract(&mut sink, limits)?;
+    let out = sink.finish()?;
+    checked(name, Ok(out))
+}
+
+#[test]
+fn strongswan_latin1_quoting_unknown_keywords_and_budgets() {
+    // 1. Check #1: Latin-1 bytes in comments, unrelated values, and proposal tokens never abort the file.
+    let swan_latin1 = b"# Andr\xe9's tunnel\nconnections {\n  rw {\n    local {\n      id = jos\xe9\n    }\n    proposals = aes256gcm16-prfsha384-mlkem768\n  }\n}\n";
+    let sf = strongswan("swanctl.conf", swan_latin1, &LIMITS).expect("swanctl latin1");
+    assert!(sf.iter().any(|f| algo_of(f) == Some("ml-kem-768")));
+    assert!(sf.iter().any(|f| algo_of(f) == Some("aes-256")));
+
+    let ipsec_latin1 = b"# Andr\xe9's tunnel\nconn rw\n\tleftid=jos\xe9\n\tike=aes256-sha256-mlkem1024!\n";
+    let ipf = strongswan("ipsec.conf", ipsec_latin1, &LIMITS).expect("ipsec latin1");
+    assert!(ipf.iter().any(|f| algo_of(f) == Some("ml-kem-1024")));
+
+    let bad_tok = b"connections {\n  rw {\n    proposals = aes256-bad\xe9-x25519\n  }\n}\n";
+    let btf = strongswan("swanctl.conf", bad_tok, &LIMITS).expect("latin1 inside proposal");
+    assert!(btf.iter().any(|f| algo_of(f) == Some("aes-256")));
+    assert!(btf.iter().any(|f| algo_of(f) == Some("x25519")));
+    assert!(
+        btf.iter()
+            .any(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+
+    // 2. Check #2: quoting forms matching Flex/Bison (`settings_lexer.l`, `src/starter/parser/lexer.l`).
+    // Multi-part space-joined values, line continuations, `#` inside quotes, single quotes as literal.
+    let multi = b"connections {\n  q {\n    proposals = \"aes256gcm16-\\\nprfsha384\" \"-x25519\"\n    children {\n      c {\n        esp_proposals = 'aes256'-mlkem768\n      }\n    }\n  }\n}\n";
+    let mf = strongswan("swanctl.conf", multi, &LIMITS).expect("swanctl quoting");
+    assert!(mf.iter().any(|f| algo_of(f) == Some("aes-256")));
+    assert!(mf.iter().any(|f| algo_of(f) == Some("x25519")));
+    // Single quote is NOT a quote delimiter in strongSwan (`'aes256'` is an unknown transform, never silently stripped).
+    assert!(
+        mf.iter()
+            .any(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+    assert!(mf.iter().any(|f| algo_of(f) == Some("ml-kem-768")));
+
+    // `swanctl.conf` rejects quoted keys (`settings_lexer.l:97-100`).
+    assert!(matches!(
+        strongswan("swanctl.conf", b"\"proposals\" = aes256-sha256-x25519\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 0 })
+    ));
+    // `ipsec.conf` accepts quoted keys (`parser.y:159`, `lexer.l:81-84`).
+    let qkey = strongswan(
+        "ipsec.conf",
+        b"conn a\n\t\"ike\"=\"aes256-sha256-mlkem768!\"\n",
+        &LIMITS,
+    )
+    .expect("ipsec quoted keyword");
+    assert!(qkey.iter().any(|f| algo_of(f) == Some("ml-kem-768")));
+    // Unclosed quotes and trailing backslashes in quotes return Malformed at the opening quote.
+    assert_eq!(
+        strongswan("swanctl.conf", b"proposals = \"aes256\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 12 })
+    );
+    assert_eq!(
+        strongswan("ipsec.conf", b"conn a\n\tike=\"aes256\\", &LIMITS),
+        Err(ExtractError::Malformed { at: 12 })
+    );
+    // Quoted and escaped `include` targets emit ConfigIndirection.
+    let inc_s = strongswan(
+        "swanctl.conf",
+        b"include \"conf.d/*.conf\"\ninclude a\\ b.conf\n",
+        &LIMITS,
+    )
+    .expect("swanctl includes");
+    assert_eq!(inc_s.len(), 2);
+    assert!(
+        inc_s
+            .iter()
+            .all(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::ConfigIndirection))
+    );
+    let inc_i = strongswan("ipsec.conf", b"include \"ipsec.d/*.conf\"\n", &LIMITS).expect("ipsec include");
+    assert_eq!(inc_i.len(), 1);
+    assert_eq!(
+        unresolved_of(&inc_i[0]),
+        Some(fx_core::UnresolvedReason::ConfigIndirection)
+    );
+    // `include = foo` is a setting (unknown keyword -> unsupported-syntax), NOT an include (`settings_lexer.l:92`).
+    let inc_eq = strongswan("swanctl.conf", b"include = foo\n", &LIMITS).expect("include setting");
+    assert_eq!(inc_eq.len(), 1);
+    assert_eq!(
+        unresolved_of(&inc_eq[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+
+    // 3. Check #3: unknown keywords are listed, never silently ignored.
+    let unk_s = strongswan(
+        "swanctl.conf",
+        b"connections {\n  a {\n    vendor_pq_mode = hybrid\n    mobike = yes\n  }\n}\n",
+        &LIMITS,
+    )
+    .expect("unknown swanctl key");
+    assert_eq!(unk_s.len(), 1);
+    assert_eq!(
+        unresolved_of(&unk_s[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+    let unk_i = strongswan(
+        "ipsec.conf",
+        b"conn a\n\tvendor_kex=mlkem768\n\tmobike=yes\n\tno_equals_line\n",
+        &LIMITS,
+    )
+    .expect("unknown ipsec key");
+    assert_eq!(unk_i.len(), 2);
+    assert!(
+        unk_i
+            .iter()
+            .all(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+
+    // 4. UTF-8 BOM (top-level include and section), deduplication within one proposal, empty proposals, strict `!` vs non-strict `default`.
+    let bom_inc = b"\xef\xbb\xbfinclude conf.d/*.conf\n";
+    let bif = strongswan("swanctl.conf", bom_inc, &LIMITS).expect("BOM include");
+    assert_eq!(bif.len(), 1);
+    assert_eq!(
+        unresolved_of(&bif[0]),
+        Some(fx_core::UnresolvedReason::ConfigIndirection)
+    );
+    let bom = b"\xef\xbb\xbfconnections { a { proposals = aes256-aes256-sha256-x25519 } }\n";
+    let bf = strongswan("swanctl.conf", bom, &LIMITS).expect("BOM");
+    assert_eq!(bf.iter().filter(|f| algo_of(f) == Some("aes-256")).count(), 1);
+
+    let empty_prop = strongswan("swanctl.conf", b"connections { a { proposals = } }\n", &LIMITS).expect("empty");
+    assert_eq!(empty_prop.len(), 1);
+    assert_eq!(
+        unresolved_of(&empty_prop[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+
+    let strict = strongswan("ipsec.conf", b"conn a\n\tike=aes256-sha256-x25519!\n", &LIMITS).expect("strict");
+    assert!(strict.iter().all(|f| unresolved_of(f).is_none()));
+    let non_strict = strongswan("ipsec.conf", b"conn a\n\tike=aes256-sha256-x25519\n", &LIMITS).expect("non-strict");
+    assert!(
+        non_strict
+            .iter()
+            .any(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::ConfigIndirection))
+    );
+
+    // 5. Budgets: max_bytes, max_depth, max_nodes.
+    assert_eq!(
+        strongswan("swanctl.conf", bom, &Limits { max_bytes: 8, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Bytes))
+    );
+    let deep = format!("{}a = 1{}", "s { ".repeat(10), " }".repeat(10));
+    assert_eq!(
+        strongswan("swanctl.conf", deep.as_bytes(), &Limits { max_depth: 5, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Depth))
+    );
+    let long_list =
+        b"connections { a { proposals = aes128-sha256-modp2048, aes192-sha384-modp3072, aes256-sha512-modp4096 } }\n";
+    assert_eq!(
+        strongswan("swanctl.conf", long_list, &Limits { max_nodes: 5, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+
+    // 6. Binary refusal & single-extractor exclusivity.
+    let bin_path = RelPath::new("swanctl.conf").expect("path");
+    assert!(!fx_config::StrongswanConf.accepts(&FileInput::binary(
+        &bin_path,
+        PathClass::Prod,
+        b"\x00proposals = aes256\n"
+    )));
+    for rel in [
+        "etc/swanctl/swanctl.conf",
+        "etc/swanctl/conf.d/base.conf",
+        "etc/ipsec.conf",
+    ] {
+        let p = RelPath::new(rel).expect("path");
+        let fi = FileInput::text(&p, PathClass::Prod, b"proposals = aes256\n");
+        let acceptors: Vec<_> = fx_config::EXTRACTORS
+            .iter()
+            .filter(|x| x.accepts(&fi))
+            .map(|x| x.id())
+            .collect();
+        assert_eq!(acceptors.len(), 1, "{rel}: {acceptors:?}");
+        assert_eq!(acceptors[0].as_str(), "config-strongswan");
+    }
+}
+
+proptest! {
+    #[test]
+    fn strongswan_swanctl_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = strongswan("swanctl.conf", &raw, &LIMITS);
+        prop_assert_eq!(strongswan("swanctl.conf", &raw, &LIMITS), first);
+    }
+
+    #[test]
+    fn strongswan_ipsec_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = strongswan("ipsec.conf", &raw, &LIMITS);
+        prop_assert_eq!(strongswan("ipsec.conf", &raw, &LIMITS), first);
+    }
+
+    #[test]
+    fn strongswan_structural_noise_never_panics(raw in "[\\{\\}=:,#\"'\\\\!@ \\t\\n\\r.a-zA-Z0-9_-]{0,200}") {
+        let f1 = strongswan("swanctl.conf", raw.as_bytes(), &LIMITS);
+        prop_assert_eq!(strongswan("swanctl.conf", raw.as_bytes(), &LIMITS), f1);
+        let f2 = strongswan("ipsec.conf", raw.as_bytes(), &LIMITS);
+        prop_assert_eq!(strongswan("ipsec.conf", raw.as_bytes(), &LIMITS), f2);
+    }
+}

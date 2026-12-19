@@ -7,10 +7,11 @@
 //! | [`ApacheConf`] (`config-apache`) | `*.conf`, `*.conf.in`, `.htaccess` with a `mod_ssl` directive | `SSLOpenSSLConfCmd` (as above), `SSLCipherSuite TLSv1.3 …`; the rest listed or in [`apache::NOT_ALGORITHMS`] |
 //! | [`HaproxyCfg`] (`config-haproxy`) | `*.cfg`, `haproxy.cfg*` with a TLS keyword or option | `ssl-default-{bind,server}-curves` and `-ciphersuites`; `bind`/`server` `curves`, `ecdhe`, `ciphersuites`; the rest listed or in [`haproxy::NOT_ALGORITHMS`] |
 //! | [`OpensslConf`] (`config-openssl`) | `*.cnf`, `openssl.cnf*` with OpenSSL TLS/provider/include directives | `openssl_conf`/`nodejs_conf` chains, `ssl_conf`, `MinProtocol`/`MaxProtocol`/`Protocol`, `CipherString`/`Ciphersuites`, `Groups`/`Curves`/`ECDHParameters`, `SignatureAlgorithms`/`ClientSignatureAlgorithms`, `providers`, `alg_section`, `.include`; the rest listed or in [`openssl::NOT_ALGORITHMS`] |
+//! | [`StrongswanConf`] (`config-strongswan`) | `swanctl.conf*`, `swanctl/conf.d/*.conf`, `ipsec.conf*` | `proposals`, `esp_proposals`, `ah_proposals`, `ike`, `esp`, `ah` (including `mlkem512`/`mlkem768`/`mlkem1024`, RFC 9370 `ke1_`..`ke7_`, strict `!`, `default`), `include`; unknown keywords listed, the rest in [`strongswan::SWANCTL_NOT_ALGORITHMS`] / [`strongswan::IPSEC_NOT_ALGORITHMS`] |
 //!
 //! No two extractors accept one file: nginx's directives are `ssl_…`,
-//! `mod_ssl`'s `SSL…` (letters only), HAProxy reads `.cfg` files, and OpenSSL
-//! reads `.cnf` files.
+//! `mod_ssl`'s `SSL…` (letters only), HAProxy reads `.cfg` files, OpenSSL
+//! reads `.cnf` files, and strongSwan reads `swanctl.conf`/`ipsec.conf`.
 //!
 //! **Facts.** A group, curve or TLS 1.3 suite is a `crypto-use` fact with its
 //! registry id, its `position` in the list (X20: the first is preferred, the
@@ -30,6 +31,7 @@ mod common;
 pub mod haproxy;
 pub mod nginx;
 pub mod openssl;
+pub mod strongswan;
 mod tls;
 mod values;
 
@@ -37,8 +39,9 @@ pub use apache::ApacheConf;
 pub use haproxy::HaproxyCfg;
 pub use nginx::NginxConf;
 pub use openssl::OpensslConf;
+pub use strongswan::StrongswanConf;
 
 use fx_core::Extractor;
 
 /// Every extractor in this crate, in a fixed order.
-pub static EXTRACTORS: &[&dyn Extractor] = &[&NginxConf, &ApacheConf, &HaproxyCfg, &OpensslConf];
+pub static EXTRACTORS: &[&dyn Extractor] = &[&NginxConf, &ApacheConf, &HaproxyCfg, &OpensslConf, &StrongswanConf];
