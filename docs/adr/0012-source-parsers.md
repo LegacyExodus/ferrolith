@@ -84,7 +84,8 @@
   - A per-grammar parse-failure rate on the corpus is gated, so a new failure shows up.
 - **Memory:**
   - On the corpus, parsers stayed under 70 MB above the loaded files.
-  - **tree-sitter's hostile peak is up to 483 bytes per source byte** (Python brackets: 921 MB for a 2 MB file, in decimal megabytes). JS/TS reached at most 394 over the 31 shapes at 1 MiB.
+  - **tree-sitter's hostile peak is up to 461 bytes per source byte** (Python brackets: 921 MB for a 2 MB file; peaks in decimal megabytes).
+  - **JavaScript reached at most 376** over the 31 shapes at 1 MiB (commas: 394 MB for 1,047,933 bytes). TypeScript's grammar was not measured for memory.
   - **Each parse is charged its worst case against `--memory-budget` before it starts:**
     - oxc: its stack reservation, plus its arena;
     - tree-sitter: 512 bytes × size.
