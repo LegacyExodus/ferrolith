@@ -1,6 +1,6 @@
 # fx-config
 
-The TLS settings of server and library configurations, read from the file's bytes alone: no server is run, no include is followed, and no environment variable is read (ADR-0004, R11, D6). QUEUE B-02a, B-02b. Track B.
+The TLS and SSH settings of server, client, and library configurations, read from the file's bytes alone: no server is run, no include is followed, and no environment variable is read (ADR-0004, R11, D6). QUEUE B-02a, B-02b, B-02c. Track B.
 
 | Extractor | Files | Reads |
 |---|---|---|
@@ -8,8 +8,9 @@ The TLS settings of server and library configurations, read from the file's byte
 | `config-apache` | `*.conf`, `*.conf.in`, `.htaccess` with a `mod_ssl` directive (not `key = value`) | `SSLProtocol`, `SSLCipherSuite [TLSv1.3\|SSL]`, `SSLOpenSSLConfCmd`, and the `SSLProxy…` forms |
 | `config-haproxy` | `*.cfg`, `haproxy.cfg*` with a TLS keyword or option | `ssl-default-{bind,server}-{curves,ciphersuites,ciphers,options}`; `bind`, `server`, `default-server`, `server-template` options `curves`, `ecdhe`, `ciphersuites`, `ciphers`, `ssl-min-ver`, `ssl-max-ver`, `no-X`, `force-X` |
 | `config-openssl` | `*.cnf`, `openssl.cnf*` with OpenSSL init/module/SSL_CONF/provider/`.include`/`.pragma` directives | `openssl_conf`/`nodejs_conf` chains, `ssl_conf` sections, `MinProtocol`, `MaxProtocol`, `Protocol`, `CipherString`, `Ciphersuites`, `Groups`, `Curves`, `ECDHParameters`, `SignatureAlgorithms`, `ClientSignatureAlgorithms`, `DHParameters`, `providers` (`activate`, `identity`), `alg_section` (`default_properties`, `fips_mode`), `.include`, `.pragma`, `$var`/`${section::var}` expansion |
+| `config-ssh` | `sshd_config`, `ssh_config` (plus `.in`/`.default`/`.example`/`.dist`/`.sample`/`.conf`, never `.5` manpages), `.ssh/config`, `ssh/config`, `sshd_config.d/*.conf`, `ssh_config.d/*.conf` | `KexAlgorithms`, `Ciphers`, `MACs`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`/`PubkeyAcceptedKeyTypes`, `CASignatureAlgorithms`, `HostbasedAcceptedAlgorithms`/`HostbasedAcceptedKeyTypes`/`HostbasedKeyTypes` (with `+`, `-`, `^` list edits and wildcards), `FingerprintHash`, `RequiredRSASize`, `Cipher`, `Include` |
 
-All four extractors strip a leading UTF-8 BOM without shifting byte offsets. No two extractors accept one file: nginx writes `ssl_…` (and ignores `;` inside `#` comments), `mod_ssl` writes `SSL…` (letters only, refusing `key = value` files such as stunnel `neg/stunnel-conf`), HAProxy uses `.cfg` files, and OpenSSL uses `.cnf` files (refusing MySQL `neg/mysql-cnf` and plain CA/req DN-only configs). A PostgreSQL `ssl_ciphers = '…'` line is not an nginx statement and is not read (`neg/postgresql-conf`).
+All five extractors strip a leading UTF-8 BOM without shifting byte offsets. No two extractors accept one file: nginx writes `ssl_…` (and ignores `;` inside `#` comments), `mod_ssl` writes `SSL…` (letters only, refusing `key = value` files such as stunnel `neg/stunnel-conf`), HAProxy uses `.cfg` files, OpenSSL uses `.cnf` files (refusing MySQL `neg/mysql-cnf` and plain CA/req DN-only configs), and OpenSSH uses `sshd_config`/`ssh_config` paths (refusing troff manpages `neg/ssh-manpage`). A PostgreSQL `ssl_ciphers = '…'` line is not an nginx statement and is not read (`neg/postgresql-conf`).
 
 ## What each TLS directive becomes
 
@@ -40,7 +41,15 @@ The rest are named in each module's `NOT_ALGORITHMS`: directives that name files
 - OpenSSL's `Protocol` command (`SSL_CONF_cmd(3)`): after the last `-ALL` (with no later `ALL`/`+ALL`), `+X`, bare `X` and `-X` edits give `versions`; otherwise `-X` alone or after `ALL`/`+ALL` gives `disabled-versions`. Enabling alone has no effect and is listed.
 - HAProxy `no-X` gives `disabled-versions`, and `force-X` gives `versions` with X alone.
 
-## Sources (read 2026-12-04; list reading and directives 2026-12-11)
+- **OpenSSH algorithm lists (`config-ssh`, context `ssh`):** keywords match without case (`=` or whitespace separator, quotes/escapes and inline `#` comments per `misc.c:493-544, 2170-2236`), while algorithm wire names match case-sensitively (`kex-names.c`, `cipher.c`, `mac.c`, `sshkey.c`).
+  - Explicit lists emit 1-based `position`s and collapse exact duplicates.
+  - `^list` emits prepended algorithms at 1-based positions followed by a trailing `default` (`config-indirection`).
+  - `+list` emits a leading `default` (`config-indirection` at position 1) followed by the appended algorithms with unresolved `position`.
+  - `-list` emits one `config-indirection` fact for the directive and never emits the removed algorithms as used.
+  - Wildcards (`*`, `?`) emit `config-indirection` and leave subsequent positions unresolved; negated entries (`!`) in explicit/`+`/`^` lists emit `unsupported-syntax`.
+  - Names with no registry id yet (`mlkem768x25519-sha256`, `mlkem768nistp256-sha256`, `mlkem1024nistp384-sha384` tracked in QUEUE B-02f; `sntrup761*`; `umac-*`; `ssh-mldsa44-ed25519*`) are listed `unsupported-syntax` with their role and position.
+
+## Sources (read 2026-12-04; list reading and directives 2026-12-11; OpenSSH 2026-12-19)
 
 - nginx: <https://nginx.org/en/docs/http/ngx_http_ssl_module.html>.
 - Apache httpd 2.4: <https://httpd.apache.org/docs/2.4/mod/mod_ssl.html> and <https://httpd.apache.org/docs/2.4/configuring.html> (line continuations join directly; `\\` and `\<quote>` escapes in quoted arguments).
@@ -57,6 +66,7 @@ The rest are named in each module's `NOT_ALGORITHMS`: directives that name files
   - `ssl/ssl_conf.c:163-191, 240-376, 763-846, 950`: `cmd_Protocol`, `cmd_ECDHParameters` (`Automatic`/`+Automatic` and single-group rule), `MinProtocol`/`MaxProtocol`, `ssl_conf_cmds` file-mode table;
   - `doc/man5/config.pod`, `doc/man3/SSL_CONF_cmd.pod`, `doc/man1/openssl-ciphers.pod.in`, `doc/man3/SSL_CTX_set1_curves.pod`.
 - TLS 1.3 suites: RFC 8446 Appendix B.4 (five AEAD suites); RFC 9150 §3 and OpenSSL `ssl/s3_lib.c:137-174` / `include/openssl/tls1.h:646-647, 730-731` at `fc9cc24` (`TLS_SHA256_SHA256`, `TLS_SHA384_SHA384`: `SSL_eNULL` + `SSL_SHA256`/`SSL_SHA384`).
+- OpenSSH at `7eb0ba1cbe` (corpus `github-openssh-openssh-portable`): `servconf.h:150-335`, `servconf.c:533-542, 1164-1188, 1396-1432, 1779-1817, 2542-2579`, `readconf.c:175-325, 1230-1260, 1648-1725, 2418-2449`, `misc.c:493-544, 2170-2236`, `kex.h:46-61`, `kex-names.c:53-88, 201-334`, `cipher.c:85-110`, `mac.c:58-80`, `sshkey.c:90-152`, `myproposal.h:43-64`, `digest-openssl.c:58-65`, `sshd_config.5`; plus RFCs 4253, 4344, 4345, 4419, 5647, 5656, 6668, 8268, 8332, 8709, 8731, and 10042.
 
 Copies of the nginx and Apache pages are in `ferrolith-workbench/evidence/2026-12-04-b02a/sources/`.
 
@@ -64,29 +74,34 @@ Copies of the nginx and Apache pages are in `ferrolith-workbench/evidence/2026-1
 
 `max_bytes` before parsing (and for `config-openssl`, across all decoded/expanded values in the file, in addition to OpenSSL's 65,536-byte `MAX_CONF_VALUE_LENGTH` per value); `max_depth` nginx blocks and Apache sections (HAProxy is flat); `max_nodes` statements or lines, each costing one node per value it carries (a list, one per element), so a list of 12,000 groups costs 12,000 nodes. A group list is read in n log n time: the test reads 1.2 MiB (180,001 names) in 0.25 s (debug build, local; bound 5 s), and a quadratic reader in its place did not finish in 240 seconds. OpenSSL `.cnf` section overwrites use an index (48,663 keys in one section parse in < 0.2 s) and read raw bytes so Latin-1 comments do not skip the file; an unclosed quote in `.cnf` reads to end of line (`conf_def.c:651-664`). No reader recurses: 200,000 nested nginx blocks are a depth error, not a stack overflow. An unclosed quote (in nginx/Apache/HAProxy), block or section, or a stray `}`, `;` or `</…>`, is `malformed` at its byte. A name the contract cannot hold (a control character, over 256 characters) is left out of a listed fact rather than failing the file.
 
-## Measurements (2026-12-13, local; they move to `docs/numbers.json` with QUEUE A-27, R6)
+## Measurements (2026-12-19, local; they move to `docs/numbers.json` with QUEUE A-27, R6)
 
-**Recall census.** Independent Node readers (`ferrolith-workbench/tools/census-config-b.mjs` for nginx/Apache/HAProxy and `census-config-b02b.mjs` for OpenSSL `.cnf`) compare every directive line against `tests/census.rs`:
+**Recall census.** Independent Node readers (`ferrolith-workbench/tools/census-config-b.mjs` for nginx/Apache/HAProxy, `census-config-b02b.mjs` for OpenSSL `.cnf`, and `census-config-b02c.mjs` for OpenSSH) compare every directive line against `tests/census.rs`:
 
 | Tree | Files with directives | Directives | With facts | Stating no algorithm | Unaccounted | Facts at no directive |
 |---|---|---|---|---|---|---|
 | `probes/config` (nginx/Apache/HAProxy) | 26 | 101 | 84 | 17 | 0 | 0 |
 | `probes/config` (OpenSSL `.cnf`, 7 files) | 6 | 29 | 24 | 5 | 0 | 0 |
+| `probes/config` (OpenSSH, 5 config files; 1 `.5` manpage refused) | 5 | 25 | 15 | 10 | 0 | 0 |
 | 26-repo corpus (nginx/HAProxy) | 10 (5 nginx, 5 HAProxy) | 24 | 12 | 12 | 0 | 0 |
 | 26-repo corpus (OpenSSL `.cnf`, 151 files; 142 in `openssl`/`oqs-provider`/`node`) | 80 (71 openssl, 6 node, 3 oqs-provider) | 10,639 | 5,283 | 5,356 | 0 | 0 |
+| 26-repo corpus (OpenSSH, 5 config files in `openssh-portable` and `strongswan`) | 4 | 30 | 2 | 28 | 0 | 0 |
 
-The corpus holds no Apache `mod_ssl` configuration, so Apache is measured on probes only. Across `openssl`, `oqs-provider`, and `node`, `fx scan` emits 5,444 `config-openssl` facts (5,344 proven, 100 unresolved) with 0 `.cnf` files skipped or malformed; `--threads 1` and `--threads 8` on `github-openssl-openssl` produce byte-identical `facts.ndjson` and `findings.ndjson`. Four OpenSSL group names in the corpus have no registry id yet and are listed as `unsupported-syntax` (never dropped): `MLKEM512X25519`, `SecP256r1MLKEM512`, `curveSM2`, and `curveSM2MLKEM768`.
+The corpus holds no Apache `mod_ssl` configuration, so Apache is measured on probes only. Across `openssl`, `oqs-provider`, and `node`, `fx scan` emits 5,444 `config-openssl` facts (5,344 proven, 100 unresolved) with 0 `.cnf` files skipped or malformed; `--threads 1` and `--threads 8` on `github-openssl-openssl` and `github-strongswan-strongswan` produce byte-identical `facts.ndjson` and `findings.ndjson`. Four OpenSSL group names in the corpus have no registry id yet and are listed as `unsupported-syntax` (never dropped): `MLKEM512X25519`, `SecP256r1MLKEM512`, `curveSM2`, and `curveSM2MLKEM768`.
 
-**Runtime oracle (2026-12-13):** 10 of 10 checks pass in `ferrolith-workbench/tools/oracle-openssl-b02b.mjs` against OpenSSL 3.5.9 (`openssl list -providers`, `openssl ciphers -v` on `default.cnf`, `null.cnf`, `apps/openssl.cnf`, `recursive.cnf`, `sysdefault.cnf`, `sysdefault-bad.cnf`, `sysdefault-ignore.cnf`) and Node 24 (`legacy_provider_enabled.cnf`, `legacy_provider_inactive.cnf`, `default_properties.cnf`).
+**Runtime oracles:**
+- OpenSSL 3.5.9 / Node 24 (`ferrolith-workbench/tools/oracle-openssl-b02b.mjs`, 2026-12-13): 10 of 10 checks pass.
+- OpenSSH 10.6p1 (`ferrolith-workbench/tools/oracle-ssh-b02c.mjs`, 2026-12-19): 7 of 7 checks pass — every algorithm from `ssh -Q kex` (16), `cipher` (10), `mac` (16), and `key-sig` (22) resolves or is explicitly listed `unsupported-syntax`, `ssh -G -F` agrees on explicit lists and `+`/`-`/`^` edits, and all 5 corpus OpenSSH configs match (0 skips).
 
 Reproduce:
 ```bash
 FX_CONFIG_ROOT=<tree> FX_CONFIG_OUT=<file> cargo test -p fx-config --release --test census -- --ignored --nocapture
 node ferrolith-workbench/tools/census-config-b.mjs <tree> <file>
 node ferrolith-workbench/tools/census-config-b02b.mjs <tree> <file> --target-repos
+node ferrolith-workbench/tools/census-config-b02c.mjs <tree> <file>
 ```
 
-**Mutation runs:** 97 of 97 mutants caught for nginx/Apache/HAProxy (`mutate-config-b.mjs`); 5 of 5 caught for generic `ecdh` groups (`mutate-a50.mjs`); 6 of 6 caught for RFC 9150 integrity-only TLS 1.3 suites (`mutate-a61.mjs`); 30 of 30 caught for `config-openssl` and `sigalgs` (`mutate-config-b02b.mjs`).
+**Mutation runs:** 97 of 97 mutants caught for nginx/Apache/HAProxy (`mutate-config-b.mjs`); 5 of 5 caught for generic `ecdh` groups (`mutate-a50.mjs`); 6 of 6 caught for RFC 9150 integrity-only TLS 1.3 suites (`mutate-a61.mjs`); 30 of 30 caught for `config-openssl` and `sigalgs` (`mutate-config-b02b.mjs`); 25 of 25 caught for `config-ssh` (`mutate-config-b02c.mjs`).
 
 ## Not verified
 
@@ -94,9 +109,12 @@ node ferrolith-workbench/tools/census-config-b02b.mjs <tree> <file> --target-rep
 - Apache httpd source (`ap_cfg_getline_core`, `ap_getword_conf`, `mod_ssl`) and Apache on real files: httpd source and `mod_ssl` configs are not in the corpus, so continuations, quoting and `SSLProtocol` follow the 2.4 documentation.
 - List reading on OpenSSL before 3.5, which takes prefixes and `/` as part of a name and refuses an empty group list. The rules here are those of `fc9cc24`; the limit of four `*` key shares is not checked.
 - Loading external provider modules (`oqsprovider.dll`, `fips.dll`, `legacy.dll` under the local Git Bash OpenSSL 3.5.9 build) and `.include` resolution across files: `.include` and `$ENV::*` are never dereferenced (ADR-0004, R11, D6), and Perl `.cnf.in` templates under `test/ssl-tests/` are out of scope.
+- `sshd -T` live server oracle: `sshd` is not installed on this Windows host (only `ssh` 10.6p1 is installed, used for `ssh -Q` and `ssh -G -F`); server-only parsing follows OpenSSH `servconf.c` at `7eb0ba1cbe`. First-match-wins semantics across overlapping `Host`/`Match` blocks and `Include` expansion are not evaluated across directives/files (ADR-0004, R11).
 
 ## Not read yet
 
-- `sshd_config` (B-02c), strongSwan (B-02d).
-- `SignatureAlgorithms` in nginx `ssl_conf_command` / Apache `SSLOpenSSLConfCmd` (currently listed under `config-nginx`/`config-apache` v2; parsed into facts in `config-openssl`).
+- strongSwan (B-02d), RFC 10042 SSH hybrid registry ids (B-02f).
+- Template variants of OpenSSH config files such as `sshd_config.j2` and `sshd_config.erb`.
+- Non-upstream vendor SSH keywords such as `GSSAPIKexAlgorithms` (Debian/Ubuntu `debian/patches/gssapi.patch`, RFC 4462; listed as `unsupported-syntax`).
+- `SignatureAlgorithms` in nginx `ssl_conf_command` / Apache `SSLOpenSSLConfCmd` (currently listed under `config-nginx`/`config-apache`; parsed into facts in `config-openssl`).
 - Which settings win: a server block overriding `http`, `ssl_prefer_server_ciphers`, Apache's per-directory `SSLCipherSuite`. Every occurrence is a fact at its place; the linking stage decides.

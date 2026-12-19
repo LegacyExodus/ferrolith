@@ -222,6 +222,11 @@ const PINS: &[(&str, u32, &str)] = &[
         4,
         "ae6ab537c726e05ae6040ad1173ac3b4b5b766be6d47e75422ac98266e1ee429",
     ),
+    (
+        "config-ssh",
+        3,
+        "51c6e6f66d455e791745cee54a150441cb2fa328f7416f0421deea0954889a10",
+    ),
 ];
 
 /// What `extractor` gives over the probes, and how many files it accepted.
