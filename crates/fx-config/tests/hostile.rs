@@ -976,6 +976,74 @@ fn strongswan_latin1_quoting_unknown_keywords_and_budgets() {
     }
 }
 
+#[test]
+fn strongswan_review107_second_equals_auth_constraints_and_ipsec_default() {
+    // 1. Unquoted second `=` in `ipsec.conf` is a syntax error (`parser.y:192-207`,
+    //    `lexer.l:81-89`): never emit partial proven facts or trailing `default`.
+    let bad_eq = b"conn bad\n\tike=aes128=sha1-modp1024!\n";
+    let f = strongswan("ipsec.conf", bad_eq, &LIMITS).expect("ipsec second equals");
+    assert_eq!(f.len(), 1, "expected single unsupported-syntax fact, got: {f:?}");
+    assert_eq!(
+        unresolved_of(&f[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+    assert!(f.iter().all(|fact| algo_of(fact).is_none()));
+
+    // Non-algorithm keyword with an unquoted second `=` is also listed `unsupported-syntax`.
+    let bad_non_algo_eq = b"conn bad\n\tleftid=CN=x\n";
+    let f2 = strongswan("ipsec.conf", bad_non_algo_eq, &LIMITS).expect("ipsec non-algo second equals");
+    assert_eq!(f2.len(), 1, "expected unsupported-syntax for leftid=CN=x, got: {f2:?}");
+    assert_eq!(
+        unresolved_of(&f2[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+
+    // Quoted `=` inside a double-quoted value IS valid (`lexer.l:81-84`, `127-157`).
+    let quoted_eq = b"conn ok\n\tleftid=\"CN=moon\"\n\tike=aes256-sha256-x25519!\n";
+    let fq = strongswan("ipsec.conf", quoted_eq, &LIMITS).expect("ipsec quoted equals");
+    assert!(fq.iter().all(|fact| unresolved_of(fact).is_none()));
+    assert!(fq.iter().any(|fact| algo_of(fact) == Some("x25519")));
+
+    // 2. Signature constraints on `auth` / `leftauth*` / `rightauth*` / `authby`
+    //    are listed `unsupported-syntax`, never ignored in silence.
+    let swan_auth = b"connections {\n  a {\n    local {\n      auth = rsa-2048-sha1\n    }\n    remote {\n      auth = rsa/pss-sha512\n    }\n    remote2 {\n      auth = pubkey-sha384-sha256\n    }\n    remote3 {\n      auth = eap-tls:ecdsa-384-sha384\n    }\n    remote4 {\n      auth = pubkey\n    }\n    remote5 {\n      auth = psk\n    }\n    remote6 {\n      auth = eap-tls\n    }\n    remote7 {\n      auth = xauth-radius\n    }\n  }\n}\n";
+    let saf = strongswan("swanctl.conf", swan_auth, &LIMITS).expect("swanctl auth constraints");
+    assert_eq!(saf.len(), 4, "expected 4 constrained auth facts, got: {saf:?}");
+    assert!(
+        saf.iter()
+            .all(|fact| unresolved_of(fact) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+
+    let ipsec_auth = b"conn a\n\tleftauth=rsa-sha1\n\trightauth=pubkey-sha256\n\tleftauth2=eap-tls:rsa-2048-sha256\n\trightauth2=xauth\n\tauthby=rsasig-sha256\nconn plain\n\tleftauth=pubkey\n\trightauth=any\n\tleftauth2=eap-mschapv2\n\trightauth2=psk\n\tauthby=rsasig\nconn plain2\n\tauthby=secret\n\tleftauth=never\n";
+    let iaf = strongswan("ipsec.conf", ipsec_auth, &LIMITS).expect("ipsec auth constraints");
+    assert_eq!(iaf.len(), 4, "expected 4 constrained ipsec auth/authby facts, got: {iaf:?}");
+    assert!(
+        iaf.iter()
+            .all(|fact| unresolved_of(fact) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+
+    // 3. `ipsec.conf` has no `default` proposal keyword (`stroke_config.c:140-193`);
+    //    `ike=default!` is `unsupported-syntax`, while `swanctl.conf` `proposals = default`
+    //    stays `config-indirection` (`vici_config.c:599`).
+    let ipsec_def = strongswan("ipsec.conf", b"conn a\n\tike=default!\n", &LIMITS).expect("ipsec default");
+    assert_eq!(ipsec_def.len(), 1);
+    assert_eq!(
+        unresolved_of(&ipsec_def[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+    let swan_def = strongswan(
+        "swanctl.conf",
+        b"connections { a { proposals = default } }\n",
+        &LIMITS,
+    )
+    .expect("swanctl default");
+    assert_eq!(swan_def.len(), 1);
+    assert_eq!(
+        unresolved_of(&swan_def[0]),
+        Some(fx_core::UnresolvedReason::ConfigIndirection)
+    );
+}
+
 proptest! {
     #[test]
     fn strongswan_swanctl_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {

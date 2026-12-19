@@ -9,7 +9,7 @@ The TLS and IPsec settings of server and library configurations, read from the f
 | `config-haproxy` | `*.cfg`, `haproxy.cfg*` with a TLS keyword or option | `ssl-default-{bind,server}-{curves,ciphersuites,ciphers,options}`; `bind`, `server`, `default-server`, `server-template` options `curves`, `ecdhe`, `ciphersuites`, `ciphers`, `ssl-min-ver`, `ssl-max-ver`, `no-X`, `force-X` |
 | `config-openssl` | `*.cnf`, `openssl.cnf*` with OpenSSL init/module/SSL_CONF/provider/`.include`/`.pragma` directives | `openssl_conf`/`nodejs_conf` chains, `ssl_conf` sections, `MinProtocol`, `MaxProtocol`, `Protocol`, `CipherString`, `Ciphersuites`, `Groups`, `Curves`, `ECDHParameters`, `SignatureAlgorithms`, `ClientSignatureAlgorithms`, `DHParameters`, `providers` (`activate`, `identity`), `alg_section` (`default_properties`, `fips_mode`), `.include`, `.pragma`, `$var`/`${section::var}` expansion |
 
-| `config-strongswan` | `swanctl.conf*`, `swanctl/conf.d/*.conf`, `ipsec.conf*` (refusing `.5*` manpage templates) | `proposals`, `esp_proposals`, `ah_proposals`, `ike`, `esp`, `ah` (all 153 static transform keywords including `mlkem512`/`mlkem768`/`mlkem1024`, RFC 9370 `ke1_`..`ke7_`, strict `!`, `default`), `include`; unknown keywords listed `unsupported-syntax`, non-algorithm options in `SWANCTL_NOT_ALGORITHMS` / `IPSEC_NOT_ALGORITHMS` |
+| `config-strongswan` | `swanctl.conf*`, `swanctl/conf.d/*.conf`, `ipsec.conf*` (refusing `.5*` manpage templates) | `proposals`, `esp_proposals`, `ah_proposals`, `ike`, `esp`, `ah` (all 153 static transform keywords including `mlkem512`/`mlkem768`/`mlkem1024`, RFC 9370 `ke1_`..`ke7_`, strict `!`, `swanctl.conf` `default`), `include`; constrained `auth`/`leftauth*`/`rightauth*`/`authby` values, unquoted second `=` in `ipsec.conf`, and unknown keywords listed `unsupported-syntax`; plain non-algorithm options in `SWANCTL_NOT_ALGORITHMS` / `IPSEC_NOT_ALGORITHMS` |
 
 All five extractors strip a leading UTF-8 BOM without shifting byte offsets. No two extractors accept one file: nginx writes `ssl_…` (and ignores `;` inside `#` comments), `mod_ssl` writes `SSL…` (letters only, refusing `key = value` files such as stunnel `neg/stunnel-conf`), HAProxy uses `.cfg` files, and OpenSSL uses `.cnf` files (refusing MySQL `neg/mysql-cnf` and plain CA/req DN-only configs). A PostgreSQL `ssl_ciphers = '…'` line is not an nginx statement and is not read (`neg/postgresql-conf`).
 
@@ -62,7 +62,8 @@ The rest are named in each module's `NOT_ALGORITHMS`: directives that name files
 - strongSwan at `e75735550104` (corpus `github-strongswan-strongswan`, read 2026-12-19):
   - `swanctl.conf` lexer/parser and documented options: `src/libstrongswan/settings/settings_lexer.l:68-233`, `src/libstrongswan/settings/settings_parser.y:120-205`, `src/swanctl/swanctl.opt:1-1505`;
   - `ipsec.conf` lexer/parser and keyword table: `src/starter/parser/lexer.l:64-157`, `src/starter/parser/parser.y:103-207`, `src/starter/keywords.txt:27-168`;
-  - Proposals, strict `!`, `default`, static transforms (153 entries) and RFC 9370 `ke<1-7>_<method>`: `src/libcharon/plugins/vici/vici_config.c:590-611`, `src/libcharon/plugins/stroke/stroke_config.c:140-193`, `src/libstrongswan/crypto/proposal/proposal.c:1330-1370`, `src/libstrongswan/crypto/proposal/proposal_keywords_static.txt:33-185`, `src/libstrongswan/crypto/key_exchange.c:498-534`.
+  - Proposals, strict `!`, `default`, static transforms (153 entries) and RFC 9370 `ke<1-7>_<method>`: `src/libcharon/plugins/vici/vici_config.c:590-611`, `src/libcharon/plugins/stroke/stroke_config.c:140-193`, `src/libstrongswan/crypto/proposal/proposal.c:1330-1370`, `src/libstrongswan/crypto/proposal/proposal_keywords_static.txt:33-185`, `src/libstrongswan/crypto/key_exchange.c:498-534`;
+  - Authentication methods and public-key/signature constraints (`auth`, `leftauth*`, `rightauth*`, `authby`): `src/libcharon/plugins/vici/vici_config.c:1166-1222`, `src/libcharon/plugins/stroke/stroke_config.c:524-603`, `src/libstrongswan/credentials/auth_cfg.c:612-665`, `src/starter/args.c:96-108`, `src/starter/starterstroke.c:238-279`.
 
 Copies of the nginx and Apache pages are in `ferrolith-workbench/evidence/2026-12-04-b02a/sources/`.
 
@@ -78,10 +79,10 @@ Copies of the nginx and Apache pages are in `ferrolith-workbench/evidence/2026-1
 |---|---|---|---|---|---|---|
 | `probes/config` (nginx/Apache/HAProxy) | 26 | 101 | 84 | 17 | 0 | 0 |
 | `probes/config` (OpenSSL `.cnf`, 7 files) | 6 | 29 | 24 | 5 | 0 | 0 |
-| `probes/config` (strongSwan, 5 config files; 1 `.5.in` manpage refused) | 4 | 13 | 13 | — | 0 | 0 |
+| `probes/config` (strongSwan, 7 config files; 1 `.5.in` manpage refused) | 6 | 21 | 21 | — | 0 | 0 |
 | 26-repo corpus (nginx/HAProxy) | 10 (5 nginx, 5 HAProxy) | 24 | 12 | 12 | 0 | 0 |
 | 26-repo corpus (OpenSSL `.cnf`, 151 files; 142 in `openssl`/`oqs-provider`/`node`) | 80 (71 openssl, 6 node, 3 oqs-provider) | 10,639 | 5,283 | 5,356 | 0 | 0 |
-| 26-repo corpus (strongSwan, 1,162 files: 874 `swanctl.conf*`, 288 `ipsec.conf*`) | 808 | 1,706 | 1,706 | — | 0 | 0 |
+| 26-repo corpus (strongSwan, 1,162 files: 874 `swanctl.conf*`, 288 `ipsec.conf*`) | 795 | 1,703 | 1,703 | — | 0 | 0 |
 
 The corpus holds no Apache `mod_ssl` configuration, so Apache is measured on probes only. Across `openssl`, `oqs-provider`, and `node`, `fx scan` emits 5,444 `config-openssl` facts (5,344 proven, 100 unresolved) with 0 `.cnf` files skipped or malformed; `--threads 1` and `--threads 8` on `github-openssl-openssl` and `github-strongswan-strongswan` produce byte-identical `facts.ndjson` and `findings.ndjson`. Four OpenSSL group names in the corpus have no registry id yet and are listed as `unsupported-syntax` (never dropped): `MLKEM512X25519`, `SecP256r1MLKEM512`, `curveSM2`, and `curveSM2MLKEM768`.
 
@@ -97,7 +98,7 @@ node ferrolith-workbench/tools/census-config-b02b.mjs <tree> <file> --target-rep
 node ferrolith-workbench/tools/census-config-b02d.mjs <tree> <file>
 ```
 
-**Mutation runs:** 97 of 97 mutants caught for nginx/Apache/HAProxy (`mutate-config-b.mjs`); 5 of 5 caught for generic `ecdh` groups (`mutate-a50.mjs`); 6 of 6 caught for RFC 9150 integrity-only TLS 1.3 suites (`mutate-a61.mjs`); 30 of 30 caught for `config-openssl` and `sigalgs` (`mutate-config-b02b.mjs`); 22 of 22 caught for `config-strongswan` (`mutate-config-b02d.mjs`).
+**Mutation runs:** 97 of 97 mutants caught for nginx/Apache/HAProxy (`mutate-config-b.mjs`); 5 of 5 caught for generic `ecdh` groups (`mutate-a50.mjs`); 6 of 6 caught for RFC 9150 integrity-only TLS 1.3 suites (`mutate-a61.mjs`); 30 of 30 caught for `config-openssl` and `sigalgs` (`mutate-config-b02b.mjs`); 28 of 28 caught for `config-strongswan` (`mutate-config-b02d.mjs`).
 
 ## Not verified
 
@@ -106,10 +107,10 @@ node ferrolith-workbench/tools/census-config-b02d.mjs <tree> <file>
 - List reading on OpenSSL before 3.5, which takes prefixes and `/` as part of a name and refuses an empty group list. The rules here are those of `fc9cc24`; the limit of four `*` key shares is not checked.
 - Loading external provider modules (`oqsprovider.dll`, `fips.dll`, `legacy.dll` under the local Git Bash OpenSSL 3.5.9 build) and `.include` resolution across files: `.include` and `$ENV::*` are never dereferenced (ADR-0004, R11, D6), and Perl `.cnf.in` templates under `test/ssl-tests/` are out of scope.
 - Live `swanctl --load-conns` / `charon` binary execution: strongSwan is Linux/POSIX-only and not installed on this Windows host; parsing and transform semantics were verified directly against strongSwan's Flex/Bison grammar (`settings_lexer.l`, `settings_parser.y`, `src/starter/parser/lexer.l`, `parser.y`) and C proposal parser (`proposal.c`, `proposal_keywords_static.txt`, `key_exchange.c`) at `e75735550104`. Cross-file `include` expansion, section inheritance (`: ref` / `also=`), and template suffixes such as `.j2`/`.erb` are not evaluated across files (ADR-0004, R11).
+- Assessment of IKEv2 RFC 9370 hybrid proposals (`x25519-ke1_mlkem768`): `config-strongswan` emits `x25519` and `ml-kem-768` as two separate `crypto-use` facts, so `alg-transition` currently judges `x25519` alone (tracked in QUEUE A-80).
 
 ## Not read yet
 
-- `sshd_config` (B-02c).
-- strongSwan `auth` / `leftauth` / `rightauth` / `authby` signature-scheme constraints (e.g. `rsa-sha384`, `rsa/pss-sha512`, `mldsa87-identity`).
+- strongSwan `auth` / `leftauth*` / `rightauth*` / `authby` signature-scheme constraints (`rsa-sha384`, `rsa/pss-sha512`, `pubkey-sha384`, `eap-tls:ecdsa-384-sha384` are listed as `unsupported-syntax`, never ignored in silence; parsing their algorithms into proven facts is not yet implemented).
 - `SignatureAlgorithms` in nginx `ssl_conf_command` / Apache `SSLOpenSSLConfCmd` (currently listed under `config-nginx`/`config-apache`; parsed into facts in `config-openssl`).
 - Which settings win: a server block overriding `http`, `ssl_prefer_server_ciphers`, Apache's per-directory `SSLCipherSuite`. Every occurrence is a fact at its place; the linking stage decides.

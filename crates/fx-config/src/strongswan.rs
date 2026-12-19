@@ -22,6 +22,14 @@
 //!   `src/libstrongswan/crypto/proposal/proposal_keywords_static.txt:33-185`
 //!   and `src/libstrongswan/crypto/key_exchange.c:498-534`.
 //!
+//! - Authentication methods and public-key/signature constraints (`auth`,
+//!   `leftauth*`, `rightauth*`, `authby`):
+//!   `src/libcharon/plugins/vici/vici_config.c:1166-1222`,
+//!   `src/libcharon/plugins/stroke/stroke_config.c:524-603`,
+//!   `src/libstrongswan/credentials/auth_cfg.c:612-665`,
+//!   `src/starter/args.c:96-108`,
+//!   `src/starter/starterstroke.c:238-279`.
+//!
 //! Includes are never followed (ADR-0004, R11, D6): every `include` emits a
 //! `config-indirection` fact. Every unknown keyword or unknown transform is
 //! listed as `unsupported-syntax`, never silently ignored (QUEUE B-02).
@@ -46,13 +54,14 @@ const CONFIG_SUFFIXES: &[&str] = &[".in", ".default", ".example", ".dist", ".sam
 /// Documented non-proposal keys of `swanctl.conf` (`src/swanctl/swanctl.opt`,
 /// at `e75735550104`). Sorted and unique (checked by a unit test).
 ///
-/// Note: `auth` signature constraints (e.g. `rsa-sha384`, `rsa/pss-sha512`) are
-/// tracked under "Not read yet" in `crates/fx-config/README.md`.
+/// `auth` is handled separately: plain methods (`pubkey`, `psk`, `eap`,
+/// `eap-<method>` without `:`, `xauth`, `xauth-<backend>`) emit nothing, while
+/// signature/key constraints (`rsa-2048-sha1`, `rsa/pss-sha512`, `pubkey-sha384`,
+/// `eap-tls:ecdsa-384-sha384`) are listed as `unsupported-syntax`.
 pub const SWANCTL_NOT_ALGORITHMS: &[&str] = &[
     "aaa_id",
     "addrs",
     "aggressive",
-    "auth",
     "ca_id",
     "cacert",
     "cacerts",
@@ -165,7 +174,6 @@ pub const IPSEC_NOT_ALGORITHMS: &[&str] = &[
     "aaa_identity",
     "aggressive",
     "also",
-    "authby",
     "auto",
     "cacert",
     "cachecrls",
@@ -203,8 +211,6 @@ pub const IPSEC_NOT_ALGORITHMS: &[&str] = &[
     "ldaphost",
     "left",
     "leftallowany",
-    "leftauth",
-    "leftauth2",
     "leftca",
     "leftca2",
     "leftcert",
@@ -267,8 +273,6 @@ pub const IPSEC_NOT_ALGORITHMS: &[&str] = &[
     "reqid",
     "right",
     "rightallowany",
-    "rightauth",
-    "rightauth2",
     "rightca",
     "rightca2",
     "rightcert",
@@ -633,6 +637,64 @@ fn scan_swanctl_value(bytes: &[u8], mut i: usize) -> Result<(Option<Value<'_>>, 
     Ok((val, i))
 }
 
+fn trim_ascii_hws(mut raw: &[u8]) -> &[u8] {
+    while raw.first().is_some_and(|b| matches!(b, b' ' | b'\t')) {
+        raw = &raw[1..];
+    }
+    while raw.last().is_some_and(|b| matches!(b, b' ' | b'\t')) {
+        raw = &raw[..raw.len() - 1];
+    }
+    raw
+}
+
+/// Returns true iff an `auth` / `leftauth*` / `rightauth*` value names a plain
+/// authentication method with no public-key, curve, key-size, or signature-hash
+/// constraint (`vici_config.c:1166-1222`, `stroke_config.c:524-603`,
+/// `auth_cfg.c:612-665`).
+fn is_plain_auth_method(raw: &[u8], ipsec: bool) -> bool {
+    let v = trim_ascii_hws(raw);
+    if v.is_empty() {
+        return false;
+    }
+    if v.eq_ignore_ascii_case(b"pubkey") || v.eq_ignore_ascii_case(b"psk") {
+        return true;
+    }
+    if ipsec && (v.eq_ignore_ascii_case(b"secret") || v.eq_ignore_ascii_case(b"any") || v.eq_ignore_ascii_case(b"never"))
+    {
+        return true;
+    }
+    if v.eq_ignore_ascii_case(b"xauth") || (v.len() > 6 && v[..6].eq_ignore_ascii_case(b"xauth-")) {
+        return true;
+    }
+    // `eap` / `eap-<method>` without `:` carries no public-key constraint
+    // (`vici_config.c:1203-1208`, `stroke_config.c:557-562`).
+    if (v.eq_ignore_ascii_case(b"eap") || (v.len() > 4 && v[..4].eq_ignore_ascii_case(b"eap-"))) && !v.contains(&b':') {
+        return true;
+    }
+    false
+}
+
+/// Returns true iff an `ipsec.conf` `authby` value is one of the 10 legacy
+/// `LST_authby` entries (`src/starter/args.c:96-108`), which `starterstroke.c:238-279`
+/// maps to plain `"pubkey"` / `"psk"` / `"xauth"` (or `"never"`) with no
+/// signature-algorithm constraint.
+fn is_plain_authby(raw: &[u8]) -> bool {
+    let v = trim_ascii_hws(raw);
+    matches!(
+        v,
+        b"psk"
+            | b"secret"
+            | b"pubkey"
+            | b"rsa"
+            | b"rsasig"
+            | b"ecdsa"
+            | b"ecdsasig"
+            | b"xauthpsk"
+            | b"xauthrsasig"
+            | b"never"
+    )
+}
+
 fn is_swanctl_known_non_algo(key: &str, sections: &[Vec<u8>]) -> bool {
     if SWANCTL_NOT_ALGORITHMS.binary_search(&key).is_ok() {
         return true;
@@ -762,6 +824,16 @@ fn extract_swanctl(
                         match val {
                             Some(ref v) => emit_proposals(sink, &d, v, false, budget)?,
                             None => d.listed(sink, &directive_range, UnresolvedReason::UnsupportedSyntax, None)?,
+                        }
+                    }
+                    Some("auth") => {
+                        if !val
+                            .as_ref()
+                            .is_some_and(|v| is_plain_auth_method(v.bytes.as_ref(), false))
+                        {
+                            let d = Draft::new_in(UsageContext::Ipsec, "strongswan", sym, directive_range.clone());
+                            let name = val.as_ref().and_then(Value::as_str);
+                            d.listed(sink, &directive_range, UnresolvedReason::UnsupportedSyntax, name)?;
                         }
                     }
                     Some(k) if is_swanctl_known_non_algo(k, &sections) => {}
@@ -964,6 +1036,7 @@ fn extract_ipsec(bytes: &[u8], sink: &mut FactSink<'_>, budget: &mut u64) -> Res
         let mut single_unquoted: Option<Range<usize>> = None;
         let mut joined: Option<Vec<u8>> = None;
         let mut parts: usize = 0;
+        let mut syntax_error = false;
 
         loop {
             while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
@@ -990,9 +1063,24 @@ fn extract_ipsec(bytes: &[u8], sink: &mut FactSink<'_>, budget: &mut u64) -> Res
                 i = tok.next;
                 parts += 1;
             } else {
-                // Unexpected `=` inside an unquoted value; stop scanning this line.
+                // Unexpected `=` inside an unquoted value (`parser.y:192-207`,
+                // `lexer.l:81-89`): syntax error; never emit partial proven facts.
+                syntax_error = true;
                 break;
             }
+        }
+
+        if syntax_error {
+            let end = bytes[i..]
+                .iter()
+                .position(|&b| b == b'\n' || b == b'\r')
+                .map_or(bytes.len(), |k| i + k);
+            let dir_range = key_start..end.max(key_range.end);
+            let sym = safe_symbol(key_bytes.as_ref());
+            let d = Draft::new_in(UsageContext::Ipsec, "strongswan", sym, dir_range.clone());
+            d.listed(sink, &dir_range, UnresolvedReason::UnsupportedSyntax, None)?;
+            i = skip_to_eol(bytes, end);
+            continue;
         }
 
         let val = match (first_val_start, single_unquoted, joined) {
@@ -1019,6 +1107,23 @@ fn extract_ipsec(bytes: &[u8], sink: &mut FactSink<'_>, budget: &mut u64) -> Res
                 match val {
                     Some(ref v) => emit_proposals(sink, &d, v, true, budget)?,
                     None => d.listed(sink, &directive_range, UnresolvedReason::UnsupportedSyntax, None)?,
+                }
+            }
+            Some("leftauth" | "leftauth2" | "rightauth" | "rightauth2") => {
+                if !val
+                    .as_ref()
+                    .is_some_and(|v| is_plain_auth_method(v.bytes.as_ref(), true))
+                {
+                    let d = Draft::new_in(UsageContext::Ipsec, "strongswan", sym, directive_range.clone());
+                    let name = val.as_ref().and_then(Value::as_str);
+                    d.listed(sink, &directive_range, UnresolvedReason::UnsupportedSyntax, name)?;
+                }
+            }
+            Some("authby") => {
+                if !val.as_ref().is_some_and(|v| is_plain_authby(v.bytes.as_ref())) {
+                    let d = Draft::new_in(UsageContext::Ipsec, "strongswan", sym, directive_range.clone());
+                    let name = val.as_ref().and_then(Value::as_str);
+                    d.listed(sink, &directive_range, UnresolvedReason::UnsupportedSyntax, name)?;
                 }
             }
             Some(k) if IPSEC_NOT_ALGORITHMS.binary_search(&k).is_ok() => {}
@@ -1093,7 +1198,7 @@ fn emit_proposals(
         let prop = &raw[p_start..p_end];
         let prop_range = val.inner(&(p_start..p_end));
 
-        if prop.eq_ignore_ascii_case(b"default") {
+        if !ipsec_strict_bang && prop.eq_ignore_ascii_case(b"default") {
             let name = std::str::from_utf8(prop).ok();
             d.listed_at(sink, &prop_range, UnresolvedReason::ConfigIndirection, name, Some(pos))?;
             continue;
