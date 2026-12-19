@@ -227,7 +227,6 @@ pub(crate) fn read(
             if multi {
                 r.expect(SEQUENCE)?;
             }
-            r.finish()?;
             Parsed::Rsa {
                 bits: crate::positive_bits(der.get(n.content).unwrap_or_default()),
             }
