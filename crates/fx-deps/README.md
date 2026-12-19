@@ -31,11 +31,11 @@ Readiness data ([`data/readiness/libraries.toml`](../../data/readiness/libraries
 | A packages entry under a workspace folder is read | `packages/api/node_modules/jose` is installed | `pos/npm-workspace-nested` |
 | A v1 `file:` version is skipped, its own dependencies are read | a local folder is first-party, its installs are not | `neg/npm-v1-local-file` |
 | A repeated key keeps its last value | `JSON.parse`, and so npm, does the same | `pos/npm-duplicate-key` |
-| pnpm: the key's form follows `lockfileVersion`: `/name/1.0.0_peers` before 6, `/name@1.0.0(peers)` in 6.x, `name@1.0.0` from 9; peers are not part of the version | pnpm's `dependency-path` | `pos/pnpm-v5-slash`, `pos/pnpm-v6-peers`, `pos/pnpm-v9-registry` |
+| pnpm: the key's form follows `lockfileVersion`: `/name/1.0.0_peers` before 6, `/name@1.0.0(peers)` in 6.x, `name@1.0.0` from 9; peers are not part of the version | pnpm's `dependency-path` | `pos/pnpm-v5-slash`, `pos/pnpm-v5-underscore-names`, `pos/pnpm-v6-peers`, `pos/pnpm-v6-underscore-peers`, `pos/pnpm-v9-registry` |
 | pnpm: an entry's `name` and `version` fields win over its key | a tarball or git package's key names its source, not its version | `pos/pnpm-v5-slash`, `pos/pnpm-v9-tarball-git` |
 | pnpm: every YAML document is read | pnpm 10 writes an "env lockfile" first (pnpm itself, config dependencies), then the project's | `pos/pnpm-v9-env-document` |
 | pnpm: a `directory` resolution, a `link:` and a `runtime:` (the Node.js binary) are skipped; `importers` is never read | local folders and workspace projects are first-party (A-9); a runtime is not an npm package | `neg/pnpm-local-and-runtime` |
-| yarn v1: one fact per entry; an `alias@npm:real@^1` specifier installs `real`; `file:` folders and `link:` are skipped, a `file:` archive is read | yarn 1's `stringify.js`; A-9 | `pos/yarn-v1`, `neg/yarn-v1-local` |
+| yarn v1: one fact per entry; an `alias@npm:real@^1` specifier installs `real`; `file:` folders and `link:` are skipped, a `file:` archive is read | yarn 1's `stringify.js`; A-9 | `pos/yarn-v1`, `pos/yarn-v1-alias-no-range`, `neg/yarn-v1-local` |
 | yarn Berry (a `__metadata:` line at column 0): by `resolution`; `workspace:`, `link:`, `portal:` and `file:` folders are skipped; `patch:` is skipped, since the package it patches has its own entry | A-9; no package counted twice | `pos/yarn-berry`, `pos/yarn-berry-patch-archive`, `neg/yarn-berry-workspaces` |
 | A Cargo package without `source` is skipped | a workspace member or path crate: first-party | `neg/cargo-workspace-only` |
 | `node_modules/.package-lock.json` is not read | npm's cache of one machine's install, not the project's lockfile | `neg/npm-hidden-lockfile` |

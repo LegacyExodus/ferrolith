@@ -78,9 +78,11 @@ fn is_berry(body: &str) -> bool {
     body.lines().any(|l| l.starts_with("__metadata:"))
 }
 
-/// Whether a `file:` path names an archive, not a folder.
+/// Whether a `file:` path names an archive, not a folder. Berry may end the
+/// path with `::locator=` and no `#` (the #99 review).
 fn is_archive(path: &str) -> bool {
-    let p = path.split('#').next().unwrap_or(path).to_ascii_lowercase();
+    let p = path.split('#').next().unwrap_or(path);
+    let p = p.split("::").next().unwrap_or(p).to_ascii_lowercase();
     [".tgz", ".tar.gz", ".tar"].iter().any(|ext| p.ends_with(ext))
 }
 
@@ -311,5 +313,7 @@ mod tests {
         assert!(is_archive("file:vendor/A.TAR.GZ#abc"));
         assert!(!is_archive("file:../a"));
         assert!(!is_archive("file:./a.tgz/b"));
+        assert!(is_archive("file:./a.tgz::locator=root%40workspace%3A."));
+        assert!(!is_archive("file:./a::locator=root%40workspace%3A."));
     }
 }
