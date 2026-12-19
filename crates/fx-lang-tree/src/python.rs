@@ -299,6 +299,12 @@ impl<'t> File<'t> {
                 }
             }
             "list_comprehension" | "set_comprehension" | "dictionary_comprehension" | "generator_expression" => {
+                // The first iterable is evaluated outside (Python 3's 6.2.4).
+                let mut c = node.walk();
+                let first = node.named_children(&mut c).find(|n| n.kind() == "for_in_clause");
+                if let Some(iterable) = first.and_then(|f| f.child_by_field_name("right")) {
+                    self.starts.insert(iterable.id(), scope);
+                }
                 return self.open(scope, Frame::Comprehension);
             }
             "parameters" | "lambda_parameters" => {
@@ -332,6 +338,13 @@ impl<'t> File<'t> {
                 let name = node
                     .named_child(0)
                     .filter(|n| n.kind() == "dotted_name" && n.named_child_count() == 1);
+                self.opaque(name, scope);
+            }
+            // `case Box(v=x):` binds x, not v.
+            "keyword_pattern" => {
+                let mut c = node.walk();
+                let value = node.named_children(&mut c).nth(1);
+                let name = value.filter(|n| n.kind() == "dotted_name" && n.named_child_count() == 1);
                 self.opaque(name, scope);
             }
             "splat_pattern" => self.opaque(node.named_child(0), scope),
@@ -635,12 +648,12 @@ impl<'t> File<'t> {
             if !self.spend() {
                 return Meaning::Opaque;
             }
-            if self.globals.contains(&(i, name)) {
+            // A class body's names, and its `global`s, are not its methods'.
+            let seen = here || self.frame(i) != Frame::Class;
+            if seen && self.globals.contains(&(i, name)) {
                 i = 0;
             }
-            if (here || self.frame(i) != Frame::Class)
-                && let Some(n) = self.names.get(&(i, name))
-            {
+            if seen && let Some(n) = self.names.get(&(i, name)) {
                 // `from x import *` may bind any name of the module again.
                 return Self::told(n, i != 0 || !self.starred);
             }
@@ -1004,8 +1017,23 @@ impl<'t> File<'t> {
                 text_param(&mut x.params, key, v, path.via(), call.confidence);
             }
         }
+        // PyCryptodome's `PBKDF2(…, prf=f)`: the function decides, not a hash.
+        let prf = Arg {
+            place: Some(4),
+            keyword: "prf",
+        };
+        let has_prf = path.text == "Crypto.Protocol.KDF.PBKDF2"
+            && match self.given(node, prf) {
+                Given::Here(n) => !self.is_none(n, scope),
+                Given::Absent => false,
+                Given::Hidden => true,
+            };
         if let HashOf::Given(a, default) = p.hash {
-            match self.hash_argument(a, node, scope) {
+            let hash = match self.hash_argument(a, node, scope) {
+                Ok(None) if has_prf => Err(UnresolvedReason::DynamicValue),
+                other => other,
+            };
+            match hash {
                 Ok(Some(d)) => match d.id {
                     Some(h) => {
                         let confidence = self.within(call, d.name.sure);
@@ -1038,10 +1066,15 @@ impl<'t> File<'t> {
         }
     }
 
+    /// `None`, as itself or through variables.
+    fn is_none(&self, n: Node<'t>, scope: usize) -> bool {
+        self.follow(n, scope).is_ok_and(|(n, ..)| n.kind() == "none")
+    }
+
     /// `Ok(None)`: not given, or `None`.
     fn hash_argument(&self, a: Arg, node: Node<'t>, scope: usize) -> Result<Option<Digest>, UnresolvedReason> {
         match self.given(node, a) {
-            Given::Here(n) if inner(n).kind() == "none" => Ok(None),
+            Given::Here(n) if self.is_none(n, scope) => Ok(None),
             Given::Here(n) => self.digest(n, scope).map(Some),
             Given::Absent => Ok(None),
             Given::Hidden => Err(UnresolvedReason::DynamicValue),
@@ -1208,10 +1241,12 @@ impl<'t> File<'t> {
         let mut x = start(Some("aes"), Some(Role::SymmetricEncryption), path, call);
         text_param(&mut x.params, "mode", mode, path.via(), call.confidence);
         let bits = self.bits(size, node, scope);
-        let id = match bits.as_ref().map(|b| b.value) {
-            Ok(128) => "aes-128",
-            Ok(192) => "aes-192",
-            Ok(256) => "aes-256",
+        // SIV takes two AES keys in one (RFC 5297).
+        let keys = if mode == "siv" { 2 } else { 1 };
+        let id = match bits.as_ref().map(|b| (b.value / keys, b.value % keys)) {
+            Ok((128, 0)) => "aes-128",
+            Ok((192, 0)) => "aes-192",
+            Ok((256, 0)) => "aes-256",
             _ => {
                 self.key_bits(&mut x, bits, call);
                 return x;
