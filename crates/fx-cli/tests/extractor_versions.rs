@@ -95,6 +95,11 @@ const PINS: &[(&str, u32, &str)] = &[
         2,
         "bd3940c92093b701b444f31ba8ee9e567229c0e0abbc4d442658855d188e75ec",
     ),
+    (
+        "x509-key",
+        3,
+        "4d05cc62b3c14bc55ddd8fe4b6570bfbc4fdc480402da10f3dfd68f927e2c67c",
+    ),
 ];
 
 /// What `extractor` gives over the probes, and how many files it accepted.

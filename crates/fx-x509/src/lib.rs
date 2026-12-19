@@ -79,7 +79,8 @@ impl Extractor for X509Key {
     }
 
     fn version(&self) -> u32 {
-        2
+        // 3: the #97 review fixes (spans, long request names, versions, DSA).
+        3
     }
 
     /// A text file with a key or request PEM label, or an OpenSSH public key
