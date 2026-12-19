@@ -1114,6 +1114,26 @@ fn tls_pq_off_judges_the_first_openssl_tuple() {
         ]),
         (Compliance::Interim, NOT_PROVEN)
     );
+    // A generic id is preferred only before every member this build cannot
+    // name: then the finding rests on it, and it is counted (A-35 mutants).
+    let a = run(&prod(vec![
+        unknown_member(Some(1)),
+        group("ml-kem", Some(2)),
+        group("x25519mlkem768", Some(3)),
+    ]));
+    assert_eq!(
+        (one(&a, rule).compliance, a.counts.generic_ids),
+        (Compliance::Interim, 0)
+    );
+    let a = run(&prod(vec![
+        group("ml-kem", Some(1)),
+        unknown_member(Some(2)),
+        group("x25519mlkem768", Some(3)),
+    ]));
+    assert_eq!(
+        (one(&a, rule).compliance, a.counts.generic_ids),
+        (Compliance::Interim, 1)
+    );
     // Tuples need not start at 1 in the facts: the lowest one is first.
     assert_eq!(
         judge(vec![

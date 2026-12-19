@@ -27,6 +27,18 @@ A timeout is a mutant that made the tests loop (the PEM and base64 scans); cargo
 
 - **`fx-intake` folder case notices (GA-29):** "notice before listing" and "flag dropped" both fail `case_colliding_folders_are_noted_only_once_listed`, on Linux (WSL Ubuntu 24.04). Case-insensitive Windows and macOS skip that test.
 
+## cargo-mutants, 2026-12-19 (A-35)
+
+cargo-mutants 27.1.0 `--in-diff` over the A-35 change to `fx-assess` (`e7e5a28`), Windows.
+
+| Crate | Mutants | Caught | Timeouts | Unviable | Alive at first | Alive after hand checks |
+|---|---|---|---|---|---|---|
+| `fx-assess` | 41 | 35 | 0 | 1 | 5 | 2, both equivalent |
+
+- **`lib.rs:998` `<` to `>` and `==` (`groups`, a generic id before the first unknown member):** caught by a test added afterwards, `tls_pq_off_judges_the_first_openssl_tuple` (generic id before and after an unknown member).
+- **`lib.rs:159` deleting `judged` (`document_head`):** caught outside the crate. `fx-cli` fails `tls_pq_off_judges_each_server_block_through_the_extractor` and `verify_finds_every_kind_of_change`; clippy `-D warnings` refuses the unused binding too.
+- Equivalent: **`lib.rs:998` `<` to `<=`** (the old `lib.rs:802` above) and **`lib.rs:491` `<` to `<=` (`Index::add`)** (the old `lib.rs:373` above).
+
 ## Not run yet
 
 cargo-mutants has not run on `fx-core`, `fx-intake`, `fx-vocab`, `fx-deps`, `fx-config`, `fx-pipeline`, `fx-packs`, `fx-report` or `fx-cli`. Their READMEs list the hand-mutant runs of each row.
