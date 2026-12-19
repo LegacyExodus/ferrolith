@@ -38,6 +38,7 @@
    - Every span carries the SHA-256 of the bytes it covers, so a reviewer can check a span against the file. A fact's id can be recomputed from its own record (`Fact::check`).
    - Binary files (DER, PKCS#12) use raw bytes and have no lines.
    - **Secret material (Q-T5, decided 2026-12-12).** When a fact's span covers a secret (a hard-coded password, key or token literal), the extractor also gives the secret's byte range inside the span. The span digest, and so the id, is then the SHA-256 of the covered bytes with that range replaced by the 16 ASCII bytes `<ferrolith:mask>`, whatever its length. The record says the digest is masked and where the mask sits, so a reviewer recomputes it with stock tools. No record ever holds the secret's bytes or a digest of them. Golden values arrive with the first extractor that emits secret facts (`fx-lang-js`).
+   - **Private keys (B-01b)** avoid the mask: a key file's facts sit on its BEGIN line (PEM) or its first element header (DER), never on the key bytes, so no record covers them.
    - Extractors give byte ranges only. `FactSink` adds the file, span, lines, path class, occurrence and id, so no extractor computes them differently.
 
 4. **One encoding of "unknown".** Every resolved field is `{value, via, confidence}`. The value and `via` are `null` exactly when the confidence is `unresolved{reason}`.
@@ -51,7 +52,7 @@
 
 6. **Schema policy.**
    - One bundle (`crates/fx-core/schemas/ferrolith.schema.json`, JSON Schema 2020-12) defines `Fact`, `Finding`, `PackRecord`, `SkipRecord` and, since 1.3, `FindingsDocument` ([ADR-0010](0010-findings-document.md)). `fx schema` will print it.
-   - One `schema_version` is written into every record: `"1.3"` since A-08b (the `findings.json` record), `"1.2"` since A-49, `"1.1"` since the `certificate` and `protocol-setting` kinds, `"1.0"` before.
+   - One `schema_version` is written into every record: `"1.4"` since B-07 (the skip reason `parser-fallback`), `"1.3"` since A-08b (the `findings.json` record), `"1.2"` since A-49, `"1.1"` since the `certificate` and `protocol-setting` kinds, `"1.0"` before.
    - Readers are strict: unknown fields are refused.
    - **Versions a reader takes (Q-E13, A-31):** every minor version of its own major, up to its own. It writes its own.
      - Old records read: a minor version only adds, so a `1.0` record is a valid `1.1` record. A fact keeps its id when a newer build rewrites it, because the id hashes the domain `ferrolith/fact-id/v1`, which names the major only.
@@ -77,6 +78,7 @@
      - the skip reason `unsupported-encoding` (outcome `skipped`) and the algorithm id `null-cipher` exist;
      - `self_issued` compares names as OpenSSL's `X509_NAME_cmp` does (case-folded ASCII, whitespace collapsed), not byte for byte.
      - Both fields are optional, so a 1.1 record reads and keeps its id. fx-x509 writes both, so a certificate scanned by a 1.2 build gets a new id, once. No release had published 1.1 ids.
+   - **1.4 (B-07, ADR-0012):** the skip reason `parser-fallback` (outcome `scanned`): a file read in full by a fallback parser, with less resolution. Additive: a 1.3 record reads and keeps its id.
    - The v0.2 finding fields (`waived`, `compensated`, `prerequisites`, `obstacle`) are deliberately absent until their features exist (R9). They will arrive as additive fields.
 
 ## Consequences

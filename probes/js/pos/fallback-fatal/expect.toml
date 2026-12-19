@@ -1,0 +1,6 @@
+# oxc stops on line 3: tree-sitter reads the whole file, every fact inferred.
+fallback = true
+facts = [
+  { line = 2, symbol = "createHash", confidence = "inferred", algorithm = "sha-1", role = "hash", name = "sha1", provider = "node:crypto" },
+  { line = 4, symbol = "createHmac", confidence = "inferred", algorithm = "hmac", role = "mac", name = "md5", hash = "md5", provider = "node:crypto" },
+]

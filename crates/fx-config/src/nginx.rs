@@ -89,7 +89,7 @@ impl Extractor for NginxConf {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     /// A text file named `*.conf` or `nginx.conf*` in which a statement starts

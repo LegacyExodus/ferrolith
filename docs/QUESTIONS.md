@@ -104,7 +104,7 @@ The living register. Each question has one resolver and a date it is needed by. 
 
 | Id | Question | Resolver | Needed by | Status |
 |---|---|---|---|---|
-| Q-E1 | Does `oxc` give stable spans and a per-file arena we can free? **[K]** | P | Track B day 10 | open |
+| Q-E1 | Does `oxc` give stable spans and a per-file arena we can free? **[K]** | P | Track B day 10 | **decided 2026-12-13 (the owner): yes, behind a guard ([ADR-0012](adr/0012-source-parsers.md)).** A spike on the corpus found byte-offset spans, the same on every repeat, and an arena reset per file (`Allocator::reset`). oxc also overflows the stack on deep nesting (about 1,000 nested functions at 2 MiB), so JS/TS parses with oxc only within a size, depth and stack envelope, with tree-sitter as the fallback. Other languages use tree-sitter |
 | Q-E2 | Does `rmcp` meet the read-only MCP needs without pulling async into engine crates? **[K]** | Track A | Track A day 13 | open |
 | Q-E3 | Landlock and seccomp on GitHub's Ubuntu runners: available, or test in a container? **[K]** | Track A | Track A day 14 | open |
 | Q-E4 | Per-file size caps (4 MiB source, 1 MiB config, 256 KiB cert): tuned against the corpus | E | Week 2 | open |

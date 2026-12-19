@@ -53,10 +53,11 @@ out/
 | `fx-intake` | Walking, budgets, path classes, skip ledger, digests | A |
 | `fx-winfs` | Windows file IDs: the one audited `unsafe` call (ADR-0011) | A |
 | `fx-vocab` | Aho-Corasick prefilter: API names, OIDs, PEM headers, algorithm strings | A |
-| `fx-x509` | Certificates, keys, CSRs | B |
+| `fx-x509` | Certificates (`x509-cert`); keys, CSRs and OpenSSH keys (`x509-key`) | B |
 | `fx-config` | Server, SSH, VPN, Kubernetes, Java and Spring configs | B |
 | `fx-deps` | Lockfiles and the readiness database | B |
-| `fx-lang-js` | JS/TS on `oxc` **[K]** | B |
+| `fx-lang-js` | JS/TS on `oxc` behind a guard (size, opening brackets, a stack sized by both), tree-sitter as the fallback (ADR-0012) | B |
+| `fx-lang-tree` | Other languages on tree-sitter: Java, then Python and Go (ADR-0012) | B |
 | `fx-link` | Cross-file summaries and linking | A |
 | `fx-packs` | Pack schema, loader, digest | A |
 | `fx-assess` | Rules, compliance states, scores, views, routes | A |
@@ -131,7 +132,7 @@ Every record carries `schema_version`. The JSON Schema bundle is `crates/fx-core
 |---|---|
 | Memory budget | `--memory-budget` (default 2 GiB). It sets the worker count, never the results (D9) |
 | Per-worker cap | Largest file allowed per type × parser expansion. Source files default to 4 MiB, configs to 1 MiB, certificates to 256 KiB **[E: tune in week 2]**. Larger files are skipped with reason `too-large` (deterministic), or scanned by the prefilter only, and listed in `skipped.ndjson` |
-| Arenas | Per-file arena (the `oxc` allocator **[K]**) freed when the file is done |
+| Arenas | Per-file arena (the `oxc` allocator, `Allocator::reset` after each file; ADR-0012) |
 | Facts on disk | Facts stream to sorted shard runs; nothing holds all facts in memory |
 | Summaries for cross-file work | Linking reads small per-file summaries, not full facts. At 1M files the summary index may reach hundreds of MB; it spills to sorted disk runs above a threshold (v0.3) |
 | No memory-mapping of target files | Files can change during a scan (a TOCTOU risk and, on Unix, SIGBUS). Read into owned buffers; digest what was read |

@@ -1,0 +1,6 @@
+# asn1parse: pbeWithSHA1And3-KeyTripleDES-CBC.
+facts = [
+  { line = 1, format = "pkcs8-encrypted", field = "encryption", algorithm = "3des", role = "symmetric-encryption", mode = "cbc" },
+  { line = 1, format = "pkcs8-encrypted", field = "encryption", algorithm = "sha-1", role = "hash" },
+  { line = 1, format = "pkcs8-encrypted", field = "private-key", reason = "encrypted", name = "private-key" },
+]

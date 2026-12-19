@@ -1,0 +1,3 @@
+# PKCS #3 DH parameters, openssl dhparam -5 (dhparam -inform DER reads them): p and g = 5, then privateValueLength (OpenSSL 3.5's dhparam output). Two INTEGERs first, as a PKCS #1 public key, but g is not an RSA exponent: not accepted.
+accepts = false
+facts = []

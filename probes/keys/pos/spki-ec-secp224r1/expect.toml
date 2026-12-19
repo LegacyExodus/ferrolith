@@ -1,0 +1,4 @@
+# openssl pkey -pubin -text: secp224r1, outside the registry: generic ecdsa with the curve's OID (A-50).
+facts = [
+  { line = 1, format = "spki", field = "public-key", algorithm = "ecdsa", role = "digital-signature", inferred = true, curve = "1.3.132.0.33" },
+]

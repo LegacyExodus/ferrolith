@@ -1,0 +1,8 @@
+# openssl req -inform DER -text: DSA 2048, dsa_with_SHA256. DSA is broken at
+# every size, so the signature stays proven, with no inferred size (the #97
+# review; as for certificates).
+facts = [
+  { line = 0, format = "pkcs10", field = "signature", algorithm = "dsa", role = "digital-signature" },
+  { line = 0, format = "pkcs10", field = "signature", algorithm = "sha-256", role = "hash" },
+  { line = 0, format = "pkcs10", field = "subject-public-key", algorithm = "dsa", role = "digital-signature", inferred = true, key_bits = 2048 },
+]
