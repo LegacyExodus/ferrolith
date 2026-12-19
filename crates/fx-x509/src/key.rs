@@ -212,13 +212,22 @@ pub(crate) fn read(
         }
         Format::Pkcs1 => {
             // RSAPrivateKey: version, n, e, d, p, q, dp, dq, qinv, then
-            // otherPrimeInfos for version 1 (multi-prime).
-            r.expect(INTEGER)?;
+            // otherPrimeInfos for version 1 (multi-prime), only there
+            // (RFC 8017 A.1.2).
+            let v = r.expect(INTEGER)?;
+            let multi = match der.get(v.content.clone()) {
+                Some([0]) => false,
+                Some([1]) => true,
+                _ => return Err(der::Error::Bad(der::Bad(v.whole.start))),
+            };
             let n = r.expect(INTEGER)?;
             for _ in 0..7 {
                 r.expect(INTEGER)?;
             }
-            r.optional(SEQUENCE)?;
+            if multi {
+                r.expect(SEQUENCE)?;
+            }
+            r.finish()?;
             Parsed::Rsa {
                 bits: crate::positive_bits(der.get(n.content).unwrap_or_default()),
             }
@@ -258,7 +267,11 @@ pub(crate) fn read(
             let info = r.expect(SEQUENCE)?;
             let (key_alg, key, key_usage) = {
                 let mut i = r.inside(&info);
-                i.expect(INTEGER)?; // version
+                let v = i.expect(INTEGER)?;
+                if der.get(v.content.clone()) != Some(&[0][..]) {
+                    // Version 1 is the only one (RFC 2986 §4.1).
+                    return Err(der::Error::Bad(der::Bad(v.whole.start)));
+                }
                 i.expect(SEQUENCE)?; // subject: never read (personal data)
                 let spki = i.expect(SEQUENCE)?;
                 let (key_alg, key) = {
@@ -622,7 +635,8 @@ pub(crate) fn starts_like_a_key(bytes: &[u8]) -> bool {
         let n_end = end(bytes, top)?;
         let (tag, e_start) = head(bytes, n_end)?;
         let e = bytes.get(e_start..end(bytes, n_end)?)?;
-        let odd = e.last().is_some_and(|b| b & 1 == 1);
+        // DER INTEGERs are signed: a first byte of 0x80 or more is negative.
+        let odd = e.first().is_some_and(|&b| b < 0x80) && e.last().is_some_and(|b| b & 1 == 1);
         let big = e.iter().skip_while(|&&b| b == 0).count() > 1 || e.last().is_some_and(|&b| b >= 17);
         Some(tag == INTEGER && odd && big && end(bytes, n_end)? == end(bytes, 0)?)
     };
@@ -690,17 +704,22 @@ pub(crate) fn extract(sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), Ex
     if sink.file().is_text() {
         let (blocks, open) = pem::blocks_with(bytes, &LABELS);
         for b in blocks {
+            // Every block costs budget, so a file of broken blocks is bounded too.
+            budget = budget.checked_sub(1).ok_or_else(spent)?;
             let Some(format) = bytes.get(b.label.clone()).and_then(Format::of_label) else {
                 continue;
             };
+            let header = b.whole.start..b.body.start;
             let at = if format.private() {
-                b.whole.start..b.body.start
+                header.clone()
             } else {
                 b.whole.clone()
             };
             let body = bytes.get(b.body.clone()).unwrap_or_default();
             if let Some(cipher) = legacy_encryption(body) {
-                legacy_encrypted(sink, format, &cipher, range(&at)?)?;
+                // An encrypted body holds a private key whatever the label
+                // says: the span stops at the header (Q-T5, #97 review).
+                legacy_encrypted(sink, format, &cipher, range(&header)?)?;
                 continue;
             }
             let Some(der) = pem::base64(body, max) else {
@@ -751,8 +770,7 @@ pub(crate) fn extract(sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), Ex
         if let Some(at) = open {
             note(at);
         }
-        for line in ssh::public_lines(bytes, max) {
-            budget = budget.checked_sub(1).ok_or_else(spent)?;
+        for line in ssh::public_lines(bytes, max, &mut budget).ok_or_else(spent)? {
             match ssh::key(&line.blob, &line.named) {
                 Some(k) => {
                     let w = writer(Format::Openssh, range(&line.at)?);
@@ -1090,7 +1108,9 @@ fn csr(sink: &mut FactSink<'_>, der: &[u8], c: &Csr, at: ByteRange) -> Result<()
                 crate::EcCurve::Registry(curve) => Some((format!("ecdsa-{curve}"), None)),
                 crate::EcCurve::Other | crate::EcCurve::UnknownOid(_) | crate::EcCurve::Unreadable => None,
             },
-            ("rsa", oids::Key::Rsa(_)) | ("dsa", oids::Key::Dsa) => bits.map(|b| (signer.to_owned(), Some(b))),
+            // DSA is broken at every size: an inferred size would only
+            // weaken a proven finding, as for certificates (#97 review).
+            ("rsa", oids::Key::Rsa(_)) => bits.map(|b| (signer.to_owned(), Some(b))),
             _ => None,
         }
     };
@@ -1254,6 +1274,32 @@ mod tests {
         assert_eq!(enc(tlv(OCTET_STRING, &[1; 1632 + 799]), "ml-kem-512"), None);
     }
 
+    /// The #97 review: RSAPrivateKey is version 0, or 1 with
+    /// otherPrimeInfos (RFC 8017 A.1.2); a request is version 0 (RFC 2986).
+    #[test]
+    fn versions_are_checked() {
+        let ints = |v: u8| {
+            [vec![tlv(INTEGER, &[v])], vec![tlv(INTEGER, &[0x41]); 8]]
+                .concat()
+                .concat()
+        };
+        let key = |v: u8, more: &[u8]| tlv(SEQUENCE, &[ints(v), more.to_vec()].concat());
+        let others = tlv(SEQUENCE, &tlv(SEQUENCE, &[0x02, 0x01, 0x03]));
+        let ok = |der: Vec<u8>| read(Format::Pkcs1, &der, 0..der.len(), &mut 100).is_ok();
+        assert!(ok(key(0, &[])));
+        assert!(ok(key(1, &others)));
+        assert!(!ok(key(1, &[])), "version 1 needs otherPrimeInfos");
+        assert!(!ok(key(0, &others)), "version 0 has none");
+        assert!(!ok(key(2, &[])), "no version 2");
+        let csr = include_bytes!("../../../probes/keys/pos/csr-rsa-der/req.der").to_vec();
+        let at = csr.windows(3).position(|w| w == [INTEGER, 1, 0]).expect("the version");
+        let ok = |der: &[u8]| read(Format::Csr, der, 0..der.len(), &mut 1000).is_ok();
+        assert!(ok(&csr));
+        let mut v1 = csr.clone();
+        v1[at + 2] = 1;
+        assert!(!ok(&v1), "a request is version 0");
+    }
+
     #[test]
     fn der_files_start_like_keys() {
         assert!(starts_like_a_key(&tlv(SEQUENCE, &tlv(INTEGER, &[0]))));
@@ -1278,6 +1324,8 @@ mod tests {
         assert!(starts_like_a_key(&two(&[1, 0, 1])), "RSA n and e = 65537");
         assert!(starts_like_a_key(&two(&[17])));
         assert!(!starts_like_a_key(&two(&[1, 0, 0])), "e is odd");
+        assert!(!starts_like_a_key(&two(&[0xff])), "a negative e (the #97 review)");
+        assert!(!starts_like_a_key(&two(&[0x81, 0, 1])), "a negative e");
         let mut three = two(&[1, 0, 1]);
         three.extend(tlv(INTEGER, &[3]));
         three[1] += 3;

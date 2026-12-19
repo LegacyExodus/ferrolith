@@ -639,3 +639,35 @@ proptest! {
         prop_assert_eq!(run("a.der", &der, &LIMITS), first);
     }
 }
+
+/// The #97 review: every PEM block costs budget, read or not, so a file of
+/// broken blocks cannot run past `max_nodes`.
+#[test]
+fn every_pem_block_spends_the_budget() {
+    let small = Limits {
+        max_nodes: 10_000,
+        ..LIMITS
+    };
+    let broken = "-----BEGIN CERTIFICATE-----\n!\n-----END CERTIFICATE-----\n";
+    assert!(matches!(
+        run("one.pem", broken.as_bytes(), &small),
+        Err(ExtractError::Malformed { .. })
+    ));
+    let many = broken.repeat(10_001);
+    assert_eq!(
+        run("many.pem", many.as_bytes(), &small).map(|f| f.len()),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+}
+
+/// The #97 review: a DER request whose subject is 128 bytes or more (a long
+/// length) is not a certificate, even named like one.
+#[test]
+fn a_request_with_a_long_subject_is_not_a_certificate() {
+    let request = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../probes/keys/pos/csr-long-subject-der/req.csr"),
+    )
+    .expect("the probe exists");
+    let path = RelPath::new("req.der").expect("a valid path");
+    assert!(!X509Cert.accepts(&FileInput::binary(&path, PathClass::Prod, &request)));
+}
