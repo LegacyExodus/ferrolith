@@ -964,7 +964,8 @@ impl Judge<'_> {
                 })
                 .collect();
             listed.sort_by(|x, y| {
-                (x.position.unwrap_or(u64::MAX), x.ev.span.start, x.ev.id).cmp(&(
+                (x.tuple, x.position.unwrap_or(u64::MAX), x.ev.span.start, x.ev.id).cmp(&(
+                    y.tuple,
                     y.position.unwrap_or(u64::MAX),
                     y.ev.span.start,
                     y.ev.id,
@@ -1007,10 +1008,15 @@ impl Judge<'_> {
             } else if preferred && first.strength == Strength::Generic {
                 (Verdict::Advertised, *first, Some(Unsure::Generic))
             } else if find(Strength::QuantumSafe).is_some() {
-                let why = if preferred && first.strength == Strength::QuantumSafe {
-                    unsure.or(Some(Unsure::Library))
-                } else {
-                    unsure
+                // One is offered, so never "off". Only the first tuple could
+                // make it "on": an open member of a later one changes nothing,
+                // nor does one after a classical group known to come first.
+                let why = match first.strength {
+                    Strength::QuantumSafe if preferred && first.tuple == head_tuple => {
+                        Some(if head_open { Unsure::OpenList } else { Unsure::Library })
+                    }
+                    Strength::Classical if preferred && first.tuple == head_tuple => None,
+                    _ => head_open.then_some(Unsure::OpenList),
                 };
                 (Verdict::Advertised, *first, why)
             } else if let Some(g) = find(Strength::Generic) {

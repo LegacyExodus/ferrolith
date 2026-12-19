@@ -1114,6 +1114,65 @@ fn tls_pq_off_judges_the_first_openssl_tuple() {
         ]),
         (Compliance::Interim, NOT_PROVEN)
     );
+    // `X25519 / X25519MLKEM768 / DEFAULT`: the first tuple is closed and
+    // classical, so nothing `DEFAULT` adds makes it on (the #102 review).
+    let later_open = || {
+        vec![
+            group_in("x25519", Some(1), 1),
+            group_in("x25519mlkem768", Some(2), 2),
+            in_tuple(unknown_member(Some(3)), 3),
+        ]
+    };
+    let a = run(&prod(later_open()));
+    assert_eq!(
+        a.counts.open_group_lists, 1,
+        "an open list is counted, whatever its verdict"
+    );
+    assert_eq!(judge(later_open()), proven(Compliance::Interim));
+    // `X25519:X25519MLKEM768:DEFAULT`, one tuple: X25519 stays first.
+    assert_eq!(
+        judge(vec![
+            group("x25519", Some(1)),
+            group("x25519mlkem768", Some(2)),
+            unknown_member(Some(3)),
+        ]),
+        proven(Compliance::Interim)
+    );
+    // `DEFAULT:X25519 / X25519MLKEM768`: what comes first is unknown.
+    assert_eq!(
+        judge(vec![
+            in_tuple(unknown_member(Some(1)), 1),
+            group_in("x25519", Some(2), 1),
+            group_in("x25519mlkem768", Some(3), 2),
+        ]),
+        (Compliance::Interim, NOT_PROVEN)
+    );
+    // A first tuple of one unplaced member: still unknown.
+    assert_eq!(
+        judge(vec![
+            in_tuple(unknown_member(None), 1),
+            group_in("x25519", Some(1), 2),
+            group_in("x25519mlkem768", Some(2), 3),
+        ]),
+        (Compliance::Interim, NOT_PROVEN)
+    );
+    // `X25519 / DEFAULT`: the build's list may add a quantum-safe group, so
+    // "off" is not proven.
+    assert_eq!(
+        judge(vec![
+            group_in("x25519", Some(1), 1),
+            in_tuple(unknown_member(Some(2)), 2),
+        ]),
+        (Compliance::NonCompliant, NOT_PROVEN)
+    );
+    // The tuple orders the list before the position does.
+    assert_eq!(
+        judge(vec![
+            group_in("x25519", Some(2), 1),
+            group_in("x25519mlkem768", Some(1), 2),
+        ]),
+        proven(Compliance::Interim)
+    );
     // A generic id is preferred only before every member this build cannot
     // name: then the finding rests on it, and it is counted (A-35 mutants).
     let a = run(&prod(vec![
