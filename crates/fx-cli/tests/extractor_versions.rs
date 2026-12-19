@@ -227,6 +227,11 @@ const PINS: &[(&str, u32, &str)] = &[
         3,
         "51c6e6f66d455e791745cee54a150441cb2fa328f7416f0421deea0954889a10",
     ),
+    (
+        "config-strongswan",
+        2,
+        "b032009e12e290fd78dff2c02aee8adefcfccdd06a7021ed88e325c1e1c4cf67",
+    ),
 ];
 
 /// What `extractor` gives over the probes, and how many files it accepted.

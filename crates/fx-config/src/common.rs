@@ -147,7 +147,8 @@ impl<'a> Draft<'a> {
     }
 
     /// An unresolved member of an ordered algorithm list with an explicit role
-    /// (for example SSH `Ciphers`, `MACs`, `HostKeyAlgorithms`, or `KexAlgorithms`).
+    /// (for example SSH `Ciphers`, `MACs`, `HostKeyAlgorithms`, `KexAlgorithms`,
+    /// or strongSwan IPsec proposals).
     #[expect(
         clippy::too_many_arguments,
         reason = "explicit role and list-placement arguments mirror Draft::member"
@@ -183,7 +184,23 @@ impl<'a> Draft<'a> {
         reason: UnresolvedReason,
         name: Option<&str>,
     ) -> Result<(), ExtractError> {
-        let params = self.params(name);
+        self.listed_at(sink, at, reason, name, None)
+    }
+
+    /// Like [`Draft::listed`], attaching an optional 1-based list `position`
+    /// (for example a `default` proposal entry in strongSwan).
+    pub(crate) fn listed_at(
+        &self,
+        sink: &mut FactSink<'_>,
+        at: &Range<usize>,
+        reason: UnresolvedReason,
+        name: Option<&str>,
+        position: Option<u64>,
+    ) -> Result<(), ExtractError> {
+        let mut params = self.params(name);
+        if position.is_some() {
+            place(&mut params, position, None);
+        }
         self.push(
             sink,
             at,
