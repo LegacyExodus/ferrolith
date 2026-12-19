@@ -79,7 +79,7 @@ impl Extractor for X509Key {
     }
 
     fn version(&self) -> u32 {
-        // 3: the #97 review fixes (spans, long request names, versions, DSA).
+        // 3: the #97 review fixes (spans, long request names, DSA).
         3
     }
 
