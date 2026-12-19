@@ -145,6 +145,19 @@ impl Span {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineIndex {
     starts: Vec<u64>,
+    /// In lines longer than [`MARK`] only: an offset every `MARK` bytes, and
+    /// the characters of its line before it. Columns are then counted from
+    /// the nearest mark, not from the start of a line that may be the whole
+    /// file (minified code, generated lists; A-76).
+    marks: Vec<(u64, u64)>,
+}
+
+/// The most bytes [`LineIndex::pos`] counts through.
+const MARK: usize = 4096;
+
+/// Characters in `b`: every byte but UTF-8 continuation bytes.
+fn chars(b: &[u8]) -> u64 {
+    b.iter().filter(|b| (**b & 0xC0) != 0x80).count() as u64
 }
 
 impl LineIndex {
@@ -152,16 +165,39 @@ impl LineIndex {
     pub fn new(view: &[u8]) -> Self {
         let mut starts = vec![0];
         starts.extend(memchr::memchr_iter(b'\n', view).map(|i| i as u64 + 1));
-        Self { starts }
+        let mut marks = Vec::new();
+        let offset = |s: u64| usize::try_from(s).expect("line starts are offsets into the view");
+        for (i, &s) in starts.iter().enumerate() {
+            let start = offset(s);
+            let end = starts.get(i + 1).map_or(view.len(), |&n| offset(n));
+            if end - start <= MARK {
+                continue;
+            }
+            let mut seen = 0;
+            let mut at = start;
+            while end - at > MARK {
+                seen += chars(&view[at..at + MARK]);
+                at += MARK;
+                marks.push((at as u64, seen));
+            }
+        }
+        Self { starts, marks }
     }
 
     /// The position of `offset`, clamped to the end of `view`.
     pub fn pos(&self, view: &[u8], offset: u64) -> Pos {
         let end = usize::try_from(offset).map_or(view.len(), |o| o.min(view.len()));
         let line = self.starts.partition_point(|&s| s <= end as u64);
-        let start = usize::try_from(self.starts[line - 1]).expect("line starts are offsets into the view");
-        let col = 1 + view[start..end].iter().filter(|b| (**b & 0xC0) != 0x80).count() as u64;
-        Pos { line: line as u64, col }
+        let start = self.starts[line - 1];
+        let mark = self.marks[..self.marks.partition_point(|m| m.0 <= end as u64)]
+            .last()
+            .filter(|m| m.0 > start);
+        let (from, seen) = mark.copied().unwrap_or((start, 0));
+        let from = usize::try_from(from).expect("marks and line starts are offsets into the view");
+        Pos {
+            line: line as u64,
+            col: 1 + seen + chars(&view[from..end]),
+        }
     }
 }
 
@@ -209,6 +245,30 @@ mod tests {
             let reference = lf_view_reference(&raw);
             proptest::prop_assert_eq!(fast.as_ref(), reference.as_slice());
             proptest::prop_assert_eq!(matches!(fast, Cow::Borrowed(_)), !raw.windows(2).any(|w| w == b"\r\n"));
+        }
+
+        /// Long lines of one- to four-byte characters, against a count from
+        /// the start of the line at every offset (A-76).
+        #[test]
+        fn positions_on_long_lines_equal_the_plain_count(
+            lines in proptest::collection::vec((0usize..3 * MARK, 0usize..4), 1..4),
+            picks in proptest::collection::vec(0usize..40_000, 40),
+        ) {
+            let view: Vec<u8> = lines
+                .iter()
+                .flat_map(|&(n, c)| ["a", "é", "€", "🔑"][c].repeat(n / (c + 1)).into_bytes().into_iter().chain(*b"\n"))
+                .collect();
+            let ix = LineIndex::new(&view);
+            let edges = (0..view.len()).filter(|o| o % MARK <= 1 || o % MARK == MARK - 1);
+            for o in picks.into_iter().chain(edges) {
+                let end = o.min(view.len());
+                let start = view[..end].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+                let want = Pos {
+                    line: 1 + view[..start].iter().filter(|&&b| b == b'\n').count() as u64,
+                    col: 1 + chars(&view[start..end]),
+                };
+                proptest::prop_assert_eq!(ix.pos(&view, o as u64), want);
+            }
         }
 
         #[test]
