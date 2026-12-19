@@ -36,6 +36,8 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<String>, accepted: &mut u64) {
                 || name.starts_with("nginx.conf")
                 || name.ends_with(".cfg")
                 || name.starts_with("haproxy.cfg")
+                || name.ends_with(".cnf")
+                || name.starts_with("openssl.cnf")
         } {
             let Some(rel) = path
                 .strip_prefix(root)

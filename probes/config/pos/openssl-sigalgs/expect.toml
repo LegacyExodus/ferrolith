@@ -1,0 +1,15 @@
+facts = [
+  { algorithm = "ml-dsa-65", symbol = "SignatureAlgorithms", name = "mldsa65", position = 1, line = 10 },
+  { algorithm = "ecdsa-p384", symbol = "SignatureAlgorithms", name = "ECDSA+SHA384", position = 2, line = 10 },
+  { algorithm = "sha-384", symbol = "SignatureAlgorithms", name = "ECDSA+SHA384", position = 2, line = 10 },
+  { algorithm = "rsa", symbol = "SignatureAlgorithms", name = "SHA256+RSA", position = 3, line = 10 },
+  { algorithm = "sha-256", symbol = "SignatureAlgorithms", name = "SHA256+RSA", position = 3, line = 10 },
+  { algorithm = "rsa", symbol = "SignatureAlgorithms", name = "PSS+SHA256", position = 4, line = 10 },
+  { algorithm = "sha-256", symbol = "SignatureAlgorithms", name = "PSS+SHA256", position = 4, line = 10 },
+  { algorithm = "ed25519", symbol = "SignatureAlgorithms", name = "ed25519", position = 5, line = 10 },
+  { reason = "unsupported-syntax", symbol = "SignatureAlgorithms", name = "?nonex", line = 10 },
+  { algorithm = "ml-dsa-44", symbol = "ClientSignatureAlgorithms", name = "ML-DSA-44", position = 1, line = 11 },
+  { algorithm = "rsa", symbol = "ClientSignatureAlgorithms", name = "rsa_pss_pss_sha512", position = 2, line = 11 },
+  { algorithm = "sha-512", symbol = "ClientSignatureAlgorithms", name = "rsa_pss_pss_sha512", position = 2, line = 11 },
+  { algorithm = "slh-dsa-sha2-128s", symbol = "ClientSignatureAlgorithms", name = "SLH-DSA-SHA2-128s", position = 3, line = 11 },
+]
