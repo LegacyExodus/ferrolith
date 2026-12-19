@@ -73,11 +73,18 @@ jobs:
       # No cache: a release is built from the lockfile and nothing else.
       - name: Build
         run: |
-          flags="--remap-path-prefix=$GITHUB_WORKSPACE=/ferrolith --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+          # Rust's flag does not reach the grammars' C code, whose assertions
+          # hold the source path: each C compiler has its own.
+          cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+          cflags="-ffile-prefix-map=$cargo_home=/cargo"
+          extra=
           if [ "$RUNNER_OS" = Windows ]; then
-            flags="--remap-path-prefix=$GITHUB_WORKSPACE=/ferrolith --remap-path-prefix=${CARGO_HOME:-$USERPROFILE\\.cargo}=/cargo -C target-feature=+crt-static"
+            cargo_home="${CARGO_HOME:-$USERPROFILE\\.cargo}"
+            cflags="-d1trimfile:$cargo_home\\"
+            extra="-C target-feature=+crt-static"
           fi
-          RUSTFLAGS="$flags" cargo build --locked --profile dist -p fx-cli --target "$TARGET"
+          CFLAGS="$cflags" RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/ferrolith --remap-path-prefix=$cargo_home=/cargo $extra" \
+            cargo build --locked --profile dist -p fx-cli --target "$TARGET"
           mkdir -p "stage/$NAME"
           if [ "$RUNNER_OS" = Windows ]; then exe=fx.exe; else exe=fx; fi
           cp "target/$TARGET/dist/$exe" "stage/$NAME/"
@@ -89,7 +96,9 @@ jobs:
             macOS)   otool -L "$FX" | tail -n +2 | tee /dev/stderr | { ! grep -vE '^\s+(/usr/lib/|/System/Library/)'; } ;;
             Windows) ! grep -qaiE 'vcruntime[0-9]+\.dll|msvcp[0-9]+\.dll|api-ms-win-crt' "$FX" ;;
           esac
-          if grep -aoE '(/home/runner|/Users/runner|[A-Z]:\\a\\|C:\\Users\\runneradmin)[^"[:cntrl:]]{0,60}' "$FX" | sort -u | head -5 | grep .; then
+          # Without the zero bytes, MSVC's UTF-16 strings read like the others.
+          export LC_ALL=C # else macOS's tr refuses binary input
+          if tr -d '\000' < "$FX" | grep -aoE '(/home/runner|/Users/runner|[A-Z]:\\a\\|runneradmin)[^"[:cntrl:]]{0,60}' | sort -u | head -5 | grep .; then
             echo "the binary holds paths of the build machine"; exit 1
           fi
       - name: The shipped binary works, the same on every platform
@@ -129,7 +138,8 @@ jobs:
         run: |
           rustup toolchain install && rustup target add "$TARGET"
           export CARGO_HOME="$RUNNER_TEMP/cargo-home"
-          RUSTFLAGS="--remap-path-prefix=$PWD=/ferrolith --remap-path-prefix=$CARGO_HOME=/cargo" \
+          CFLAGS="-ffile-prefix-map=$CARGO_HOME=/cargo" \
+            RUSTFLAGS="--remap-path-prefix=$PWD=/ferrolith --remap-path-prefix=$CARGO_HOME=/cargo" \
             cargo build --locked --profile dist -p fx-cli --target "$TARGET"
           tar -xzf "../../first/$NAME.tar.gz" -C "$RUNNER_TEMP"
           sha256sum "$RUNNER_TEMP/$NAME/fx" "target/$TARGET/dist/fx"
