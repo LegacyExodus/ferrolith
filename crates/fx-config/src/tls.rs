@@ -277,6 +277,145 @@ pub(crate) fn suite(name: &str) -> Option<(&'static str, Option<&'static str>, &
     })
 }
 
+/// OpenSSL's maximum length of one signature-algorithm component
+/// (`TLS_MAX_SIGSTRING_LEN - 1` in `ssl/t1_lib.c:3920` at `fc9cc24`).
+pub(crate) const SIGALG_NAME_MAX: usize = 39;
+
+/// Resolves one OpenSSL TLS signature scheme name (IANA combined name,
+/// `SIG+HASH` / `HASH+SIG` pair, or OpenSSL 3.5+ PQ capability name) to
+/// `(canonical_key, signature_algorithm_id, optional_hash_algorithm_id)`.
+///
+/// Primary sources at OpenSSL `fc9cc24`:
+/// - `ssl/t1_lib.c:2141-2283` (`sigalg_lookup_tbl`): built-in IANA names and
+///   TLS 1.2 `SIG+HASH` aliases;
+/// - `ssl/t1_lib.c:3902-4024` (`get_sigorhash`, `sig_cb`): case-insensitive
+///   matching, `RSA`/`RSA-PSS`/`PSS`/`DSA`/`ECDSA` + hash in either order,
+///   duplicate suppression by canonical scheme;
+/// - `providers/common/capabilities.c:342-365` (`param_sigalg_list`): ML-DSA
+///   and SLH-DSA TLS signature names and aliases.
+///
+/// `None` for any scheme whose algorithms the registry does not name (GOST,
+/// `sm2sig_sm3`, unknown names).
+pub(crate) fn sigalg(name: &str) -> Option<(&'static str, &'static str, Option<&'static str>)> {
+    if name.is_empty() || name.len() > SIGALG_NAME_MAX {
+        return None;
+    }
+    if let Some((a, b)) = name.split_once('+') {
+        if a.is_empty() || b.is_empty() || b.contains('+') {
+            return None;
+        }
+        return sigalg_pair(a, b);
+    }
+    Some(match name.to_ascii_lowercase().as_str() {
+        "ecdsa_secp256r1_sha256" => ("ecdsa_secp256r1_sha256", "ecdsa-p256", Some("sha-256")),
+        "ecdsa_secp384r1_sha384" => ("ecdsa_secp384r1_sha384", "ecdsa-p384", Some("sha-384")),
+        "ecdsa_secp521r1_sha512" => ("ecdsa_secp521r1_sha512", "ecdsa-p521", Some("sha-512")),
+        "ed25519" => ("ed25519", "ed25519", None),
+        "ed448" => ("ed448", "ed448", None),
+        "ecdsa_sha224" => ("ecdsa_sha224", "ecdsa", Some("sha-224")),
+        "ecdsa_sha1" => ("ecdsa_sha1", "ecdsa", Some("sha-1")),
+        "ecdsa_brainpoolp256r1_sha256" | "ecdsa_brainpoolp256r1tls13_sha256" => {
+            ("ecdsa_brainpoolp256r1_sha256", "ecdsa-brainpoolp256r1", Some("sha-256"))
+        }
+        "ecdsa_brainpoolp384r1_sha384" | "ecdsa_brainpoolp384r1tls13_sha384" => {
+            ("ecdsa_brainpoolp384r1_sha384", "ecdsa-brainpoolp384r1", Some("sha-384"))
+        }
+        "ecdsa_brainpoolp512r1_sha512" | "ecdsa_brainpoolp512r1tls13_sha512" => {
+            ("ecdsa_brainpoolp512r1_sha512", "ecdsa-brainpoolp512r1", Some("sha-512"))
+        }
+        "rsa_pss_rsae_sha256" => ("rsa_pss_rsae_sha256", "rsa", Some("sha-256")),
+        "rsa_pss_rsae_sha384" => ("rsa_pss_rsae_sha384", "rsa", Some("sha-384")),
+        "rsa_pss_rsae_sha512" => ("rsa_pss_rsae_sha512", "rsa", Some("sha-512")),
+        "rsa_pss_pss_sha256" => ("rsa_pss_pss_sha256", "rsa", Some("sha-256")),
+        "rsa_pss_pss_sha384" => ("rsa_pss_pss_sha384", "rsa", Some("sha-384")),
+        "rsa_pss_pss_sha512" => ("rsa_pss_pss_sha512", "rsa", Some("sha-512")),
+        "rsa_pkcs1_sha256" => ("rsa_pkcs1_sha256", "rsa", Some("sha-256")),
+        "rsa_pkcs1_sha384" => ("rsa_pkcs1_sha384", "rsa", Some("sha-384")),
+        "rsa_pkcs1_sha512" => ("rsa_pkcs1_sha512", "rsa", Some("sha-512")),
+        "rsa_pkcs1_sha224" => ("rsa_pkcs1_sha224", "rsa", Some("sha-224")),
+        "rsa_pkcs1_sha1" => ("rsa_pkcs1_sha1", "rsa", Some("sha-1")),
+        "dsa_sha256" => ("dsa_sha256", "dsa", Some("sha-256")),
+        "dsa_sha384" => ("dsa_sha384", "dsa", Some("sha-384")),
+        "dsa_sha512" => ("dsa_sha512", "dsa", Some("sha-512")),
+        "dsa_sha224" => ("dsa_sha224", "dsa", Some("sha-224")),
+        "dsa_sha1" => ("dsa_sha1", "dsa", Some("sha-1")),
+        "mldsa44" | "ml-dsa-44" => ("mldsa44", "ml-dsa-44", None),
+        "mldsa65" | "ml-dsa-65" => ("mldsa65", "ml-dsa-65", None),
+        "mldsa87" | "ml-dsa-87" => ("mldsa87", "ml-dsa-87", None),
+        "slhdsa_sha2_128s" | "slh-dsa-sha2-128s" => ("slhdsa_sha2_128s", "slh-dsa-sha2-128s", None),
+        "slhdsa_sha2_128f" | "slh-dsa-sha2-128f" => ("slhdsa_sha2_128f", "slh-dsa-sha2-128f", None),
+        "slhdsa_sha2_192s" | "slh-dsa-sha2-192s" => ("slhdsa_sha2_192s", "slh-dsa-sha2-192s", None),
+        "slhdsa_sha2_192f" | "slh-dsa-sha2-192f" => ("slhdsa_sha2_192f", "slh-dsa-sha2-192f", None),
+        "slhdsa_sha2_256s" | "slh-dsa-sha2-256s" => ("slhdsa_sha2_256s", "slh-dsa-sha2-256s", None),
+        "slhdsa_sha2_256f" | "slh-dsa-sha2-256f" => ("slhdsa_sha2_256f", "slh-dsa-sha2-256f", None),
+        "slhdsa_shake_128s" | "slh-dsa-shake-128s" => ("slhdsa_shake_128s", "slh-dsa-shake-128s", None),
+        "slhdsa_shake_128f" | "slh-dsa-shake-128f" => ("slhdsa_shake_128f", "slh-dsa-shake-128f", None),
+        "slhdsa_shake_192s" | "slh-dsa-shake-192s" => ("slhdsa_shake_192s", "slh-dsa-shake-192s", None),
+        "slhdsa_shake_192f" | "slh-dsa-shake-192f" => ("slhdsa_shake_192f", "slh-dsa-shake-192f", None),
+        "slhdsa_shake_256s" | "slh-dsa-shake-256s" => ("slhdsa_shake_256s", "slh-dsa-shake-256s", None),
+        "slhdsa_shake_256f" | "slh-dsa-shake-256f" => ("slhdsa_shake_256f", "slh-dsa-shake-256f", None),
+        _ => return None,
+    })
+}
+
+fn sigalg_pair(a: &str, b: &str) -> Option<(&'static str, &'static str, Option<&'static str>)> {
+    #[derive(Clone, Copy)]
+    enum Sig {
+        Rsa,
+        RsaPss,
+        Dsa,
+        Ecdsa,
+    }
+    #[derive(Clone, Copy)]
+    enum Hash {
+        Sha1,
+        Sha224,
+        Sha256,
+        Sha384,
+        Sha512,
+    }
+    let parse_sig = |s: &str| match s.to_ascii_lowercase().as_str() {
+        "rsa" => Some(Sig::Rsa),
+        "rsa-pss" | "pss" => Some(Sig::RsaPss),
+        "dsa" => Some(Sig::Dsa),
+        "ecdsa" => Some(Sig::Ecdsa),
+        _ => None,
+    };
+    let parse_hash = |s: &str| match s.to_ascii_lowercase().as_str() {
+        "sha1" | "sha-1" => Some(Hash::Sha1),
+        "sha224" | "sha-224" => Some(Hash::Sha224),
+        "sha256" | "sha-256" => Some(Hash::Sha256),
+        "sha384" | "sha-384" => Some(Hash::Sha384),
+        "sha512" | "sha-512" => Some(Hash::Sha512),
+        _ => None,
+    };
+    let (sig, hash) = match (parse_sig(a), parse_hash(b)) {
+        (Some(s), Some(h)) => (s, h),
+        _ => (parse_sig(b)?, parse_hash(a)?),
+    };
+    Some(match (sig, hash) {
+        (Sig::Rsa, Hash::Sha256) => ("rsa_pkcs1_sha256", "rsa", Some("sha-256")),
+        (Sig::Rsa, Hash::Sha384) => ("rsa_pkcs1_sha384", "rsa", Some("sha-384")),
+        (Sig::Rsa, Hash::Sha512) => ("rsa_pkcs1_sha512", "rsa", Some("sha-512")),
+        (Sig::Rsa, Hash::Sha224) => ("rsa_pkcs1_sha224", "rsa", Some("sha-224")),
+        (Sig::Rsa, Hash::Sha1) => ("rsa_pkcs1_sha1", "rsa", Some("sha-1")),
+        (Sig::RsaPss, Hash::Sha256) => ("rsa_pss_rsae_sha256", "rsa", Some("sha-256")),
+        (Sig::RsaPss, Hash::Sha384) => ("rsa_pss_rsae_sha384", "rsa", Some("sha-384")),
+        (Sig::RsaPss, Hash::Sha512) => ("rsa_pss_rsae_sha512", "rsa", Some("sha-512")),
+        (Sig::RsaPss, Hash::Sha224 | Hash::Sha1) => return None,
+        (Sig::Ecdsa, Hash::Sha256) => ("ecdsa_secp256r1_sha256", "ecdsa-p256", Some("sha-256")),
+        (Sig::Ecdsa, Hash::Sha384) => ("ecdsa_secp384r1_sha384", "ecdsa-p384", Some("sha-384")),
+        (Sig::Ecdsa, Hash::Sha512) => ("ecdsa_secp521r1_sha512", "ecdsa-p521", Some("sha-512")),
+        (Sig::Ecdsa, Hash::Sha224) => ("ecdsa_sha224", "ecdsa", Some("sha-224")),
+        (Sig::Ecdsa, Hash::Sha1) => ("ecdsa_sha1", "ecdsa", Some("sha-1")),
+        (Sig::Dsa, Hash::Sha256) => ("dsa_sha256", "dsa", Some("sha-256")),
+        (Sig::Dsa, Hash::Sha384) => ("dsa_sha384", "dsa", Some("sha-384")),
+        (Sig::Dsa, Hash::Sha512) => ("dsa_sha512", "dsa", Some("sha-512")),
+        (Sig::Dsa, Hash::Sha224) => ("dsa_sha224", "dsa", Some("sha-224")),
+        (Sig::Dsa, Hash::Sha1) => ("dsa_sha1", "dsa", Some("sha-1")),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -533,5 +672,39 @@ mod tests {
         assert_eq!(suite("TLS_SHA384_SHA384"), Some(("null-cipher", None, "sha-384")));
         assert_eq!(suite("tls_sha384_sha384"), Some(("null-cipher", None, "sha-384")));
         assert_eq!(suite("TLS_SM4_GCM_SM3"), None, "algorithms outside the registry");
+    }
+
+    #[test]
+    fn signature_algorithms_follow_openssl_t1_lib_and_capabilities() {
+        assert_eq!(sigalg("RSA+SHA256"), Some(("rsa_pkcs1_sha256", "rsa", Some("sha-256"))));
+        assert_eq!(sigalg("SHA256+RSA"), Some(("rsa_pkcs1_sha256", "rsa", Some("sha-256"))));
+        assert_eq!(
+            sigalg("rsa_pkcs1_sha256"),
+            Some(("rsa_pkcs1_sha256", "rsa", Some("sha-256")))
+        );
+        assert_eq!(
+            sigalg("PSS+SHA384"),
+            Some(("rsa_pss_rsae_sha384", "rsa", Some("sha-384")))
+        );
+        assert_eq!(
+            sigalg("RSA-PSS+SHA-512"),
+            Some(("rsa_pss_rsae_sha512", "rsa", Some("sha-512")))
+        );
+        assert_eq!(sigalg("PSS+SHA1"), None, "RSA-PSS+SHA1 is not in sigalg_lookup_tbl");
+        assert_eq!(
+            sigalg("ECDSA+SHA384"),
+            Some(("ecdsa_secp384r1_sha384", "ecdsa-p384", Some("sha-384")))
+        );
+        assert_eq!(sigalg("ECDSA+SHA1"), Some(("ecdsa_sha1", "ecdsa", Some("sha-1"))));
+        assert_eq!(sigalg("ed25519"), Some(("ed25519", "ed25519", None)));
+        assert_eq!(sigalg("mldsa65"), Some(("mldsa65", "ml-dsa-65", None)));
+        assert_eq!(sigalg("ML-DSA-44"), Some(("mldsa44", "ml-dsa-44", None)));
+        assert_eq!(
+            sigalg("SLH-DSA-SHAKE-256f"),
+            Some(("slhdsa_shake_256f", "slh-dsa-shake-256f", None))
+        );
+        assert_eq!(sigalg("sm2sig_sm3"), None, "SM2 is outside the registry");
+        assert_eq!(sigalg("nonex"), None);
+        assert_eq!(sigalg(&"a".repeat(40)), None, "exceeds TLS_MAX_SIGSTRING_LEN - 1");
     }
 }

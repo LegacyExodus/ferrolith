@@ -1,0 +1,7 @@
+# yarn Berry: one fact per entry, by its resolution: an npm: alias installs the aliased package; git is read.
+facts = [
+  { ecosystem = "npm", name = "@noble/curves", version = "1.6.0", line = 7 },
+  { ecosystem = "npm", name = "@noble/hashes", version = "1.5.0", line = 15 },
+  { ecosystem = "npm", name = "node-forge", version = "1.3.1", line = 20 },
+  { ecosystem = "npm", name = "sjcl", version = "1.0.8", line = 25 },
+]

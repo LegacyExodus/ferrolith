@@ -68,6 +68,39 @@ fn fixed_fact_draft() -> FactDraft {
     }
 }
 
+/// A-76: the facts of one long list all cite its line. Each range is hashed
+/// once and columns are counted from a nearby mark, so 4,000 facts on a
+/// 400 KB line take well under a second; hashing the line for each of them
+/// took minutes in this profile.
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test may time what it tests; D4 is about extractors"
+)]
+fn facts_that_cite_one_long_line_do_not_cost_its_length_each() {
+    let path = RelPath::new("nginx.conf").expect("path");
+    let text = format!("{}\n", "a-long-algorithm-name:".repeat(18_000));
+    let line = ByteRange::new(0, text.len() as u64 - 1).expect("range");
+    let drafts: Vec<FactDraft> = (0..4_000u64)
+        .map(|i| {
+            let mut d = fixed_fact_draft();
+            d.range = ByteRange::new(i * 88, i * 88 + 21).expect("range");
+            d.derivation = vec![DraftStep {
+                step: StepId::new("config.nginx.directive").expect("step"),
+                range: Some(line),
+            }];
+            d
+        })
+        .collect();
+    let t = std::time::Instant::now();
+    let facts = run(&path, text.as_bytes(), false, drafts).expect("facts");
+    let took = t.elapsed();
+    assert_eq!(facts.len(), 4_000);
+    let whole = Span::new(text.as_bytes(), Some(&LineIndex::new(text.as_bytes())), line).expect("span");
+    assert!(facts.iter().all(|f| f.derivation[0].span.as_ref() == Some(&whole)));
+    assert!(took.as_secs() < 10, "took {took:?}");
+}
+
 #[test]
 fn an_edit_elsewhere_moves_the_span_but_keeps_the_id() {
     let path = RelPath::new("src/a.ts").expect("path");

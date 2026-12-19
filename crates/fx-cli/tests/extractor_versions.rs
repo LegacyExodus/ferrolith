@@ -38,6 +38,11 @@ const PINS: &[(&str, u32, &str)] = &[
         "ef0ca38ff8e27b982ee260a677af1d5b905e9c4fc6550588330a31b3f25d97b6",
     ),
     (
+        "config-openssl",
+        2,
+        "99aafd6d2206fc46ebc2058f85f6eef56ed7b3addf49f796b0cebd16c16a91f5",
+    ),
+    (
         "deps-cargo",
         2,
         "3e3a5d3c20f3bed61571a6d4712dbbce048a4eec1b549a9a1d49bd64c2b26f72",
@@ -175,6 +180,47 @@ const PINS: &[(&str, u32, &str)] = &[
         "x509-key",
         4,
         "6f371b557457f9757d57491bb51f28b0ec60ce2d10ccc509ea9c5696f8641dcd",
+    ),
+    (
+        "config-openssl",
+        3,
+        "bb12b084ee135d48c332e882880cd664e82c31b14834b664c7d95f59a17097ec",
+    ),
+    // B-01c: certificates inside PKCS #7 and CMS bundles.
+    (
+        "x509-cert",
+        5,
+        "2624d100b7e598a15075f7f64f8d474e68b343c87b6f9d5e1deff6b0d3b0c989",
+    ),
+    (
+        "deps-pnpm",
+        2,
+        "12db65ea69b5d2efc14b684256a55dbda708d92c1e3812807d7a969fc5882bba",
+    ),
+    (
+        "deps-pnpm",
+        3,
+        "b2ba11a8856d8a3db004cba6dfc3e534cfbb70f35e5f6e685edce90bc57cf6a1",
+    ),
+    (
+        "deps-pnpm",
+        4,
+        "2e6e2143cbfcff149a3be19e1cbf94160f1a283e42a55549d85b0dec44a1151d",
+    ),
+    (
+        "deps-yarn",
+        2,
+        "63dad5173793abc2959ab1e3f6c4d6633e39b93f4de84c5262b0401d051049f9",
+    ),
+    (
+        "deps-yarn",
+        3,
+        "aef49a8110f7076a1164ab76bd7d563f889761c83fc264ad5b0360ddf306fd87",
+    ),
+    (
+        "deps-yarn",
+        4,
+        "ae6ab537c726e05ae6040ad1173ac3b4b5b766be6d47e75422ac98266e1ee429",
     ),
 ];
 

@@ -1,0 +1,6 @@
+# Tarball, git and local-archive packages: the version field wins over the key, which names no version.
+facts = [
+  { ecosystem = "npm", name = "node-rsa", version = "1.1.1", line = 13 },
+  { ecosystem = "npm", name = "sjcl", version = "1.0.8", line = 17 },
+  { ecosystem = "npm", name = "vendored-crypto", version = "2.0.0", line = 21 },
+]

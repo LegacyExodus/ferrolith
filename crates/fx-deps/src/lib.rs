@@ -9,6 +9,8 @@
 //! | Extractor | Files | Reads |
 //! |---|---|---|
 //! | [`NpmLock`] (`deps-npm`) | `package-lock.json`, `npm-shrinkwrap.json` | v2 and v3: the `node_modules/` keys of `packages`; v1: the nested `dependencies` |
+//! | [`PnpmLock`] (`deps-pnpm`) | `pnpm-lock.yaml` | every `packages` key, in every YAML document |
+//! | [`YarnLock`] (`deps-yarn`) | `yarn.lock` | v1 and Berry: every entry not from a local folder or workspace |
 //! | [`CargoLock`] (`deps-cargo`) | `Cargo.lock` | every `[[package]]` with a `source` |
 //! | [`GoMod`] (`deps-go`) | `go.mod` | every `require`, through its `replace` |
 //! | [`PoetryLock`] (`deps-poetry`) | `poetry.lock` | every `[[package]]` not from a directory |
@@ -49,16 +51,21 @@ mod go;
 mod json;
 mod npm;
 mod pipfile;
+mod pnpm;
 mod python;
 pub mod readiness;
 mod requirements;
+mod yaml;
+mod yarn;
 
 pub use cargo::CargoLock;
 pub use go::GoMod;
 pub use npm::NpmLock;
 pub use pipfile::PipfileLock;
+pub use pnpm::PnpmLock;
 pub use python::{PoetryLock, PylockToml, UvLock};
 pub use requirements::Requirements;
+pub use yarn::YarnLock;
 
 use fx_core::Extractor;
 
@@ -72,6 +79,8 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &PylockToml,
     &PipfileLock,
     &Requirements,
+    &PnpmLock,
+    &YarnLock,
 ];
 
 /// The deepest bracket or dotted-key nesting a lockfile may have, whatever

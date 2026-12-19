@@ -1,0 +1,2 @@
+# A link, a file: folder (directory resolution) and a runtime (the Node.js binary) are not npm dependencies.
+facts = []
