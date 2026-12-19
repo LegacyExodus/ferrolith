@@ -21,7 +21,7 @@ Last updated 2026-12-13. Every PR that changes what the engine can do, or where 
 
 | Part | Crate | On `main` | Run on real repositories |
 |---|---|---|---|
-| The shared contract: ids, facts, findings, schemas | `fx-core` | Yes, schema 1.4 | Does not apply |
+| The shared contract: ids, facts, findings, schemas | `fx-core` | Yes, schema 1.5 | Does not apply |
 | Windows file IDs from the folder listing: the one audited `unsafe` call ([ADR-0011](docs/adr/0011-one-audited-unsafe-call.md), A-65) | `fx-winfs` | Yes | Through `fx-intake`, in the A-65 Node.js run |
 | Intake: walk, path classes, budgets, skip ledger | `fx-intake` | Yes | Yes: the 26-repository corpus, a local run ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)). Test-fixture folders such as `vectors/` and `test-ca/` are classed as production (Q-E36) |
 | Pipeline: workers, sorted runs, merge; the same bytes for any thread count | `fx-pipeline` | Yes | Yes: with the lockfile extractors (A-06), then with every merged extractor (A-32 and A-38) |

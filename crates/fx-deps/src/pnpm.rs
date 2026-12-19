@@ -35,7 +35,8 @@ impl Extractor for PnpmLock {
     fn version(&self) -> u32 {
         // 3: the #99 review (names with `_`, `_` peers in 6.0).
         // 4: schema 1.4.
-        4
+        // 5: schema 1.5 (B-02f).
+        5
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {

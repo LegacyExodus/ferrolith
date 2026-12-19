@@ -25,7 +25,7 @@ impl Extractor for CargoLock {
     }
 
     fn version(&self) -> u32 {
-        3
+        4
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {

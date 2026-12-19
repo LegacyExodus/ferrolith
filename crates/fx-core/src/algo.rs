@@ -94,6 +94,10 @@ pub const ALGORITHMS: &[Algorithm] = &[
     alg("ml-kem-1024", "ml-kem", &[Ke], false),
     alg("ml-kem-512", "ml-kem", &[Ke], false),
     alg("ml-kem-768", "ml-kem", &[Ke], false),
+    // RFC 10042 §2.3 (Informational, August 2026): PQ/T hybrid key exchange for SSH (B-02f).
+    alg("mlkem1024nistp384-sha384", "hybrid-kem", &[Ke], false),
+    alg("mlkem768nistp256-sha256", "hybrid-kem", &[Ke], false),
+    alg("mlkem768x25519-sha256", "hybrid-kem", &[Ke], false),
     // No encryption: the NULL "cipher" of a suite that only authenticates
     // (TLS 1.3 integrity-only suites, RFC 9150; schema 1.2, for QUEUE A-61).
     alg("null-cipher", "null-cipher", &[Sym], false),
@@ -213,6 +217,9 @@ mod tests {
             "slh-dsa-sha2-128s",
             "lms",
             "x25519mlkem768",
+            "mlkem768x25519-sha256",
+            "mlkem768nistp256-sha256",
+            "mlkem1024nistp384-sha384",
             "aes-256",
             "sha-384",
             "hmac",

@@ -1,5 +1,6 @@
 facts = [
-  { reason = "unsupported-syntax", role = "key-establishment", symbol = "KexAlgorithms", name = "mlkem768x25519-sha256", position = 1, line = 3 },
+  { algorithm = "mlkem768x25519-sha256", symbol = "KexAlgorithms", name = "mlkem768x25519-sha256", position = 1, line = 3 },
+  { algorithm = "sha-256", symbol = "KexAlgorithms", name = "mlkem768x25519-sha256", position = 1, line = 3 },
   { reason = "unsupported-syntax", role = "key-establishment", symbol = "KexAlgorithms", name = "sntrup761x25519-sha512", position = 2, line = 3 },
   { algorithm = "x25519", symbol = "KexAlgorithms", name = "curve25519-sha256", position = 3, line = 3 },
   { algorithm = "sha-256", symbol = "KexAlgorithms", name = "curve25519-sha256", position = 3, line = 3 },

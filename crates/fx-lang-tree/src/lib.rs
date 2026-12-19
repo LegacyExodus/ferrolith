@@ -133,7 +133,8 @@ impl Extractor for JavaSource {
 
     fn version(&self) -> u32 {
         // Counting starts at 2 (A-64).
-        2
+        // 3: schema 1.5 (B-02f).
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {
@@ -154,7 +155,8 @@ impl Extractor for PythonSource {
 
     fn version(&self) -> u32 {
         // Counting starts at 2 (A-64).
-        2
+        // 3: schema 1.5 (B-02f).
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {
@@ -175,7 +177,8 @@ impl Extractor for GoSource {
 
     fn version(&self) -> u32 {
         // Counting starts at 2 (A-64).
-        2
+        // 3: schema 1.5 (B-02f).
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {

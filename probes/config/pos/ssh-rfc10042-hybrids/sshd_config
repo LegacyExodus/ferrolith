@@ -1,0 +1,5 @@
+# RFC 10042 §2.3 post-quantum/traditional hybrid SSH key exchanges:
+# mlkem768x25519-sha256 (§2.3.3, OpenSSH kex.h:60),
+# mlkem768nistp256-sha256 (§2.3.1, OpenSSH kex.h:61),
+# mlkem1024nistp384-sha384 (§2.3.2, RFC 10042 only).
+KexAlgorithms mlkem768x25519-sha256,mlkem768nistp256-sha256,mlkem1024nistp384-sha384

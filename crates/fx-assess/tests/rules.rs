@@ -1306,6 +1306,22 @@ fn only_rfc_10024_hybrids_are_compliant() {
         UsageContext::Ssh,
     );
     none(&run(&prod(vec![ssh])), rule);
+    for id in [
+        "mlkem768nistp256-sha256",
+        "mlkem1024nistp384-sha384",
+        "mlkem768x25519-sha256",
+    ] {
+        let ssh_hybrid = d(use_(id, Role::KeyEstablishment, &[]), UsageContext::Ssh);
+        let facts = prod(vec![ssh_hybrid]);
+        assert!(
+            run(&facts).findings.is_empty(),
+            "builtin packs (NSA+NIST) must not flag RFC 10042 SSH hybrid {id} at {AS_OF}"
+        );
+        assert!(
+            run_with(&facts, &nsa(), "2036-01-01").findings.is_empty(),
+            "builtin packs (NSA+NIST) must not flag RFC 10042 SSH hybrid {id} after 2035"
+        );
+    }
 }
 
 // ---- dates, merging, order ----
