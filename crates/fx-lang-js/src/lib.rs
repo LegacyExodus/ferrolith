@@ -61,13 +61,14 @@ pub const MAX_OPENERS: usize = 8_000;
 pub const STACK_PER_BYTE: u64 = if cfg!(debug_assertions) { 6_144 } else { 1_536 };
 
 /// Stack per opening bracket, for bracketed nesting: 2.1 times the worst
-/// measured per level in release builds (1,445, `ts-tuple-open`). Debug
+/// measured per level in release builds (1,459, `ts-tuple-open`). Debug
 /// builds: 40 KiB, twice the most a debug level can cost (under 19 KiB:
 /// 1,000 levels passed on 19 MB).
 pub const STACK_PER_OPENER: u64 = if cfg!(debug_assertions) { 40 << 10 } else { 3_072 };
 
-/// Stack for what does not grow with the file.
-pub const BASE_STACK: u64 = if cfg!(debug_assertions) { 4 << 20 } else { 1 << 20 };
+/// Stack for what does not grow with the file, so a small file never gets
+/// too little (the #94 review).
+pub const BASE_STACK: u64 = if cfg!(debug_assertions) { 16 << 20 } else { 4 << 20 };
 
 /// The extractor.
 #[derive(Debug)]
