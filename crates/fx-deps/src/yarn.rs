@@ -34,7 +34,8 @@ impl Extractor for YarnLock {
     }
 
     fn version(&self) -> u32 {
-        2
+        // 3: the #99 review (an alias with no range, trimmed blanks).
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {
@@ -179,7 +180,8 @@ fn v1(
             if let Some(done) = entry.take() {
                 v1_entry(sink, whole, done, steps)?;
             }
-            let header = content.strip_suffix(':').ok_or(bad.clone())?;
+            // yarn 1 trims each line (`parse.js`); hand edits leave blanks (#99 review).
+            let header = content.trim_end().strip_suffix(':').ok_or(bad.clone())?;
             entry = Some(Entry {
                 header,
                 specs: specifiers(header).ok_or(bad)?,
@@ -187,7 +189,7 @@ fn v1(
             });
         } else if indent == 2 {
             let current = entry.as_mut().ok_or(bad.clone())?;
-            if let Some(value) = content.strip_prefix("version ") {
+            if let Some(value) = content.strip_prefix("version ").map(str::trim_start) {
                 if current.version.is_some() {
                     return Err(bad);
                 }
@@ -224,8 +226,13 @@ fn v1_entry(sink: &mut FactSink<'_>, whole: &str, e: Entry<'_>, steps: &Steps) -
                 step: steps.alias.clone(),
                 range: Some(header),
             });
-            // `npm:real@^1`, or `npm:^1` for the same name.
-            split_at_version(alias).map_or(spec_name, |(n, _)| n)
+            // `npm:real@^1`; `npm:real` with no range (the #99 review); or
+            // `npm:^1` for the same name.
+            match split_at_version(alias) {
+                Some((n, _)) => n,
+                None if is_npm_name(alias) => alias,
+                None => spec_name,
+            }
         }
         None => spec_name,
     };

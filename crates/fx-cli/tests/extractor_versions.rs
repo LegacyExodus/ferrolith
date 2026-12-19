@@ -89,9 +89,19 @@ const PINS: &[(&str, u32, &str)] = &[
         "12db65ea69b5d2efc14b684256a55dbda708d92c1e3812807d7a969fc5882bba",
     ),
     (
+        "deps-pnpm",
+        3,
+        "b2ba11a8856d8a3db004cba6dfc3e534cfbb70f35e5f6e685edce90bc57cf6a1",
+    ),
+    (
         "deps-yarn",
         2,
         "63dad5173793abc2959ab1e3f6c4d6633e39b93f4de84c5262b0401d051049f9",
+    ),
+    (
+        "deps-yarn",
+        3,
+        "aef49a8110f7076a1164ab76bd7d563f889761c83fc264ad5b0360ddf306fd87",
     ),
 ];
 

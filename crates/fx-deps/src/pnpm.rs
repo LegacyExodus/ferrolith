@@ -33,7 +33,8 @@ impl Extractor for PnpmLock {
     }
 
     fn version(&self) -> u32 {
-        2
+        // 3: the #99 review (names with `_`, `_` peers in 6.0).
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {
@@ -162,14 +163,30 @@ fn read(
 fn split_key(format: Format, key: &str) -> Option<(&str, &str)> {
     match format {
         Format::Slash => {
+            // The name first, from the left: one segment, or two when scoped.
+            // Names and scopes may hold `_` (the #99 review).
             let path = key.strip_prefix('/')?;
-            let path = path.split('_').next()?;
-            let (name, version) = path.rsplit_once('/')?;
-            (!version.is_empty()).then_some((name, version))
+            let cut = if path.starts_with('@') {
+                path.match_indices('/').nth(1)?.0
+            } else {
+                path.find('/')?
+            };
+            let (name, rest) = path.split_at(cut);
+            // Peers follow the version after `_`, or after `/` in older 5.x
+            // files (the #99 review; not seen in the corpus).
+            let version = rest.strip_prefix('/')?.split(['_', '/']).next()?;
+            (!name.is_empty() && !version.is_empty()).then_some((name, version))
         }
         Format::At => {
             let (name, rest) = split_at_version(key.strip_prefix('/').unwrap_or(key))?;
-            let version = rest.split('(').next()?;
+            // Peers and a patch hash follow `(` (pnpm 8.1 on) or `_` (pnpm
+            // 8.0, also lockfile 6.0; the #99 review). SemVer has no `_`; a
+            // URL or other protocol keeps its own.
+            let version = if rest.contains(':') {
+                rest.split('(').next()?
+            } else {
+                rest.split(['(', '_']).next()?
+            };
             (!version.is_empty()).then_some((name, version))
         }
     }
@@ -199,6 +216,14 @@ mod tests {
         assert_eq!(s("/@s/a/1.0.0"), Some(("@s/a", "1.0.0")));
         assert_eq!(s("/a/1.0.0_react@18.0.0+@types+react@18.0.1"), Some(("a", "1.0.0")));
         assert_eq!(s("/a/"), None);
+        // The #99 review: `_` in names and scopes; older `/` peers.
+        assert_eq!(s("/my_pkg/1.2.3"), Some(("my_pkg", "1.2.3")));
+        assert_eq!(s("/@my_org/pkg/1.2.3"), Some(("@my_org/pkg", "1.2.3")));
+        assert_eq!(s("/@scope/my_pkg/1.2.3"), Some(("@scope/my_pkg", "1.2.3")));
+        assert_eq!(s("/lodash_es/4.17.21_react@18.0.0"), Some(("lodash_es", "4.17.21")));
+        assert_eq!(s("/react-dom/17.0.2/react@17.0.2"), Some(("react-dom", "17.0.2")));
+        assert_eq!(s("/@s/a/1.0.0/@types+react@18.0.1"), Some(("@s/a", "1.0.0")));
+        assert_eq!(s("/@s/1.0.0"), None, "a scope alone");
         assert_eq!(s("github.com/o/r/abc"), None);
         let a = |k| split_key(Format::At, k);
         assert_eq!(a("/a@1.0.0"), Some(("a", "1.0.0")));
@@ -206,6 +231,10 @@ mod tests {
         assert_eq!(a("a@1.0.0"), Some(("a", "1.0.0")));
         assert_eq!(a("@s/a@1.0.0(patch_hash=abc)"), Some(("@s/a", "1.0.0")));
         assert_eq!(a("a@https://x.test/a.tgz"), Some(("a", "https://x.test/a.tgz")));
+        // The #99 review: pnpm 8.0 wrote `_` peers and patch hashes.
+        assert_eq!(a("/jose@4.15.0_patch_hash=abc123"), Some(("jose", "4.15.0")));
+        assert_eq!(a("/a@1.0.0_react@18.0.0"), Some(("a", "1.0.0")));
+        assert_eq!(a("a@https://x.test/a_b.tgz"), Some(("a", "https://x.test/a_b.tgz")));
         assert_eq!(a("@s/a"), None);
         assert_eq!(a("a@(react@1.0.0)"), None);
     }

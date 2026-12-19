@@ -1,0 +1,16 @@
+lockfileVersion: 5.4
+
+specifiers:
+  '@my_org/my_pkg': ^1.2.3
+  lodash_es: ^4.17.21
+
+dependencies:
+  '@my_org/my_pkg': 1.2.3
+  lodash_es: 4.17.21_react@17.0.2
+
+packages:
+
+  /@my_org/my_pkg/1.2.3:
+    resolution: {integrity: sha512-AAAA}
+  /lodash_es/4.17.21_react@17.0.2:
+    resolution: {integrity: sha512-AAAA}

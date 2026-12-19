@@ -65,6 +65,7 @@ A byte order mark is skipped, as the package managers skip it. A CRLF checkout g
 
 - **Maven and Gradle lockfiles:** QUEUE B-04d.
 - **Lockfile entries no install reaches.** A lockfile may keep entries its `package.json` no longer asks for; they are reported as written. `bun pm migrate`, which resolves from `package.json`, drops 26 such entries in the two larger yarn files measured below.
+- **pnpm 5.x and 6.x keys with a registry host** (`registry.npmjs.org/jose/4.15.0`, `npm.pkg.github.com/@scope/pkg@1.0.0`) and no `name` and `version` fields: the file is listed malformed (the #99 review). Not seen in the corpus.
 - **pnpm runtimes** (`node@runtime:22.11.0`): the Node.js, Deno or Bun binary pnpm installs. It is not an npm package, so it gives no fact; a runtime fact would need its own ecosystem in the contract.
 - **A pin without a version** (Q-E11): a pnpm package keyed by a URL or another protocol with no `version` field (pnpm writes one), a Pipfile `git` or `file` entry without one, a PEP 751 package without one, a uv `git`, `url` or `path` package without one, and a requirements `name @ url` line. The contract needs a version, so these are skipped.
 - **Requirements files under other names.** A file pulled in by `-r` or `-c` with a name outside the patterns above (`base.txt`, `constraints.txt`) is not read; includes are not followed.

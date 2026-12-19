@@ -1176,6 +1176,16 @@ fn yarn_v1_spans_are_the_entry_header() {
     );
 }
 
+/// The #99 review: blanks a hand edit leaves, which yarn 1 trims.
+#[test]
+fn yarn_v1_hand_edited_blanks_are_read() {
+    let raw = "# yarn lockfile v1\n\njose@^5.0.0:  \n  version   \"5.9.6\"\n";
+    assert_eq!(
+        seen(raw, &yarn(raw).expect("reads")),
+        vec![("jose".into(), "5.9.6".into(), "jose@^5.0.0".into())]
+    );
+}
+
 #[test]
 fn yarn_broken_entries_are_malformed_where_they_break() {
     for (raw, needle) in [
