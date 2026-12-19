@@ -1,0 +1,7 @@
+# OpenSSH +, -, ^ list edits, wildcards, quotes, =, comments, Match and Include.
+Include /etc/ssh/sshd_config.d/*.conf
+KexAlgorithms=+diffie-hellman-group14-sha1 # append to build default
+Ciphers = "^aes256-gcm@openssh.com,aes256-ctr"
+MACs -hmac-sha1*,hmac-md5*
+Match User legacy
+  PubkeyAcceptedAlgorithms ecdsa-sha2-*,rsa-sha2-512
