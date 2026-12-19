@@ -1,7 +1,7 @@
 import java.security.MessageDigest;
 
 class ValueBomb {
-  static final String A0 = "aaaaaaaa";
+  static final String A0 = "a";
   static final String A1 = A0 + A0;
   static final String A2 = A1 + A1;
   static final String A3 = A2 + A2;

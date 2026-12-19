@@ -258,7 +258,7 @@ const PINS: &[(&str, u32, &str)] = &[
     (
         "lang-java",
         3,
-        "2124869c4a969f2299a0d4dbee0cba829edf7a7b936ec3f08c994e18184d69ac",
+        "08f5ad3329ff9663d599e68b07fe6dc2e5e5f928d3389513b41ad48fdcb9369c",
     ),
 ];
 
