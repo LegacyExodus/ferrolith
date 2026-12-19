@@ -1,0 +1,43 @@
+[[facts]]
+setting = "min-version"
+values = ["tls1.2"]
+symbol = "tlsMinVersion"
+line = 3
+
+[[facts]]
+setting = "cipher-selector"
+values = ["TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"]
+symbol = "tlsCipherSuites"
+line = 5
+
+[[facts]]
+setting = "min-version"
+values = ["tls1.3"]
+symbol = "--tls-min-version"
+line = 17
+
+[[facts]]
+algorithm = "aes-256"
+symbol = "--tls-cipher-suites"
+name = "TLS_AES_256_GCM_SHA384"
+position = 1
+line = 18
+
+[[facts]]
+algorithm = "sha-384"
+symbol = "--tls-cipher-suites"
+name = "TLS_AES_256_GCM_SHA384"
+position = 1
+line = 18
+
+[[facts]]
+setting = "cipher-selector"
+values = ["TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"]
+symbol = "--tls-cipher-suites"
+line = 18
+
+[[facts]]
+setting = "min-version"
+values = ["tls1.2"]
+symbol = "tls-min-version"
+line = 24
