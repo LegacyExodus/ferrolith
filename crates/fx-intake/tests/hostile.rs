@@ -97,6 +97,31 @@ fn reads_raw_bytes_and_tells_binary_from_text() {
         "extractors see the LF view"
     );
     assert!(rs.is_text() && !der.is_text());
+    // DER that covers its file is binary without a 0x00 in its first 8 KiB,
+    // so a CRLF in it is never rewritten (the #98 review). A text file
+    // that merely starts with `0` stays text.
+    let mut long = vec![0x30, 0x82, 0x27, 0x14];
+    long.extend(b"\r\n".repeat(5_002));
+    let mut plain = b"0\x82 is not DER".to_vec();
+    plain.extend(b"\r\n");
+    let t = Scratch::new("whole-der");
+    t.write("bundle.p7b", &long);
+    t.write("notes.txt", &plain);
+    t.write("short.p7b", &long[..long.len() - 1]);
+    let p = plan_of(&t, Config::default());
+    let text: Vec<_> = p
+        .jobs()
+        .map(|j| j.expect("readable"))
+        .map(|j| (j.path().as_str().to_owned(), j.is_text()))
+        .collect();
+    assert_eq!(
+        text,
+        [
+            ("bundle.p7b".to_owned(), false),
+            ("notes.txt".to_owned(), true),
+            ("short.p7b".to_owned(), true)
+        ]
+    );
     assert_eq!(rs.class(), PathClass::Prod);
     assert_eq!(go.class(), PathClass::Generated, "class from the header");
     assert!(!format!("{rs:?}").contains("rsa"), "Debug never prints bytes (R13)");

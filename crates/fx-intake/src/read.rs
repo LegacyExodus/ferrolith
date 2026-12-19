@@ -10,6 +10,30 @@ use std::path::Path;
 /// How many leading bytes are searched for a NUL: one means binary.
 const SNIFF_BYTES: usize = 8 * 1024;
 
+/// Whether a file's bytes are read as text: no `0x00` in the first 8 KiB,
+/// and not DER that covers the whole file. Test harnesses that read files
+/// without a plan call this, so they sniff as a scan does.
+pub fn is_text(bytes: &[u8]) -> bool {
+    !bytes[..bytes.len().min(SNIFF_BYTES)].contains(&0) && !whole_der(bytes)
+}
+
+/// A DER SEQUENCE whose long length covers the file exactly: binary, even
+/// with no `0x00` in its first 8 KiB (a signed message with a long ASCII
+/// payload; the #98 review). Read as text, its CRLF pairs would become LF.
+/// A text file never starts `0` and then 0x81 to 0x84.
+fn whole_der(b: &[u8]) -> bool {
+    let [0x30, n @ 0x81..=0x84, rest @ ..] = b else {
+        return false;
+    };
+    let k = usize::from(n & 0x7f);
+    rest.get(..k).is_some_and(|digits| {
+        let len = digits
+            .iter()
+            .fold(0usize, |a, &d| a.saturating_mul(256).saturating_add(usize::from(d)));
+        len.checked_add(2 + k) == Some(b.len())
+    })
+}
+
 impl Plan {
     /// Reads `file`, or says why not.
     ///
@@ -43,7 +67,7 @@ impl Plan {
         if has_utf16_bom(&bytes) {
             return Err(skip(SkipReason::UnsupportedEncoding));
         }
-        let is_text = !bytes[..bytes.len().min(SNIFF_BYTES)].contains(&0);
+        let is_text = is_text(&bytes);
         let class = classify(file.path(), is_text.then_some(bytes.as_slice()));
         Ok(FileJob {
             path: file.path().clone(),

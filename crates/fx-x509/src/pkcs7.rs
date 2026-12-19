@@ -40,25 +40,33 @@ fn bad(at: usize) -> Error {
 }
 
 /// The header at `at`, within `limit`. An indefinite length is allowed for a
-/// constructed element only; tag 0 (end-of-contents) and high tag numbers
-/// (none in CMS) are refused.
+/// constructed element only. Tag 0 (end-of-contents), primitive or
+/// constructed, is refused (X.690 §8.1.5). A high tag number (`0x1f`, then
+/// up to 4 bytes) is read, since `encapContentInfo`'s content is ANY (the
+/// #98 review); its `tag` is its first byte.
 fn head(b: &[u8], at: usize, limit: usize) -> Result<Head, Error> {
     if at >= limit {
         return Err(bad(at));
     }
     let tag = *b.get(at).ok_or(bad(at))?;
-    if tag == 0 || tag & 0x1f == 0x1f {
+    if tag & 0xdf == 0 {
         return Err(bad(at));
     }
-    let first = *b.get(at + 1).ok_or(bad(at))?;
+    let mut len_at = at + 1;
+    if tag & 0x1f == 0x1f {
+        let more = b.get(len_at..limit.min(len_at + 4)).unwrap_or_default();
+        let n = more.iter().position(|&x| x & 0x80 == 0).ok_or(bad(at))?;
+        len_at += n + 1;
+    }
+    let first = *b.get(len_at).ok_or(bad(at))?;
     let (content, len) = match first {
-        0..=0x7f => (at + 2, Some(usize::from(first))),
-        0x80 if tag & 0x20 != 0 => (at + 2, None),
+        0..=0x7f => (len_at + 1, Some(usize::from(first))),
+        0x80 if tag & 0x20 != 0 => (len_at + 1, None),
         0x81..=0x84 => {
             let n = usize::from(first & 0x7f);
-            let digits = b.get(at + 2..at + 2 + n).ok_or(bad(at))?;
+            let digits = b.get(len_at + 1..len_at + 1 + n).ok_or(bad(at))?;
             let len = digits.iter().fold(0usize, |a, &d| (a << 8) | usize::from(d));
-            (at + 2 + n, Some(len))
+            (len_at + 1 + n, Some(len))
         }
         _ => return Err(bad(at)),
     };
@@ -167,8 +175,24 @@ pub(crate) fn starts_like_signed_data(bytes: &[u8]) -> bool {
         Some(&[SEQUENCE, n @ 0x81..=0x84]) => 2 + usize::from(n & 0x7f),
         _ => return false,
     };
-    let oid = bytes.get(at..at + SIGNED_DATA.len());
-    oid == Some(&SIGNED_DATA[..]) || oid == Some(&SIGNED_AND_ENVELOPED[..])
+    // The OID's length may be long in BER (`06 81 09`; the #98 review).
+    let value = match bytes.get(at..at + 2) {
+        Some(&[OID, 9]) => at + 2,
+        Some(&[OID, n @ 0x81..=0x84]) => {
+            let digits = bytes.get(at + 2..at + 2 + usize::from(n & 0x7f)).unwrap_or_default();
+            if digits
+                .iter()
+                .fold(0usize, |a, &d| a.saturating_mul(256) | usize::from(d))
+                != 9
+            {
+                return false;
+            }
+            at + 2 + digits.len()
+        }
+        _ => return false,
+    };
+    let oid = bytes.get(value..value + 9);
+    oid == Some(&SIGNED_DATA[2..]) || oid == Some(&SIGNED_AND_ENVELOPED[2..])
 }
 
 /// What a bundle holds.
@@ -184,25 +208,27 @@ pub(crate) struct Bundle {
 /// `signedData` (enveloped or plain data: no certificate list), else its
 /// certificates.
 pub(crate) fn read(b: &[u8], range: Range<usize>, budget: &mut u64) -> Result<Option<Bundle>, Error> {
+    // A read costs budget before anything is parsed (the #98 review).
+    *budget = budget.checked_sub(1).ok_or(Error::Spent(Spent))?;
     let limit = range.end.min(b.len());
     let top = head(b, range.start, limit)?;
     if top.tag != SEQUENCE {
         return Err(bad(range.start));
     }
     let mut info = Children::of(&top, limit);
-    let (at, kind, _) = info.expect(b, OID, budget)?;
-    let oid = b
-        .get(at..at + SIGNED_DATA.len())
-        .filter(|_| kind.end == Some(at + SIGNED_DATA.len()));
+    let (_, kind, _) = info.expect(b, OID, budget)?;
+    // The OID's value, whatever form its length takes (BER; the #98 review).
+    let oid = kind.end.and_then(|e| b.get(kind.content..e));
     let enveloped = match oid {
-        Some(o) if o == SIGNED_DATA => false,
-        Some(o) if o == SIGNED_AND_ENVELOPED => true,
+        Some(o) if o == &SIGNED_DATA[2..] => false,
+        Some(o) if o == &SIGNED_AND_ENVELOPED[2..] => true,
         _ => return Ok(None),
     };
+    // Each element is bounded by its parent's end (the #98 review).
     let (_, wrap, _) = info.expect(b, CONTEXT_0, budget)?;
-    let mut w = Children::of(&wrap, limit);
+    let mut w = Children::of(&wrap, info.limit);
     let (_, signed, _) = w.expect(b, SEQUENCE, budget)?;
-    let mut s = Children::of(&signed, limit);
+    let mut s = Children::of(&signed, w.limit);
     s.expect(b, INTEGER, budget)?; // version
     if enveloped {
         s.expect(b, SET, budget)?; // recipientInfos
@@ -212,7 +238,7 @@ pub(crate) fn read(b: &[u8], range: Range<usize>, budget: &mut u64) -> Result<Op
     let mut certificates = Vec::new();
     let mut next = s.next(b, budget)?;
     if let Some((_, h, _)) = next.filter(|c| c.1.tag == CONTEXT_0) {
-        let mut set = Children::of(&h, limit);
+        let mut set = Children::of(&h, s.limit);
         while let Some((at, c, end)) = set.next(b, budget)? {
             if c.tag == SEQUENCE {
                 certificates.push(at..end);
@@ -398,5 +424,38 @@ mod tests {
         assert_eq!(end_of(&b, 0, b.len(), &mut budget), Ok(b.len()));
         let mut small = 1_000;
         assert_eq!(end_of(&b, 0, b.len(), &mut small), Err(Error::Spent(Spent)));
+    }
+
+    /// The #98 review: BER that OpenSSL reads. A high tag number inside the
+    /// content (ANY), and the signedData OID with a long length, are read;
+    /// a constructed tag 0 is refused; a read costs budget before parsing.
+    #[test]
+    fn ber_forms_openssl_reads() {
+        // encapContentInfo holding [31] (9f 1f) as its content.
+        let mut sd = tlv(INTEGER, &[1]);
+        sd.extend(tlv(SET, &[]));
+        let mut encap = tlv(OID, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01]);
+        encap.extend(ber(CONTEXT_0, &[0x9f, 0x1f, 0x01, 0x41]));
+        sd.extend(ber(SEQUENCE, &encap));
+        sd.extend(tlv(CONTEXT_0, &cert(7)));
+        sd.extend(tlv(SET, &[]));
+        let mut info = SIGNED_DATA.to_vec();
+        info.extend(ber(CONTEXT_0, &ber(SEQUENCE, &sd)));
+        assert_eq!(certs_of(&ber(SEQUENCE, &info)), Ok(Some(vec![cert(7)])));
+        // A constructed tag 0 is not a tag.
+        let mut zero = SIGNED_DATA.to_vec();
+        zero.extend([0x20, 0x00]);
+        assert!(certs_of(&tlv(SEQUENCE, &zero)).is_err());
+        // `06 81 09`: the same OID, its length in long form.
+        let der = signed(Some(cert(3)), false, tlv);
+        let mut long = vec![SEQUENCE, 0x82, 0, 0, OID, 0x81, 0x09];
+        long.extend(&SIGNED_DATA[2..]);
+        long.extend(&der[2 + SIGNED_DATA.len()..]);
+        let n = u16::try_from(long.len() - 4).expect("fits").to_be_bytes();
+        long[2..4].copy_from_slice(&n);
+        assert!(starts_like_signed_data(&long));
+        assert_eq!(certs_of(&long), Ok(Some(vec![cert(3)])));
+        // The read's own cost comes first.
+        assert_eq!(read(&der, 0..der.len(), &mut 0), Err(Error::Spent(Spent)));
     }
 }
