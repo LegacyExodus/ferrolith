@@ -7,10 +7,11 @@
 //! | [`ApacheConf`] (`config-apache`) | `*.conf`, `*.conf.in`, `.htaccess` with a `mod_ssl` directive | `SSLOpenSSLConfCmd` (as above), `SSLCipherSuite TLSv1.3 …`; the rest listed or in [`apache::NOT_ALGORITHMS`] |
 //! | [`HaproxyCfg`] (`config-haproxy`) | `*.cfg`, `haproxy.cfg*` with a TLS keyword or option | `ssl-default-{bind,server}-curves` and `-ciphersuites`; `bind`/`server` `curves`, `ecdhe`, `ciphersuites`; the rest listed or in [`haproxy::NOT_ALGORITHMS`] |
 //! | [`OpensslConf`] (`config-openssl`) | `*.cnf`, `openssl.cnf*` with OpenSSL TLS/provider/include directives | `openssl_conf`/`nodejs_conf` chains, `ssl_conf`, `MinProtocol`/`MaxProtocol`/`Protocol`, `CipherString`/`Ciphersuites`, `Groups`/`Curves`/`ECDHParameters`, `SignatureAlgorithms`/`ClientSignatureAlgorithms`, `providers`, `alg_section`, `.include`; the rest listed or in [`openssl::NOT_ALGORITHMS`] |
+//! | [`SshConf`] (`config-ssh`) | `sshd_config*`, `ssh_config*`, `.ssh/config`, `ssh/config`, `sshd_config.d/*.conf`, `ssh_config.d/*.conf` | `KexAlgorithms`, `Ciphers`, `MACs`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`/`PubkeyAcceptedKeyTypes`, `CASignatureAlgorithms`, `HostbasedAcceptedAlgorithms`/`HostbasedAcceptedKeyTypes`/`HostbasedKeyTypes` (with `+`, `-`, `^` list edits and wildcards), `FingerprintHash`, `RequiredRSASize`, `Include`; the rest in [`ssh::NOT_ALGORITHMS`] |
 //!
 //! No two extractors accept one file: nginx's directives are `ssl_…`,
-//! `mod_ssl`'s `SSL…` (letters only), HAProxy reads `.cfg` files, and OpenSSL
-//! reads `.cnf` files.
+//! `mod_ssl`'s `SSL…` (letters only), HAProxy reads `.cfg` files, OpenSSL
+//! reads `.cnf` files, and OpenSSH reads `sshd_config`/`ssh_config` paths.
 //!
 //! **Facts.** A group, curve or TLS 1.3 suite is a `crypto-use` fact with its
 //! registry id, its `position` in the list (X20: the first is preferred, the
@@ -30,6 +31,7 @@ mod common;
 pub mod haproxy;
 pub mod nginx;
 pub mod openssl;
+pub mod ssh;
 mod tls;
 mod values;
 
@@ -37,8 +39,9 @@ pub use apache::ApacheConf;
 pub use haproxy::HaproxyCfg;
 pub use nginx::NginxConf;
 pub use openssl::OpensslConf;
+pub use ssh::SshConf;
 
 use fx_core::Extractor;
 
 /// Every extractor in this crate, in a fixed order.
-pub static EXTRACTORS: &[&dyn Extractor] = &[&NginxConf, &ApacheConf, &HaproxyCfg, &OpensslConf];
+pub static EXTRACTORS: &[&dyn Extractor] = &[&NginxConf, &ApacheConf, &HaproxyCfg, &OpensslConf, &SshConf];

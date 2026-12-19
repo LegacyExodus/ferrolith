@@ -787,3 +787,155 @@ proptest! {
         prop_assert_eq!(openssl(raw.as_bytes(), &LIMITS), first);
     }
 }
+
+// ---------- OpenSSH (B-02c) ----------
+
+fn ssh(raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
+    let path = RelPath::new("sshd_config").expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    let mut sink = FactSink::new(&file);
+    let out = fx_config::SshConf
+        .extract(&mut sink, limits)
+        .and_then(|()| sink.finish().map_err(ExtractError::from));
+    checked("sshd_config", out)
+}
+
+#[test]
+fn ssh_budgets_bom_quotes_dedup_and_list_edits() {
+    // BOM on line 1 does not break line numbering, and facts carry UsageContext::Ssh.
+    let bom = b"\xef\xbb\xbfCiphers aes256-gcm@openssh.com\n";
+    let bf = ssh(bom, &LIMITS).expect("BOM parses");
+    assert_eq!(bf.len(), 1);
+    assert_eq!(bf[0].span.lines.map(|l| l.start.line), Some(1));
+    assert_eq!(bf[0].context.value, Some(fx_core::UsageContext::Ssh));
+    assert_eq!(algo_of(&bf[0]), Some("aes-256"));
+    // Mode parameter is populated for ciphers with a mode.
+    if let fx_core::Payload::CryptoUse(c) = &bf[0].payload {
+        let mode = c
+            .params
+            .iter()
+            .find(|(k, _)| k.as_str() == "mode")
+            .and_then(|(_, v)| match &v.value {
+                Some(fx_core::ParamValue::Text(t)) => Some(t.as_str()),
+                _ => None,
+            });
+        assert_eq!(mode, Some("gcm"));
+    }
+
+    // Byte budget.
+    assert_eq!(
+        ssh(bom, &Limits { max_bytes: 8, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Bytes))
+    );
+
+    // Node budget stops on long comma-separated algorithm lists and on many lines.
+    let long_list = b"Ciphers aes128-ctr,aes192-ctr,aes256-ctr,3des-cbc,none\n";
+    assert_eq!(
+        ssh(long_list, &Limits { max_nodes: 3, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+    let many_includes = b"Include a.conf b.conf c.conf d.conf\n";
+    assert_eq!(
+        ssh(many_includes, &Limits { max_nodes: 3, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+    assert_eq!(ssh(many_includes, &LIMITS).expect("includes").len(), 4);
+
+    // Unclosed quote and invalid UTF-8 return Malformed.
+    assert_eq!(
+        ssh(b"Ciphers \"aes256-ctr\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 8 })
+    );
+    assert_eq!(
+        ssh(b"Ciphers 'aes256-ctr\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 8 })
+    );
+    assert_eq!(ssh(b"Ciphers \xff\n", &LIMITS), Err(ExtractError::Malformed { at: 8 }));
+
+    // Case-sensitive deduplication and case-sensitive wire algorithm names.
+    let dedup = ssh(b"Ciphers aes256-ctr,aes256-ctr,AES256-CTR\n", &LIMITS).expect("dedup");
+    assert_eq!(dedup.len(), 2, "duplicate collapsed, uppercase unresolved");
+    assert!(dedup.iter().any(|f| algo_of(f) == Some("aes-256")));
+    assert!(
+        dedup
+            .iter()
+            .any(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+
+    // `-list` never emits removed weak algorithms as used.
+    let minus = ssh(b"MACs -hmac-sha1,hmac-md5*\n", &LIMITS).expect("minus");
+    assert_eq!(minus.len(), 1);
+    assert_eq!(
+        unresolved_of(&minus[0]),
+        Some(fx_core::UnresolvedReason::ConfigIndirection)
+    );
+    assert!(minus.iter().all(|f| algo_of(f).is_none()));
+
+    // Binary files named sshd_config are refused by accepts.
+    let bin_path = RelPath::new("sshd_config").expect("path");
+    assert!(!fx_config::SshConf.accepts(&FileInput::binary(
+        &bin_path,
+        PathClass::Prod,
+        b"\x00Ciphers aes256-ctr\n"
+    )));
+
+    // Comment lines do not spend max_nodes.
+    let mut commented = "# comment line\n".repeat(10);
+    commented.push_str("Ciphers aes256-ctr\n");
+    assert_eq!(
+        ssh(commented.as_bytes(), &Limits { max_nodes: 2, ..LIMITS })
+            .expect("comments do not spend budget")
+            .len(),
+        1
+    );
+
+    // Negated entries (including negated wildcards), empty prefixes, missing arguments, and bare commas are listed unsupported-syntax.
+    for bad in [
+        &b"KexAlgorithms !curve25519-sha256\n"[..],
+        &b"KexAlgorithms !ecdh-*\n"[..],
+        &b"Ciphers +\n"[..],
+        &b"Ciphers -\n"[..],
+        &b"Ciphers ^\n"[..],
+        &b"Ciphers\n"[..],
+        &b"Ciphers ,\n"[..],
+        &b"FingerprintHash\n"[..],
+        &b"FingerprintHash blake99\n"[..],
+        &b"RequiredRSASize\n"[..],
+        &b"Cipher 3des\n"[..],
+    ] {
+        let f = ssh(bad, &LIMITS).expect("listed, not crash");
+        assert_eq!(f.len(), 1, "{:?}", std::str::from_utf8(bad));
+        assert_eq!(
+            unresolved_of(&f[0]),
+            Some(fx_core::UnresolvedReason::UnsupportedSyntax),
+            "{:?}",
+            std::str::from_utf8(bad)
+        );
+    }
+
+    // Drop-in path `etc/ssh/sshd_config.d/99-hardening.conf` is accepted by SshConf only.
+    let dropin = RelPath::new("etc/ssh/sshd_config.d/99-hardening.conf").expect("path");
+    let dropin_bytes = b"KexAlgorithms curve25519-sha256\n";
+    let fi = FileInput::text(&dropin, PathClass::Prod, dropin_bytes);
+    let acceptors: Vec<_> = fx_config::EXTRACTORS
+        .iter()
+        .filter(|x| x.accepts(&fi))
+        .map(|x| x.id())
+        .collect();
+    assert_eq!(acceptors.len(), 1);
+    assert_eq!(acceptors[0].as_str(), "config-ssh");
+}
+
+proptest! {
+    #[test]
+    fn ssh_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = ssh(&raw, &LIMITS);
+        prop_assert_eq!(ssh(&raw, &LIMITS), first);
+    }
+
+    #[test]
+    fn ssh_structural_noise_never_panics(raw in "[=,+#^!*?\"'\\\\ \\t\\n\\r-a-zA-Z0-9_@.-]{0,200}") {
+        let first = ssh(raw.as_bytes(), &LIMITS);
+        prop_assert_eq!(ssh(raw.as_bytes(), &LIMITS), first);
+    }
+}

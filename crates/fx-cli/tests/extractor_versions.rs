@@ -43,6 +43,11 @@ const PINS: &[(&str, u32, &str)] = &[
         "99aafd6d2206fc46ebc2058f85f6eef56ed7b3addf49f796b0cebd16c16a91f5",
     ),
     (
+        "config-ssh",
+        2,
+        "0173c3b11fd3dacf672dd9c4bf4ae538145e87b61a5715ecc2780d44dae2e66f",
+    ),
+    (
         "deps-cargo",
         2,
         "3e3a5d3c20f3bed61571a6d4712dbbce048a4eec1b549a9a1d49bd64c2b26f72",
