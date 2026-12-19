@@ -654,15 +654,89 @@ fn openssl_budgets_bom_and_broken_text() {
         Err(ExtractError::LimitExceeded(LimitKind::Bytes))
     );
 
-    // Malformed syntax: missing `]`, missing `=`, unclosed quote, unclosed `${`, bad `.pragma`.
+    // Per-file decoded-bytes bomb: each individual value stays under 65,536 bytes
+    // (32 KiB), but referencing it across many lines exceeds `limits.max_bytes`
+    // (PR #95 finding 1).
+    let mut wide_bomb = String::from("a0 = xxxxxxxx\n");
+    for n in 1..=12 {
+        wide_bomb.push_str(&format!("a{n} = $a{prev}$a{prev}\n", prev = n - 1));
+    }
+    for k in 0..200 {
+        wide_bomb.push_str(&format!("b{k} = $a12\n"));
+    }
+    assert!(wide_bomb.len() < 4_096, "small raw file");
+    assert_eq!(
+        openssl(wide_bomb.as_bytes(), &LIMITS),
+        Err(ExtractError::LimitExceeded(LimitKind::Bytes)),
+        "total decoded bytes capped at limits.max_bytes"
+    );
+
+    // Latin-1 (non-UTF-8) comment is accepted and extracted, matching OpenSSL's
+    // byte-oriented reader (PR #95 finding 3).
+    let mut latin1 = b"# Copyright J\xf6rg\n".to_vec();
+    latin1.extend_from_slice(
+        b"openssl_conf = init\n[init]\nssl_conf = ssl\n[ssl]\nsystem_default = def\n[def]\nCiphersuites = TLS_AES_128_GCM_SHA256\n",
+    );
+    assert!(
+        fx_config::OpensslConf.accepts(&FileInput::text(&p, PathClass::Prod, &latin1)),
+        "non-UTF-8 .cnf must not be silently skipped"
+    );
+    let lf = openssl(&latin1, &LIMITS).expect("Latin-1 comment parses");
+    assert_eq!(lf.len(), 2);
+    assert!(lf.iter().any(|f| algo_of(f) == Some("aes-128")));
+    assert!(lf.iter().any(|f| algo_of(f) == Some("sha-256")));
+
+    // Unclosed quote reads to end of line, matching OpenSSL `str_copy`
+    // (`crypto/conf/conf_def.c:651-664`, PR #95 finding 4).
+    let unclosed = b"openssl_conf = init\n[init]\nssl_conf = ssl\n[ssl]\nsystem_default = def\n[def]\nCiphersuites = \"TLS_AES_128_GCM_SHA256\n";
+    let uf = openssl(unclosed, &LIMITS).expect("unclosed quote reads to EOL");
+    assert_eq!(uf.len(), 2);
+    assert!(uf.iter().any(|f| algo_of(f) == Some("aes-128")));
+
+    // Duplicate exact key in one section replaces the earlier entry and moves
+    // to the end (`_CONF_add_string`, `crypto/conf/conf_api.c:62-67`).
+    let dup = b"openssl_conf = init\n[init]\nssl_conf = ssl\n[ssl]\nsystem_default = def\n[def]\nMinProtocol = TLSv1.0\nMinProtocol = TLSv1.3\n";
+    let dupf = openssl(dup, &LIMITS).expect("duplicate key overwrites");
+    assert_eq!(dupf.len(), 1, "overwritten key must not emit its old value");
+    assert_eq!(
+        setting_of(&dupf[0]),
+        Some((fx_core::Setting::MinVersion, vec![fx_core::ProtocolVersion::Tls13]))
+    );
+
+    // Dotted module name `ssl_conf.x = ssl` (`module_find`, `conf_mod.c:362-379`,
+    // PR #95 finding 5).
+    let dotted = b"openssl_conf = init\n[init]\nssl_conf.x = ssl\n[ssl]\nsystem_default = def\n[def]\nCiphersuites = TLS_AES_128_GCM_SHA256\n";
+    assert!(fx_config::OpensslConf.accepts(&FileInput::text(&p, PathClass::Prod, dotted)));
+    let df = openssl(dotted, &LIMITS).expect("dotted module name parses");
+    assert_eq!(df.len(), 2);
+    assert!(df.iter().any(|f| algo_of(f) == Some("aes-128")));
+
+    // `ECDSA+SHA256` / `ecdsa_secp256r1_sha256` binds P-256 in TLS 1.3 only
+    // (RFC 8446 §4.2.3 vs RFC 8422): Inferred when TLS 1.2 is not excluded,
+    // Proven when MinProtocol = TLSv1.3 (PR #95 finding 6).
+    let sig_12 = b"openssl_conf = init\n[init]\nssl_conf = ssl\n[ssl]\nsystem_default = def\n[def]\nSignatureAlgorithms = ECDSA+SHA256\n";
+    let f12 = openssl(sig_12, &LIMITS).expect("sigalgs without TLS 1.3 bound");
+    let ec12 = f12
+        .iter()
+        .find(|f| algo_of(f) == Some("ecdsa-p256"))
+        .expect("ecdsa-p256");
+    let h12 = f12.iter().find(|f| algo_of(f) == Some("sha-256")).expect("sha-256");
+    assert_eq!(ec12.confidence, fx_core::Confidence::Inferred);
+    assert_eq!(h12.confidence, fx_core::Confidence::Proven);
+
+    let sig_13 = b"openssl_conf = init\n[init]\nssl_conf = ssl\n[ssl]\nsystem_default = def\n[def]\nMinProtocol = TLSv1.3\nSignatureAlgorithms = ECDSA+SHA256\n";
+    let f13 = openssl(sig_13, &LIMITS).expect("sigalgs with MinProtocol = TLSv1.3");
+    let ec13 = f13
+        .iter()
+        .find(|f| algo_of(f) == Some("ecdsa-p256"))
+        .expect("ecdsa-p256");
+    assert_eq!(ec13.confidence, fx_core::Confidence::Proven);
+
+    // Malformed syntax: missing `]`, missing `=`, unclosed `${`, bad `.pragma`.
     assert_eq!(openssl(b"[unclosed\n", &LIMITS), Err(ExtractError::Malformed { at: 0 }));
     assert_eq!(
         openssl(b"no_equals_here\n", &LIMITS),
         Err(ExtractError::Malformed { at: 14 })
-    );
-    assert_eq!(
-        openssl(b"k = \"unclosed\n", &LIMITS),
-        Err(ExtractError::Malformed { at: 4 })
     );
     assert_eq!(
         openssl(b"k = ${unclosed\n", &LIMITS),
@@ -671,6 +745,32 @@ fn openssl_budgets_bom_and_broken_text() {
     assert_eq!(
         openssl(b".pragma dollarid:maybe\n", &LIMITS),
         Err(ExtractError::Malformed { at: 8 })
+    );
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a complexity test times the reader; the engine never reads a clock (D4)"
+)]
+fn openssl_many_keys_in_one_section_is_not_quadratic() {
+    // 512 KiB of unique keys in one section must finish in n-log-n time, not
+    // quadratic (PR #95 finding 2).
+    let mut many_keys = String::with_capacity(550_000);
+    for k in 0..48_663 {
+        many_keys.push_str(&format!("k{k} = x\n"));
+    }
+    let started = std::time::Instant::now();
+    let many_limits = Limits {
+        max_bytes: 1 << 20,
+        max_depth: 64,
+        max_nodes: 100_000,
+    };
+    assert_eq!(openssl(many_keys.as_bytes(), &many_limits).map(|f| f.len()), Ok(0));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "48,663 keys in one section took {:?}",
+        started.elapsed()
     );
 }
 

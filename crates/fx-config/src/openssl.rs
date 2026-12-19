@@ -16,18 +16,23 @@
 //!   `ssl/ssl_conf.c:240-376, 763-846, 950`;
 //! - `SignatureAlgorithms` / `ClientSignatureAlgorithms`:
 //!   `ssl/t1_lib.c:2141-2283, 3902-4024` and `providers/common/capabilities.c:342-365`;
-//! - providers (`providers` -> `[provider_sect]` -> `activate`, `identity`):
-//!   `crypto/provider_conf.c:59-66, 276-402` and `crypto/conf/conf_mod.c:732-757`
-//!   (`ossl_conf_parse_bool`).
+//! - providers (`providers` -> `[provider_sect]` -> `activate`, `identity`) and
+//!   dotted module names (`module_find`):
+//!   `crypto/provider_conf.c:59-66, 276-402` and `crypto/conf/conf_mod.c:362-379,
+//!   732-757` (`ossl_conf_parse_bool`).
 //!
 //! Includes are never followed and process environment variables (`$ENV::*`)
 //! are never read (ADR-0004, R11, D6): both emit `config-indirection` facts
 //! so nothing is silently dropped (R2).
 
-use crate::common::{Draft, limited_text, offset};
-use crate::values::{Token, bound, charge_values, groups, protocol_command, reason, selector, sigalgs, suites};
+use crate::common::{Draft, offset};
+use crate::tls;
+use crate::values::{
+    Token, bound, charge_values, groups, parse_protocol_command, protocol_command, reason, selector, sigalgs, suites,
+};
 use fx_core::{
-    ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, Setting, UnresolvedReason,
+    ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, ProtocolVersion, Setting,
+    UnresolvedReason,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,6 +92,16 @@ const SSL_ALGO_COMMANDS: &[&str] = &[
 fn skip_dot(name: &str) -> &str {
     match name.split_once('.') {
         Some((_, rest)) => rest,
+        None => name,
+    }
+}
+
+/// Strips a trailing `.suffix` at the last `.`, as OpenSSL's `module_find`
+/// does (`crypto/conf/conf_mod.c:362-379` at `fc9cc24`), so `ssl_conf.x`
+/// runs the `ssl_conf` module.
+fn module_base(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((base, _)) => base,
         None => name,
     }
 }
@@ -153,45 +168,71 @@ fn is_not_algorithm(cmd: &str) -> bool {
     NOT_ALGORITHMS.iter().any(|k| cmd.eq_ignore_ascii_case(k))
 }
 
-/// True when `line` (after leading whitespace) starts with `.include` or
-/// `.pragma` followed by whitespace or `=` (`conf_def.c:392, 436`).
-fn has_dot_directive(trimmed: &str, keyword: &str) -> bool {
+/// True when `trimmed` (after leading ASCII whitespace) starts with `.include`
+/// or `.pragma` followed by ASCII whitespace or `=` (`conf_def.c:392, 436`).
+fn has_dot_directive(trimmed: &[u8], keyword: &[u8]) -> bool {
     let Some(rest) = trimmed.strip_prefix(keyword) else {
         return false;
     };
-    rest.as_bytes().first().copied().is_some_and(|b| is_ws(b) || b == b'=')
+    rest.first().copied().is_some_and(|b| is_ws(b) || b == b'=')
 }
 
-/// Zero-allocation line scan for `accepts`: checks for `.include`, `.pragma`,
+fn trim_ascii_ws(mut b: &[u8]) -> &[u8] {
+    while let Some(&first) = b.first() {
+        if is_ws(first) {
+            b = &b[1..];
+        } else {
+            break;
+        }
+    }
+    while let Some(&last) = b.last() {
+        if is_ws(last) {
+            b = &b[..b.len() - 1];
+        } else {
+            break;
+        }
+    }
+    b
+}
+
+/// Zero-allocation byte scan for `accepts`: checks for `.include`, `.pragma`,
 /// OpenSSL root/module keys (`openssl_conf`, `nodejs_conf`, `ssl_conf`,
-/// `providers`, `alg_section`, `default_properties`, `fips_mode`, `activate`),
-/// or any `SSL_CONF_cmd` algorithm directive written as `key = value`.
-fn looks_like_openssl_cnf(text: &str) -> bool {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    for raw_line in text.split('\n') {
-        let line = raw_line.trim_start_matches([' ', '\t', '\r']);
-        if line.is_empty() || line.starts_with('#') || line.starts_with('[') {
+/// `providers`, `alg_section`, `default_properties`, `fips_mode`, `activate`,
+/// including dotted module names such as `ssl_conf.x`), or any `SSL_CONF_cmd`
+/// algorithm directive written as `key = value`. Works on raw bytes so a
+/// non-UTF-8 (e.g. Latin-1) comment never silently skips the file (R2).
+fn looks_like_openssl_cnf(bytes: &[u8]) -> bool {
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    for raw_line in bytes.split(|&b| b == b'\n') {
+        let mut line = raw_line;
+        while let Some(&first) = line.first() {
+            if matches!(first, b' ' | b'\t' | b'\r') {
+                line = &line[1..];
+            } else {
+                break;
+            }
+        }
+        if line.is_empty() || line[0] == b'#' || line[0] == b'[' {
             continue;
         }
-        if has_dot_directive(line, ".include") || has_dot_directive(line, ".pragma") {
+        if has_dot_directive(line, b".include") || has_dot_directive(line, b".pragma") {
             return true;
         }
         // Locate `=` before any unquoted `#`.
-        let bytes = line.as_bytes();
         let mut eq = None;
         let mut i = 0;
         let mut quote: Option<u8> = None;
-        while i < bytes.len() {
-            let b = bytes[i];
+        while i < line.len() {
+            let b = line[i];
             if let Some(q) = quote {
-                if b == b'\\' && i + 1 < bytes.len() {
+                if b == b'\\' && i + 1 < line.len() {
                     i += 2;
                     continue;
                 }
                 if b == q {
                     quote = None;
                 }
-            } else if b == b'\\' && i + 1 < bytes.len() {
+            } else if b == b'\\' && i + 1 < line.len() {
                 i += 2;
                 continue;
             } else if is_quote(b) {
@@ -205,10 +246,13 @@ fn looks_like_openssl_cnf(text: &str) -> bool {
             i += 1;
         }
         let Some(eq_pos) = eq else { continue };
-        let lhs = line.get(..eq_pos).unwrap_or_default().trim();
-        let raw_key = match lhs.split_once("::") {
-            Some((_, k)) => k.trim(),
+        let lhs = trim_ascii_ws(line.get(..eq_pos).unwrap_or_default());
+        let raw_key_bytes = match lhs.windows(2).position(|w| w == b"::") {
+            Some(pos) => trim_ascii_ws(lhs.get(pos + 2..).unwrap_or_default()),
             None => lhs,
+        };
+        let Ok(raw_key) = std::str::from_utf8(raw_key_bytes) else {
+            continue;
         };
         if matches!(
             raw_key,
@@ -219,7 +263,8 @@ fn looks_like_openssl_cnf(text: &str) -> bool {
                 | "alg_section"
                 | "default_properties"
                 | "fips_mode"
-        ) {
+        ) || matches!(module_base(raw_key), "ssl_conf" | "providers" | "alg_section")
+        {
             return true;
         }
         let key = skip_dot(raw_key);
@@ -247,16 +292,17 @@ impl Extractor for OpensslConf {
         if !(name.ends_with(".cnf") || name.starts_with("openssl.cnf")) {
             return false;
         }
-        let Ok(text) = std::str::from_utf8(file.bytes()) else {
-            return false;
-        };
-        looks_like_openssl_cnf(text)
+        looks_like_openssl_cnf(file.bytes())
     }
 
     fn extract(&self, sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), ExtractError> {
-        let text = limited_text(sink.file().bytes(), limits)?;
+        let bytes = sink.file().bytes();
+        if u64::try_from(bytes.len()).map_or(true, |n| n > limits.max_bytes) {
+            return Err(ExtractError::LimitExceeded(LimitKind::Bytes));
+        }
         let mut budget = limits.max_nodes;
-        let doc = parse(text, &mut budget)?;
+        let mut decoded_budget = usize::try_from(limits.max_bytes).unwrap_or(usize::MAX);
+        let doc = parse(bytes, &mut budget, &mut decoded_budget)?;
         extract_doc(&doc, sink, limits, &mut budget)
     }
 }
@@ -267,6 +313,37 @@ struct Entry<'a> {
     key_range: Range<usize>,
     directive_range: Range<usize>,
     value: Token<'a>,
+}
+
+/// One section's entries in effective order, with an O(log n) index for
+/// overwrites (`_CONF_add_string`) and variable lookups (`_CONF_get_string`).
+#[derive(Default)]
+struct Section<'a> {
+    /// Effective entries in insertion/overwrite order (`None` = tombstoned).
+    entries: Vec<Option<Entry<'a>>>,
+    /// Exact key -> current slot in `entries`.
+    index: BTreeMap<String, usize>,
+}
+
+impl<'a> Section<'a> {
+    fn get_value(&self, key: &str) -> Option<&str> {
+        let &slot = self.index.get(key)?;
+        self.entries.get(slot)?.as_ref().map(|e| e.value.text.as_ref())
+    }
+
+    fn insert(&mut self, entry: Entry<'a>) {
+        let slot = self.entries.len();
+        if let Some(old) = self.index.insert(entry.key.clone(), slot)
+            && let Some(prev) = self.entries.get_mut(old)
+        {
+            *prev = None;
+        }
+        self.entries.push(Some(entry));
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &Entry<'a>> {
+        self.entries.iter().filter_map(Option::as_ref)
+    }
 }
 
 /// One `.include <path>` directive, recorded in file order without reading the
@@ -281,7 +358,7 @@ struct Include {
 struct Doc<'a> {
     /// Section name -> entries in effective order (overwrite moves to end,
     /// matching `_CONF_add_string` in `crypto/conf/conf_api.c:56-68`).
-    sections: BTreeMap<String, Vec<Entry<'a>>>,
+    sections: BTreeMap<String, Section<'a>>,
     /// Section order as first encountered, for deterministic scanning of
     /// `ssl_conf` references.
     section_order: Vec<String>,
@@ -291,8 +368,8 @@ struct Doc<'a> {
 
 /// One logical line assembled after `\` line continuation (`conf_def.c:332-344`).
 struct LogicalLine<'a> {
-    /// Joined text (borrowed directly from `text` when there was no continuation).
-    content: Cow<'a, str>,
+    /// Joined bytes (borrowed directly from the file when there was no continuation).
+    content: Cow<'a, [u8]>,
     /// Byte offset in the original file where `content` starts (only exact when
     /// `content` is `Cow::Borrowed`, i.e. no continuation).
     base_offset: usize,
@@ -307,17 +384,16 @@ fn charge_one(budget: &mut u64) -> Result<(), ExtractError> {
     Ok(())
 }
 
-/// Splits `text` into logical lines, joining trailing unescaped `\`
+/// Splits `bytes` into logical lines, joining trailing unescaped `\`
 /// continuations (`crypto/conf/conf_def.c:332-344` at `fc9cc24`).
-fn read_logical_lines(text: &str) -> Vec<LogicalLine<'_>> {
+fn read_logical_lines(bytes: &[u8]) -> Vec<LogicalLine<'_>> {
     let mut lines = Vec::new();
-    let start_pos = if text.starts_with('\u{feff}') { 3 } else { 0 };
-    let bytes = text.as_bytes();
+    let start_pos = if bytes.starts_with(b"\xef\xbb\xbf") { 3 } else { 0 };
     let mut pos = start_pos;
 
     while pos < bytes.len() {
         let logical_start = pos;
-        let mut owned: Option<String> = None;
+        let mut owned: Option<Vec<u8>> = None;
         let mut single_slice: Option<(usize, usize)> = None;
         let mut logical_end;
 
@@ -335,24 +411,23 @@ fn read_logical_lines(text: &str) -> Vec<LogicalLine<'_>> {
             pos = if nl < bytes.len() { nl + 1 } else { nl };
 
             // Line continuation: trailing `\` not preceded by `\` (conf_def.c:338).
-            let raw_slice = text.get(line_start..line_end).unwrap_or_default();
-            let raw_bytes = raw_slice.as_bytes();
+            let raw_bytes = bytes.get(line_start..line_end).unwrap_or_default();
             let continues = !raw_bytes.is_empty()
                 && raw_bytes[raw_bytes.len() - 1] == b'\\'
                 && (raw_bytes.len() <= 1 || raw_bytes[raw_bytes.len() - 2] != b'\\');
 
             if continues {
-                let without_slash = raw_slice.get(..raw_slice.len() - 1).unwrap_or_default();
+                let without_slash = raw_bytes.get(..raw_bytes.len() - 1).unwrap_or_default();
                 match &mut owned {
-                    Some(buf) => buf.push_str(without_slash),
-                    None => owned = Some(without_slash.to_owned()),
+                    Some(buf) => buf.extend_from_slice(without_slash),
+                    None => owned = Some(without_slash.to_vec()),
                 }
                 if pos >= bytes.len() {
                     break;
                 }
             } else {
                 match &mut owned {
-                    Some(buf) => buf.push_str(raw_slice),
+                    Some(buf) => buf.extend_from_slice(raw_bytes),
                     None => single_slice = Some((line_start, line_end)),
                 }
                 break;
@@ -363,7 +438,7 @@ fn read_logical_lines(text: &str) -> Vec<LogicalLine<'_>> {
             Some(s) => Cow::Owned(s),
             None => {
                 let (s, e) = single_slice.unwrap_or((logical_start, logical_end));
-                Cow::Borrowed(text.get(s..e).unwrap_or_default())
+                Cow::Borrowed(bytes.get(s..e).unwrap_or_default())
             }
         };
         lines.push(LogicalLine {
@@ -377,9 +452,8 @@ fn read_logical_lines(text: &str) -> Vec<LogicalLine<'_>> {
 
 /// Strips `#` comments outside quotes and escapes (`clear_comments`,
 /// `crypto/conf/conf_def.c:602-637` at `fc9cc24`). Returns the byte length of
-/// the non-comment prefix of `line`.
-fn strip_comments_len(line: &str) -> usize {
-    let bytes = line.as_bytes();
+/// the non-comment prefix of `bytes`.
+fn strip_comments_len(bytes: &[u8]) -> usize {
     let mut i = 0;
     let mut quote: Option<u8> = None;
     while i < bytes.len() {
@@ -407,64 +481,70 @@ fn strip_comments_len(line: &str) -> usize {
     bytes.len()
 }
 
+/// Looks up `(section, name)` with fallback to `("default", name)` matching
+/// `_CONF_get_string` (`crypto/conf/conf_api.c:76-101` at `fc9cc24`).
+fn resolve_var<'a>(doc: &'a Doc<'_>, section: &str, name: &str) -> Option<&'a str> {
+    doc.sections
+        .get(section)
+        .and_then(|s| s.get_value(name))
+        .or_else(|| doc.sections.get("default").and_then(|s| s.get_value(name)))
+}
+
 /// Decodes a value according to OpenSSL `str_copy` (`conf_def.c:639-791` at
 /// `fc9cc24`). Returns `(decoded_text, is_plain)` where `is_plain` is `true`
-/// when no quoting, escape, or variable expansion transformed the bytes.
+/// when no quoting, escape, variable expansion, or invalid UTF-8 transformed
+/// the bytes.
 ///
 /// Unresolved variables (`$ENV::*`, unset names) are preserved as literal
 /// `$...` so downstream directives emit `config-indirection` rather than
-/// aborting the whole file. Unclosed quotes or `${...`/`$(...` are `Malformed`.
-/// Expansions exceeding `MAX_CONF_VALUE_LENGTH` (65,536) return
+/// aborting the whole file. Unclosed quotes read to the end of the line,
+/// matching `str_copy` (`conf_def.c:651-664`). Unclosed `${...` or `$(...` are
+/// `Malformed`. Single values over `MAX_CONF_VALUE_LENGTH` (65,536) and total
+/// decoded bytes over `decoded_budget` (`limits.max_bytes`) return
 /// `LimitExceeded(Bytes)`.
 fn decode_value(
-    raw: &str,
+    raw: &[u8],
     raw_file_offset: usize,
     section: &str,
     dollarid: bool,
-    vars: &BTreeMap<(String, String), String>,
+    doc: &Doc<'_>,
+    decoded_budget: &mut usize,
 ) -> Result<(String, bool), ExtractError> {
-    let bytes = raw.as_bytes();
-    let mut out = String::with_capacity(raw.len());
+    let mut out = String::with_capacity(raw.len().min(*decoded_budget));
     let mut i = 0;
     let mut plain = true;
 
-    while i < bytes.len() {
-        let b = bytes[i];
+    while i < raw.len() {
+        let b = raw[i];
         if is_quote(b) {
             plain = false;
             let q = b;
-            let open_at = raw_file_offset.saturating_add(i);
             i += 1;
-            let mut closed = false;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' {
+            while i < raw.len() {
+                if raw[i] == b'\\' {
                     i += 1;
-                    if i >= bytes.len() {
+                    if i >= raw.len() {
                         break;
                     }
-                    let ch = next_char(raw, i);
-                    push_checked(&mut out, ch)?;
-                    i += ch.len_utf8();
-                } else if bytes[i] == q {
-                    closed = true;
+                    let (ch, len, _) = next_byte_char(raw, i);
+                    push_checked(&mut out, ch, decoded_budget)?;
+                    i += len;
+                } else if raw[i] == q {
                     i += 1;
                     break;
                 } else {
-                    let ch = next_char(raw, i);
-                    push_checked(&mut out, ch)?;
-                    i += ch.len_utf8();
+                    let (ch, len, _) = next_byte_char(raw, i);
+                    push_checked(&mut out, ch, decoded_budget)?;
+                    i += len;
                 }
-            }
-            if !closed {
-                return Err(ExtractError::Malformed { at: offset(open_at) });
             }
         } else if b == b'\\' {
             plain = false;
             i += 1;
-            if i >= bytes.len() {
+            if i >= raw.len() {
                 break;
             }
-            let ch = next_char(raw, i);
+            let (ch, len, _) = next_byte_char(raw, i);
             let mapped = match ch {
                 'r' => '\r',
                 'n' => '\n',
@@ -472,14 +552,14 @@ fn decode_value(
                 't' => '\t',
                 other => other,
             };
-            push_checked(&mut out, mapped)?;
-            i += ch.len_utf8();
-        } else if b == b'$' && (!dollarid || bytes.get(i + 1).copied().is_some_and(|n| n == b'{' || n == b'(')) {
+            push_checked(&mut out, mapped, decoded_budget)?;
+            i += len;
+        } else if b == b'$' && (!dollarid || raw.get(i + 1).copied().is_some_and(|n| n == b'{' || n == b'(')) {
             plain = false;
             let var_start = i;
             let open_at = raw_file_offset.saturating_add(i);
             i += 1;
-            let close_delim = match bytes.get(i).copied() {
+            let close_delim = match raw.get(i).copied() {
                 Some(b'{') => {
                     i += 1;
                     Some(b'}')
@@ -491,22 +571,24 @@ fn decode_value(
                 _ => None,
             };
             let first_start = i;
-            while i < bytes.len() && is_alnum(bytes[i], dollarid) {
+            while i < raw.len() && is_alnum(raw[i], dollarid) {
                 i += 1;
             }
-            let (var_sect, var_name) = if bytes.get(i..i + 2) == Some(b"::") {
-                let sect = raw.get(first_start..i).unwrap_or_default();
+            let (var_sect, var_name) = if raw.get(i..i + 2) == Some(b"::") {
+                let sect = std::str::from_utf8(raw.get(first_start..i).unwrap_or_default()).unwrap_or_default();
                 i += 2;
                 let name_start = i;
-                while i < bytes.len() && is_alnum(bytes[i], dollarid) {
+                while i < raw.len() && is_alnum(raw[i], dollarid) {
                     i += 1;
                 }
-                (sect, raw.get(name_start..i).unwrap_or_default())
+                let name = std::str::from_utf8(raw.get(name_start..i).unwrap_or_default()).unwrap_or_default();
+                (sect, name)
             } else {
-                (section, raw.get(first_start..i).unwrap_or_default())
+                let name = std::str::from_utf8(raw.get(first_start..i).unwrap_or_default()).unwrap_or_default();
+                (section, name)
             };
             if let Some(delim) = close_delim {
-                if bytes.get(i) != Some(&delim) {
+                if raw.get(i) != Some(&delim) {
                     return Err(ExtractError::Malformed { at: offset(open_at) });
                 }
                 i += 1;
@@ -516,63 +598,92 @@ fn decode_value(
             let resolved = if var_sect == "ENV" || var_name.is_empty() {
                 None
             } else {
-                vars.get(&(var_sect.to_owned(), var_name.to_owned()))
-                    .or_else(|| vars.get(&("default".to_owned(), var_name.to_owned())))
+                resolve_var(doc, var_sect, var_name)
             };
             if let Some(val) = resolved {
-                push_str_checked(&mut out, val)?;
+                push_str_checked(&mut out, val, decoded_budget)?;
             } else {
                 // Keep literal `$...` so downstream directives emit ConfigIndirection.
-                let literal = raw.get(var_start..i).unwrap_or("$");
-                push_str_checked(&mut out, literal)?;
+                let literal = std::str::from_utf8(raw.get(var_start..i).unwrap_or(b"$")).unwrap_or("$");
+                push_str_checked(&mut out, literal, decoded_budget)?;
             }
         } else {
-            let ch = next_char(raw, i);
-            push_checked(&mut out, ch)?;
-            i += ch.len_utf8();
+            let (ch, len, valid) = next_byte_char(raw, i);
+            if !valid {
+                plain = false;
+            }
+            push_checked(&mut out, ch, decoded_budget)?;
+            i += len;
         }
     }
     Ok((out, plain))
 }
 
-fn next_char(s: &str, byte_idx: usize) -> char {
-    s.get(byte_idx..).and_then(|rest| rest.chars().next()).unwrap_or('\0')
+/// Decodes one UTF-8 character at `bytes[i]` in O(1) time (inspecting at most
+/// 4 bytes). An invalid UTF-8 byte decodes as `U+FFFD` with length 1 and
+/// `valid = false`.
+fn next_byte_char(bytes: &[u8], i: usize) -> (char, usize, bool) {
+    let b0 = bytes[i];
+    if b0 < 0x80 {
+        return (char::from(b0), 1, true);
+    }
+    let end = i.saturating_add(4).min(bytes.len());
+    let window = &bytes[i..end];
+    match std::str::from_utf8(window) {
+        Ok(s) => s
+            .chars()
+            .next()
+            .map_or(('\u{FFFD}', 1, false), |c| (c, c.len_utf8(), true)),
+        Err(e) if e.valid_up_to() > 0 => std::str::from_utf8(&window[..e.valid_up_to()])
+            .ok()
+            .and_then(|s| s.chars().next())
+            .map_or(('\u{FFFD}', 1, false), |c| (c, c.len_utf8(), true)),
+        Err(_) => ('\u{FFFD}', 1, false),
+    }
 }
 
-fn push_checked(out: &mut String, ch: char) -> Result<(), ExtractError> {
-    if out.len().saturating_add(ch.len_utf8()) > MAX_CONF_VALUE_LENGTH {
+fn charge_decoded(decoded_budget: &mut usize, n: usize) -> Result<(), ExtractError> {
+    *decoded_budget = decoded_budget
+        .checked_sub(n)
+        .ok_or(ExtractError::LimitExceeded(LimitKind::Bytes))?;
+    Ok(())
+}
+
+fn push_checked(out: &mut String, ch: char, decoded_budget: &mut usize) -> Result<(), ExtractError> {
+    let n = ch.len_utf8();
+    if out.len().saturating_add(n) > MAX_CONF_VALUE_LENGTH {
         return Err(ExtractError::LimitExceeded(LimitKind::Bytes));
     }
+    charge_decoded(decoded_budget, n)?;
     out.push(ch);
     Ok(())
 }
 
-fn push_str_checked(out: &mut String, s: &str) -> Result<(), ExtractError> {
+fn push_str_checked(out: &mut String, s: &str, decoded_budget: &mut usize) -> Result<(), ExtractError> {
     if out.len().saturating_add(s.len()) > MAX_CONF_VALUE_LENGTH {
         return Err(ExtractError::LimitExceeded(LimitKind::Bytes));
     }
+    charge_decoded(decoded_budget, s.len())?;
     out.push_str(s);
     Ok(())
 }
 
 /// Parses an OpenSSL configuration file into sections, entries, and `.include`
 /// records (`crypto/conf/conf_def.c:330-557` at `fc9cc24`).
-fn parse<'a>(text: &'a str, budget: &mut u64) -> Result<Doc<'a>, ExtractError> {
+fn parse<'a>(file_bytes: &'a [u8], budget: &mut u64, decoded_budget: &mut usize) -> Result<Doc<'a>, ExtractError> {
     let mut doc = Doc {
         sections: BTreeMap::new(),
         section_order: Vec::new(),
         includes: Vec::new(),
     };
-    let mut vars: BTreeMap<(String, String), String> = BTreeMap::new();
     let mut current_section = "default".to_owned();
     ensure_section(&mut doc, &current_section);
     let mut dollarid = false;
 
-    for ll in read_logical_lines(text) {
+    for ll in read_logical_lines(file_bytes) {
         let is_borrowed = matches!(ll.content, Cow::Borrowed(_));
         let clean_len = strip_comments_len(&ll.content);
-        let clean = ll.content.get(..clean_len).unwrap_or_default();
-        let bytes = clean.as_bytes();
+        let bytes = ll.content.get(..clean_len).unwrap_or_default();
 
         let mut i = 0;
         while i < bytes.len() && is_ws(bytes[i]) {
@@ -634,16 +745,23 @@ fn parse<'a>(text: &'a str, budget: &mut u64) -> Result<Doc<'a>, ExtractError> {
                     at: offset(line_file_pos(i)),
                 });
             }
-            let raw_name = clean.get(name_start..name_end).unwrap_or_default();
-            let (sect_name, _) = decode_value(raw_name, line_file_pos(name_start), "default", dollarid, &vars)?;
+            let raw_name = bytes.get(name_start..name_end).unwrap_or_default();
+            let (sect_name, _) = decode_value(
+                raw_name,
+                line_file_pos(name_start),
+                "default",
+                dollarid,
+                &doc,
+                decoded_budget,
+            )?;
             current_section = sect_name;
             ensure_section(&mut doc, &current_section);
             continue;
         }
 
         // Check `.pragma` and `.include` (conf_def.c:392-520).
-        let rest_from_i = clean.get(i..trimmed_end).unwrap_or_default();
-        if has_dot_directive(rest_from_i, ".pragma") {
+        let rest_from_i = bytes.get(i..trimmed_end).unwrap_or_default();
+        if has_dot_directive(rest_from_i, b".pragma") {
             let mut p = i + ".pragma".len();
             while p < trimmed_end && is_ws(bytes[p]) {
                 p += 1;
@@ -654,27 +772,29 @@ fn parse<'a>(text: &'a str, budget: &mut u64) -> Result<Doc<'a>, ExtractError> {
                     p += 1;
                 }
             }
-            let body = clean.get(p..trimmed_end).unwrap_or_default();
-            let Some((kw, val)) = body.split_once(':') else {
+            let body = bytes.get(p..trimmed_end).unwrap_or_default();
+            let Some(colon) = body.iter().position(|&b| b == b':') else {
                 return Err(ExtractError::Malformed {
                     at: offset(line_file_pos(p)),
                 });
             };
-            let kw = kw.trim_matches([' ', '\t', '\r', '\n']);
-            let val = val.trim_matches([' ', '\t', '\r', '\n']);
+            let kw = trim_ascii_ws(body.get(..colon).unwrap_or_default());
+            let val = trim_ascii_ws(body.get(colon + 1..).unwrap_or_default());
             if kw.is_empty() || val.is_empty() {
                 return Err(ExtractError::Malformed {
                     at: offset(line_file_pos(p)),
                 });
             }
             match kw {
-                "dollarid" => {
-                    dollarid = parse_pragma_bool(val).ok_or(ExtractError::Malformed {
+                b"dollarid" => {
+                    let v = std::str::from_utf8(val).ok().and_then(parse_pragma_bool);
+                    dollarid = v.ok_or(ExtractError::Malformed {
                         at: offset(line_file_pos(p)),
                     })?;
                 }
-                "abspath" => {
-                    let _ = parse_pragma_bool(val).ok_or(ExtractError::Malformed {
+                b"abspath" => {
+                    let v = std::str::from_utf8(val).ok().and_then(parse_pragma_bool);
+                    let _ = v.ok_or(ExtractError::Malformed {
                         at: offset(line_file_pos(p)),
                     })?;
                 }
@@ -685,7 +805,7 @@ fn parse<'a>(text: &'a str, budget: &mut u64) -> Result<Doc<'a>, ExtractError> {
             continue;
         }
 
-        if has_dot_directive(rest_from_i, ".include") {
+        if has_dot_directive(rest_from_i, b".include") {
             let mut p = i + ".include".len();
             while p < trimmed_end && is_ws(bytes[p]) {
                 p += 1;
@@ -696,8 +816,15 @@ fn parse<'a>(text: &'a str, budget: &mut u64) -> Result<Doc<'a>, ExtractError> {
                     p += 1;
                 }
             }
-            let raw_path = clean.get(p..trimmed_end).unwrap_or_default();
-            let (path, _) = decode_value(raw_path, line_file_pos(p), &current_section, dollarid, &vars)?;
+            let raw_path = bytes.get(p..trimmed_end).unwrap_or_default();
+            let (path, _) = decode_value(
+                raw_path,
+                line_file_pos(p),
+                &current_section,
+                dollarid,
+                &doc,
+                decoded_budget,
+            )?;
             let path_range = if is_borrowed && p < trimmed_end {
                 ll.base_offset.saturating_add(p)..ll.base_offset.saturating_add(trimmed_end)
             } else {
@@ -718,7 +845,9 @@ fn parse<'a>(text: &'a str, budget: &mut u64) -> Result<Doc<'a>, ExtractError> {
             end += 1;
         }
         let (target_section, name_start, name_end) = if bytes.get(end..end + 2) == Some(b"::") {
-            let sect = clean.get(key_start..end).unwrap_or_default().to_owned();
+            let sect = std::str::from_utf8(bytes.get(key_start..end).unwrap_or_default())
+                .unwrap_or_default()
+                .to_owned();
             let ns = end + 2;
             let mut ne = ns;
             while ne < trimmed_end && is_alnum(bytes[ne], dollarid) {
@@ -741,11 +870,14 @@ fn parse<'a>(text: &'a str, budget: &mut u64) -> Result<Doc<'a>, ExtractError> {
         while p < trimmed_end && is_ws(bytes[p]) {
             p += 1;
         }
-        let raw_val = clean.get(p..trimmed_end).unwrap_or_default();
+        let raw_val = bytes.get(p..trimmed_end).unwrap_or_default();
         let val_file_start = line_file_pos(p);
-        let (decoded, is_plain) = decode_value(raw_val, val_file_start, &target_section, dollarid, &vars)?;
+        let (decoded, is_plain) =
+            decode_value(raw_val, val_file_start, &target_section, dollarid, &doc, decoded_budget)?;
 
-        let key = clean.get(name_start..name_end).unwrap_or_default().to_owned();
+        let key = std::str::from_utf8(bytes.get(name_start..name_end).unwrap_or_default())
+            .unwrap_or_default()
+            .to_owned();
         let key_range = if is_borrowed && name_start < name_end {
             ll.base_offset.saturating_add(name_start)..ll.base_offset.saturating_add(name_end)
         } else {
@@ -757,28 +889,33 @@ fn parse<'a>(text: &'a str, budget: &mut u64) -> Result<Doc<'a>, ExtractError> {
             directive_range.clone()
         };
         let token = if is_borrowed && is_plain {
-            let slice = text.get(val_range.clone()).unwrap_or_default();
-            Token {
-                range: val_range.clone(),
-                text: Cow::Borrowed(slice),
-                plain_at: Some(val_range.start),
+            if let Ok(slice) = std::str::from_utf8(file_bytes.get(val_range.clone()).unwrap_or_default()) {
+                Token {
+                    range: val_range.clone(),
+                    text: Cow::Borrowed(slice),
+                    plain_at: Some(val_range.start),
+                }
+            } else {
+                Token {
+                    range: val_range,
+                    text: Cow::Owned(decoded),
+                    plain_at: None,
+                }
             }
         } else {
             Token {
                 range: val_range,
-                text: Cow::Owned(decoded.clone()),
+                text: Cow::Owned(decoded),
                 plain_at: None,
             }
         };
 
-        vars.insert((target_section.clone(), key.clone()), decoded);
         ensure_section(&mut doc, &target_section);
-        let entries = doc.sections.entry(target_section).or_default();
+        let sect = doc.sections.entry(target_section).or_default();
         // Match `_CONF_add_string` (`crypto/conf/conf_api.c:62-67`): an exact
         // duplicate key in the same section replaces the earlier entry and moves
-        // to the end.
-        entries.retain(|e| e.key != key);
-        entries.push(Entry {
+        // to the end, in O(log n) time with one copy of the value.
+        sect.insert(Entry {
             key,
             key_range,
             directive_range,
@@ -791,7 +928,7 @@ fn parse<'a>(text: &'a str, budget: &mut u64) -> Result<Doc<'a>, ExtractError> {
 
 fn ensure_section(doc: &mut Doc<'_>, name: &str) {
     if !doc.sections.contains_key(name) {
-        doc.sections.insert(name.to_owned(), Vec::new());
+        doc.sections.insert(name.to_owned(), Section::default());
         doc.section_order.push(name.to_owned());
     }
 }
@@ -833,8 +970,8 @@ fn extract_doc(doc: &Doc<'_>, sink: &mut FactSink<'_>, limits: &Limits, budget: 
     // 2. Follow `openssl_conf` and `nodejs_conf` from `[default]` to their init
     //    sections.
     let mut visited_inits: BTreeSet<String> = BTreeSet::new();
-    if let Some(default_entries) = doc.sections.get("default") {
-        for entry in default_entries {
+    if let Some(default_sect) = doc.sections.get("default") {
+        for entry in default_sect.iter() {
             if entry.key == "openssl_conf" || entry.key == "nodejs_conf" {
                 let target = entry.value.text.as_ref();
                 if target.is_empty()
@@ -850,9 +987,9 @@ fn extract_doc(doc: &Doc<'_>, sink: &mut FactSink<'_>, limits: &Limits, budget: 
                 if !visited_inits.insert(target.to_owned()) {
                     continue;
                 }
-                if let Some(init_entries) = doc.sections.get(target) {
-                    for init in init_entries {
-                        match init.key.as_str() {
+                if let Some(init_sect) = doc.sections.get(target) {
+                    for init in init_sect.iter() {
+                        match module_base(init.key.as_str()) {
                             "ssl_conf" => {
                                 let s = init.value.text.as_ref();
                                 if s.is_empty() || s.contains('$') || s == target || !doc.sections.contains_key(s) {
@@ -898,9 +1035,9 @@ fn extract_doc(doc: &Doc<'_>, sink: &mut FactSink<'_>, limits: &Limits, budget: 
         if visited_inits.contains(sect_name) {
             continue;
         }
-        if let Some(entries) = doc.sections.get(sect_name) {
-            for entry in entries {
-                if entry.key == "ssl_conf" {
+        if let Some(sect) = doc.sections.get(sect_name) {
+            for entry in sect.iter() {
+                if module_base(&entry.key) == "ssl_conf" {
                     let s = entry.value.text.as_ref();
                     if s.is_empty() || s.contains('$') || s == sect_name || !doc.sections.contains_key(s) {
                         let d = Draft::new("openssl", "ssl_conf", entry.directive_range.clone());
@@ -919,10 +1056,10 @@ fn extract_doc(doc: &Doc<'_>, sink: &mut FactSink<'_>, limits: &Limits, budget: 
     let mut visited_ssl: BTreeSet<String> = BTreeSet::new();
     for ssl_sect in &ssl_sects {
         visited_ssl.insert(ssl_sect.clone());
-        let Some(entries) = doc.sections.get(ssl_sect) else {
+        let Some(sect) = doc.sections.get(ssl_sect) else {
             continue;
         };
-        for entry in entries {
+        for entry in sect.iter() {
             let cmd_sect = entry.value.text.as_ref();
             let sym = if entry.key.is_empty() {
                 "ssl_conf"
@@ -943,9 +1080,10 @@ fn extract_doc(doc: &Doc<'_>, sink: &mut FactSink<'_>, limits: &Limits, budget: 
             if !emitted_cmd_sects.insert(cmd_sect.to_owned()) {
                 continue;
             }
-            if let Some(cmd_entries) = doc.sections.get(cmd_sect) {
-                for cmd in cmd_entries {
-                    extract_ssl_command(cmd, sink, budget, true)?;
+            if let Some(cmd_section) = doc.sections.get(cmd_sect) {
+                let tls13_only = section_excludes_tls12(cmd_section);
+                for cmd in cmd_section.iter() {
+                    extract_ssl_command(cmd, sink, budget, true, tls13_only)?;
                 }
             }
         }
@@ -954,12 +1092,13 @@ fn extract_doc(doc: &Doc<'_>, sink: &mut FactSink<'_>, limits: &Limits, budget: 
     // 5. Fallback for standalone `SSL_CONF` files with commands directly in
     //    `[default]` (e.g. `demos/bio/accept.cnf` and `demos/bio/connect.cnf`).
     if ssl_sects.is_empty()
-        && let Some(default_entries) = doc.sections.get("default")
+        && let Some(default_sect) = doc.sections.get("default")
     {
-        for entry in default_entries {
+        let tls13_only = section_excludes_tls12(default_sect);
+        for entry in default_sect.iter() {
             let cmd = skip_dot(&entry.key);
             if is_ssl_algo_command(cmd) {
-                extract_ssl_command(entry, sink, budget, false)?;
+                extract_ssl_command(entry, sink, budget, false, tls13_only)?;
             }
         }
     }
@@ -979,11 +1118,11 @@ fn extract_doc(doc: &Doc<'_>, sink: &mut FactSink<'_>, limits: &Limits, budget: 
             if sect_name == "default" || sect_name == "provider_sect" || emitted_prov_impls.contains(sect_name) {
                 continue;
             }
-            if let Some(entries) = doc.sections.get(sect_name) {
-                let has_activate = entries.iter().any(|e| skip_dot(&e.key) == "activate");
+            if let Some(sect) = doc.sections.get(sect_name) {
+                let has_activate = sect.iter().any(|e| skip_dot(&e.key) == "activate");
                 if has_activate {
                     let default_name = sect_name.strip_suffix("_sect").unwrap_or(sect_name.as_str());
-                    extract_provider_impl(default_name, entries, sink)?;
+                    extract_provider_impl(default_name, sect, sink)?;
                 }
             }
         }
@@ -992,8 +1131,8 @@ fn extract_doc(doc: &Doc<'_>, sink: &mut FactSink<'_>, limits: &Limits, budget: 
     // 7. Algorithm properties section (`alg_section` -> `default_properties`,
     //    `fips_mode`).
     for alg_sect in &alg_sects {
-        if let Some(entries) = doc.sections.get(alg_sect) {
-            for entry in entries {
+        if let Some(sect) = doc.sections.get(alg_sect) {
+            for entry in sect.iter() {
                 let sym = if entry.key.is_empty() {
                     "alg_section"
                 } else {
@@ -1009,6 +1148,28 @@ fn extract_doc(doc: &Doc<'_>, sink: &mut FactSink<'_>, limits: &Limits, budget: 
     Ok(())
 }
 
+/// True when the command section's effective `MinProtocol` or `Protocol`
+/// directives exclude TLS 1.2 (for example `MinProtocol = TLSv1.3` or
+/// `Protocol = -ALL,+TLSv1.3`), so `ecdsa_secp256r1_sha256` / `ECDSA+SHA256`
+/// binds the curve under RFC 8446 §4.2.3.
+fn section_excludes_tls12(sect: &Section<'_>) -> bool {
+    let mut min_is_13 = false;
+    let mut proto_excludes_12 = false;
+    for entry in sect.iter() {
+        let cmd = skip_dot(&entry.key);
+        if cmd.eq_ignore_ascii_case("minprotocol") {
+            min_is_13 = tls::version(entry.value.text.as_ref()) == Some(ProtocolVersion::Tls13);
+        } else if cmd.eq_ignore_ascii_case("protocol") {
+            proto_excludes_12 = match parse_protocol_command(entry.value.text.as_ref()) {
+                Some((Setting::Versions, v)) => !v.is_empty() && v.iter().all(|x| *x == ProtocolVersion::Tls13),
+                Some((Setting::DisabledVersions, v)) => v.contains(&ProtocolVersion::Tls12),
+                _ => false,
+            };
+        }
+    }
+    min_is_13 || proto_excludes_12
+}
+
 /// Extracts one directive inside an `SSL_CONF` command section (or directly in
 /// `[default]` when `strict_section` is `false`).
 fn extract_ssl_command(
@@ -1016,6 +1177,7 @@ fn extract_ssl_command(
     sink: &mut FactSink<'_>,
     budget: &mut u64,
     strict_section: bool,
+    tls13_only: bool,
 ) -> Result<(), ExtractError> {
     let cmd = skip_dot(&entry.key);
     if cmd.is_empty() {
@@ -1058,7 +1220,7 @@ fn extract_ssl_command(
         "minprotocol" => bound(sink, &d, &entry.value, Setting::MinVersion),
         "maxprotocol" => bound(sink, &d, &entry.value, Setting::MaxVersion),
         "protocol" => protocol_command(sink, &d, &entry.value),
-        "signaturealgorithms" | "clientsignaturealgorithms" => sigalgs(sink, &d, &entry.value),
+        "signaturealgorithms" | "clientsignaturealgorithms" => sigalgs(sink, &d, &entry.value, tls13_only),
         "dhparameters" => {
             let text = entry.value.text.as_ref();
             let name = (!text.is_empty()).then_some(text);
@@ -1076,13 +1238,13 @@ fn extract_provider_section(
     limits: &Limits,
     emitted_impls: &mut BTreeSet<String>,
 ) -> Result<(), ExtractError> {
-    let Some(entries) = doc.sections.get(prov_sect) else {
+    let Some(sect) = doc.sections.get(prov_sect) else {
         return Ok(());
     };
     let mut visited: BTreeSet<String> = BTreeSet::new();
     visited.insert(prov_sect.to_owned());
 
-    for entry in entries {
+    for entry in sect.iter() {
         let impl_sect = entry.value.text.as_ref();
         if impl_sect.is_empty()
             || impl_sect.contains('$')
@@ -1106,8 +1268,8 @@ fn extract_provider_section(
         } else {
             raw_provider
         };
-        if let Some(impl_entries) = doc.sections.get(impl_sect) {
-            extract_provider_impl(fallback_name, impl_entries, sink)?;
+        if let Some(impl_section) = doc.sections.get(impl_sect) {
+            extract_provider_impl(fallback_name, impl_section, sink)?;
         }
     }
     Ok(())
@@ -1116,18 +1278,14 @@ fn extract_provider_section(
 /// Inspects one provider implementation section (`[oqsprovider_sect]`,
 /// `[default_sect]`, `[fips_sect]`): resolves `identity` override and checks
 /// `activate` via `ossl_conf_parse_bool` (`crypto/provider_conf.c:309-340`).
-fn extract_provider_impl(
-    default_name: &str,
-    entries: &[Entry<'_>],
-    sink: &mut FactSink<'_>,
-) -> Result<(), ExtractError> {
+fn extract_provider_impl(default_name: &str, sect: &Section<'_>, sink: &mut FactSink<'_>) -> Result<(), ExtractError> {
     let mut identity = default_name;
-    for entry in entries {
+    for entry in sect.iter() {
         if skip_dot(&entry.key) == "identity" && !entry.value.text.is_empty() {
             identity = entry.value.text.as_ref();
         }
     }
-    for entry in entries {
+    for entry in sect.iter() {
         if skip_dot(&entry.key) == "activate" {
             let val = entry.value.text.as_ref();
             let d = Draft::new("openssl", "providers", entry.directive_range.clone()).with_command("activate");
