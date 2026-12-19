@@ -82,7 +82,7 @@ impl Extractor for X509Key {
     }
 
     fn version(&self) -> u32 {
-        // 3: the #97 review fixes (spans, long request names, versions, DSA).
+        // 3: the #97 review fixes (spans, long request names, DSA).
         3
     }
 
@@ -111,7 +111,8 @@ impl Extractor for X509Cert {
     }
 
     fn version(&self) -> u32 {
-        4
+        // 5: the #98 review fixes (BER OIDs, high tags).
+        5
     }
 
     /// A text file with a certificate or PKCS #7 / CMS PEM label anywhere

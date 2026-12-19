@@ -97,6 +97,11 @@ const PINS: &[(&str, u32, &str)] = &[
         "e44e7bcbc45b61972f856a78b61e5fad7a3a8b0e1df62b4afb87024ef9051f67",
     ),
     (
+        "x509-cert",
+        5,
+        "126f75ad47cbbcd8c757a62e2e1e5a8626f37fdd7aaa1a35ea991db98f4de984",
+    ),
+    (
         "x509-key",
         2,
         "bd3940c92093b701b444f31ba8ee9e567229c0e0abbc4d442658855d188e75ec",
