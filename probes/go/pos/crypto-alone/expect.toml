@@ -1,0 +1,4 @@
+# The package crypto alone, whose constants make hashes.
+facts = [
+  { line = 6, symbol = "crypto.SHA256.New", confidence = "proven", algorithm = "sha-256", role = "hash", name = "crypto.SHA256.New", provider = "go-crypto" },
+]

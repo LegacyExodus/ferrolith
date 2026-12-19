@@ -1,0 +1,25 @@
+# CIRCL, where a package is a parameter set: ML-KEM, ML-DSA, SLH-DSA, the TLS
+# hybrids, HPKE suites, schemes by name, and Kyber, which is not ML-KEM.
+facts = [
+  { line = 19, symbol = "github.com/cloudflare/circl/kem/mlkem/mlkem1024.GenerateKeyPair", confidence = "proven", algorithm = "ml-kem-1024", role = "key-establishment", name = "mlkem1024.GenerateKeyPair", provider = "cloudflare-circl" },
+  { line = 20, symbol = "github.com/cloudflare/circl/kem/kyber/kyber768.Scheme", confidence = "unresolved", role = "key-establishment", reason = "unsupported-syntax", name = "kyber768.Scheme", provider = "cloudflare-circl" },
+  { line = 21, symbol = "github.com/cloudflare/circl/kem/hybrid.X25519MLKEM768", confidence = "proven", algorithm = "x25519mlkem768", role = "key-establishment", name = "hybrid.X25519MLKEM768", provider = "cloudflare-circl" },
+  { line = 22, symbol = "github.com/cloudflare/circl/sign/mldsa/mldsa44.Verify", confidence = "proven", algorithm = "ml-dsa-44", role = "digital-signature", name = "mldsa44.Verify", provider = "cloudflare-circl" },
+  { line = 23, symbol = "github.com/cloudflare/circl/sign/slhdsa.GenerateKey", confidence = "proven", algorithm = "slh-dsa-shake-192f", role = "digital-signature", name = "slhdsa.GenerateKey", provider = "cloudflare-circl" },
+  { line = 24, symbol = "github.com/cloudflare/circl/sign/slhdsa.GenerateKey", confidence = "proven", algorithm = "slh-dsa", role = "digital-signature", name = "slhdsa.GenerateKey", unknown = ["parameter-set"], provider = "cloudflare-circl" },
+  { line = 25, symbol = "github.com/cloudflare/circl/sign/ed448.Sign", confidence = "proven", algorithm = "ed448", role = "digital-signature", name = "ed448.Sign", provider = "cloudflare-circl" },
+  { line = 26, symbol = "github.com/cloudflare/circl/sign/dilithium/mode2.SignTo", confidence = "unresolved", role = "digital-signature", reason = "unsupported-syntax", name = "mode2.SignTo", provider = "cloudflare-circl" },
+  { line = 28, symbol = "github.com/cloudflare/circl/dh/x448.Shared", confidence = "proven", algorithm = "x448", role = "key-establishment", name = "x448.Shared", provider = "cloudflare-circl" },
+  { line = 29, symbol = "github.com/cloudflare/circl/kem/schemes.ByName", confidence = "proven", algorithm = "ml-kem-512", role = "key-establishment", name = "ML-KEM-512", provider = "cloudflare-circl" },
+  { line = 30, symbol = "github.com/cloudflare/circl/sign/schemes.ByName", confidence = "unresolved", role = "digital-signature", reason = "unsupported-syntax", name = "Ed25519-Dilithium2", provider = "cloudflare-circl" },
+  { line = 31, symbol = "github.com/cloudflare/circl/sign/schemes.ByName", confidence = "unresolved", role = "digital-signature", reason = "dynamic-value", provider = "cloudflare-circl" },
+  { line = 33, symbol = "github.com/cloudflare/circl/hpke.NewSuite", confidence = "proven", algorithm = "x25519", role = "key-establishment", name = "hpke.KEM_X25519_HKDF_SHA256", provider = "cloudflare-circl" },
+  { line = 34, symbol = "github.com/cloudflare/circl/hpke.NewSuite", confidence = "proven", algorithm = "hkdf", role = "kdf", name = "hpke.KDF_HKDF_SHA256", hash = "sha-256", provider = "cloudflare-circl" },
+  { line = 35, symbol = "github.com/cloudflare/circl/hpke.NewSuite", confidence = "proven", algorithm = "aes-256", role = "symmetric-encryption", name = "hpke.AEAD_AES256GCM", mode = "gcm", provider = "cloudflare-circl" },
+  { line = 37, symbol = "github.com/cloudflare/circl/hpke.NewSuite", confidence = "unresolved", role = "key-establishment", reason = "unsupported-syntax", name = "hpke.KEM_XWING", provider = "cloudflare-circl" },
+  { line = 37, symbol = "github.com/cloudflare/circl/hpke.NewSuite", confidence = "unresolved", role = "kdf", reason = "dynamic-value", provider = "cloudflare-circl" },
+  { line = 37, symbol = "github.com/cloudflare/circl/hpke.NewSuite", confidence = "unresolved", role = "symmetric-encryption", reason = "dynamic-value", provider = "cloudflare-circl" },
+  { line = 38, symbol = "github.com/cloudflare/circl/hpke.NewSuite", confidence = "unresolved", role = "key-establishment", reason = "dynamic-value", provider = "cloudflare-circl" },
+  { line = 38, symbol = "github.com/cloudflare/circl/hpke.NewSuite", confidence = "unresolved", role = "kdf", reason = "dynamic-value", provider = "cloudflare-circl" },
+  { line = 38, symbol = "github.com/cloudflare/circl/hpke.NewSuite", confidence = "unresolved", role = "symmetric-encryption", reason = "dynamic-value", provider = "cloudflare-circl" },
+]

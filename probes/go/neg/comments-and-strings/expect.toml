@@ -1,0 +1,2 @@
+# Comments, strings, types and names alone are not calls.
+facts = []

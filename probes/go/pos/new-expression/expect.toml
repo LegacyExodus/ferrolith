@@ -1,0 +1,7 @@
+# Go 1.26 takes a value in new(): the grammar does not know it, and the file is
+# read all the same.
+facts = [
+  { line = 10, symbol = "crypto/sha256.Sum256", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256.Sum256", provider = "go-crypto" },
+  { line = 11, symbol = "crypto/md5.New", confidence = "proven", algorithm = "md5", role = "hash", name = "md5.New", provider = "go-crypto" },
+  { line = 13, symbol = "crypto/md5.Sum", confidence = "proven", algorithm = "md5", role = "hash", name = "md5.Sum", provider = "go-crypto" },
+]

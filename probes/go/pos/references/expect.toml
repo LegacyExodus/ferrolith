@@ -1,0 +1,13 @@
+# A hash or a signature algorithm passed around is a use, inferred: who takes it
+# is not followed. One compared, a key or a case is not.
+facts = [
+  { line = 11, symbol = "crypto/md5.New", confidence = "inferred", algorithm = "md5", role = "hash", name = "md5.New", provider = "go-crypto" },
+  { line = 14, symbol = "crypto.SHA256", confidence = "inferred", algorithm = "sha-256", role = "hash", name = "crypto.SHA256", provider = "go-crypto" },
+  { line = 16, symbol = "crypto/x509.SHA1WithRSA", confidence = "inferred", algorithm = "rsa", role = "digital-signature", name = "x509.SHA1WithRSA", padding = "pkcs1-v1_5", hash = "sha-1", provider = "go-crypto" },
+  { line = 18, symbol = "crypto/x509.ECDSAWithSHA384", confidence = "inferred", algorithm = "ecdsa", role = "digital-signature", name = "x509.ECDSAWithSHA384", hash = "sha-384", provider = "go-crypto" },
+  { line = 18, symbol = "crypto/x509.SHA512WithRSAPSS", confidence = "inferred", algorithm = "rsa", role = "digital-signature", name = "x509.SHA512WithRSAPSS", padding = "pss", hash = "sha-512", provider = "go-crypto" },
+  { line = 19, symbol = "crypto/x509.PureEd25519", confidence = "inferred", algorithm = "ed25519", role = "digital-signature", name = "x509.PureEd25519", provider = "go-crypto" },
+  { line = 20, symbol = "crypto/x509.MD2WithRSA", confidence = "inferred", algorithm = "rsa", role = "digital-signature", name = "x509.MD2WithRSA", padding = "pkcs1-v1_5", unknown = ["hash"], provider = "go-crypto" },
+  { line = 20, symbol = "crypto/x509.MLDSA65", confidence = "inferred", algorithm = "ml-dsa-65", role = "digital-signature", name = "x509.MLDSA65", provider = "go-crypto" },
+  { line = 29, symbol = "crypto/sha256.New224", confidence = "inferred", algorithm = "sha-224", role = "hash", name = "sha256.New224", provider = "go-crypto" },
+]

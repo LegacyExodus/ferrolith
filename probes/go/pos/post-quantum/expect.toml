@@ -1,0 +1,16 @@
+# ML-KEM, ML-DSA with the parameter set as an argument, and HPKE by its parts.
+facts = [
+  { line = 11, symbol = "crypto/mlkem.GenerateKey768", confidence = "proven", algorithm = "ml-kem-768", role = "key-establishment", name = "mlkem.GenerateKey768", provider = "go-crypto" },
+  { line = 12, symbol = "crypto/mlkem.NewEncapsulationKey1024", confidence = "proven", algorithm = "ml-kem-1024", role = "key-establishment", name = "mlkem.NewEncapsulationKey1024", provider = "go-crypto" },
+  { line = 13, symbol = "crypto/mldsa.GenerateKey", confidence = "proven", algorithm = "ml-dsa-65", role = "digital-signature", name = "mldsa.GenerateKey", provider = "go-crypto" },
+  { line = 15, symbol = "crypto/mldsa.NewPrivateKey", confidence = "proven", algorithm = "ml-dsa-87", role = "digital-signature", name = "mldsa.NewPrivateKey", provider = "go-crypto" },
+  { line = 16, symbol = "crypto/mldsa.GenerateKey", confidence = "proven", algorithm = "ml-dsa", role = "digital-signature", name = "mldsa.GenerateKey", unknown = ["parameter-set"], provider = "go-crypto" },
+  { line = 17, symbol = "crypto/mldsa.Verify", confidence = "proven", algorithm = "ml-dsa", role = "digital-signature", name = "mldsa.Verify", provider = "go-crypto" },
+  { line = 18, symbol = "crypto/mldsa.MLDSA44", confidence = "proven", algorithm = "ml-dsa-44", role = "digital-signature", name = "mldsa.MLDSA44", provider = "go-crypto" },
+  { line = 20, symbol = "crypto/hpke.DHKEM", confidence = "proven", algorithm = "x25519", role = "key-establishment", name = "hpke.DHKEM", provider = "go-crypto" },
+  { line = 21, symbol = "crypto/hpke.DHKEM", confidence = "proven", algorithm = "ecdh", role = "key-establishment", name = "hpke.DHKEM", unknown = ["curve"], provider = "go-crypto" },
+  { line = 22, symbol = "crypto/hpke.MLKEM768", confidence = "proven", algorithm = "ml-kem-768", role = "key-establishment", name = "hpke.MLKEM768", provider = "go-crypto" },
+  { line = 23, symbol = "crypto/hpke.MLKEM768X25519", confidence = "unresolved", role = "key-establishment", reason = "unsupported-syntax", name = "hpke.MLKEM768X25519", provider = "go-crypto" },
+  { line = 24, symbol = "crypto/hpke.HKDFSHA384", confidence = "proven", algorithm = "hkdf", role = "kdf", name = "hpke.HKDFSHA384", hash = "sha-384", provider = "go-crypto" },
+  { line = 24, symbol = "crypto/hpke.AES128GCM", confidence = "proven", algorithm = "aes-128", role = "symmetric-encryption", name = "hpke.AES128GCM", mode = "gcm", provider = "go-crypto" },
+]

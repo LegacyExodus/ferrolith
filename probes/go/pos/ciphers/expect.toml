@@ -1,0 +1,20 @@
+# A block cipher and the mode a later call puts around it are one fact, at the
+# mode; a block cipher used alone, or one that comes from elsewhere, is its own.
+facts = [
+  { line = 15, symbol = "crypto/cipher.NewCTR", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "aes.NewCipher", mode = "ctr", provider = "go-crypto" },
+  { line = 16, symbol = "crypto/cipher.NewCBCEncrypter", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "aes.NewCipher", mode = "cbc", provider = "go-crypto" },
+  { line = 18, symbol = "crypto/cipher.NewCBCDecrypter", confidence = "proven", algorithm = "3des", role = "symmetric-encryption", name = "des.NewTripleDESCipher", mode = "cbc", provider = "go-crypto" },
+  { line = 19, symbol = "crypto/cipher.NewOFB", confidence = "unresolved", role = "symmetric-encryption", reason = "dynamic-value", mode = "ofb", provider = "go-crypto" },
+  { line = 20, symbol = "crypto/rc4.NewCipher", confidence = "proven", algorithm = "rc4", role = "symmetric-encryption", name = "rc4.NewCipher", provider = "go-crypto" },
+  { line = 22, symbol = "crypto/cipher.NewGCMWithNonceSize", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "aes.NewCipher", mode = "gcm", provider = "go-crypto" },
+  { line = 26, symbol = "crypto/des.NewCipher", confidence = "proven", algorithm = "des", role = "symmetric-encryption", name = "des.NewCipher", provider = "go-crypto" },
+  { line = 33, symbol = "crypto/cipher.NewCFBEncrypter", confidence = "inferred", algorithm = "aes", role = "symmetric-encryption", name = "aes.NewCipher", mode = "cfb", provider = "go-crypto" },
+  { line = 37, symbol = "crypto/cipher.NewGCM", confidence = "inferred", algorithm = "aes", role = "symmetric-encryption", name = "aes.NewCipher", mode = "gcm", provider = "go-crypto" },
+  { line = 39, symbol = "crypto/aes.NewCipher", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "aes.NewCipher", provider = "go-crypto" },
+  { line = 40, symbol = "crypto/des.NewCipher", confidence = "proven", algorithm = "des", role = "symmetric-encryption", name = "des.NewCipher", provider = "go-crypto" },
+  { line = 41, symbol = "crypto/cipher.NewGCM", confidence = "unresolved", role = "symmetric-encryption", reason = "dynamic-value", mode = "gcm", provider = "go-crypto" },
+  { line = 43, symbol = "crypto/aes.NewCipher", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "aes.NewCipher", provider = "go-crypto" },
+  { line = 45, symbol = "crypto/des.NewCipher", confidence = "proven", algorithm = "des", role = "symmetric-encryption", name = "des.NewCipher", provider = "go-crypto" },
+  { line = 47, symbol = "crypto/cipher.NewGCM", confidence = "unresolved", role = "symmetric-encryption", reason = "dynamic-value", mode = "gcm", provider = "go-crypto" },
+  { line = 48, symbol = "crypto/cipher.NewGCM", confidence = "unresolved", role = "symmetric-encryption", reason = "dynamic-value", mode = "gcm", provider = "go-crypto" },
+]

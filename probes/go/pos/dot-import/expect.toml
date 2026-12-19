@@ -1,0 +1,8 @@
+# import . brings names into the file: Go refuses a second declaration, so they
+# are certain.
+facts = [
+  { line = 14, symbol = "crypto/cipher.NewGCM", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "aes.NewCipher", mode = "gcm", provider = "go-crypto" },
+  { line = 15, symbol = "crypto/tls.Config.MinVersion", confidence = "proven", setting = "min-version", versions = ["tls1.1"] },
+  { line = 16, symbol = "crypto/sha256.Sum256", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256.Sum256", provider = "go-crypto" },
+  { line = 20, symbol = "MinVersion", confidence = "inferred", setting = "min-version", versions = ["tls1.0"] },
+]

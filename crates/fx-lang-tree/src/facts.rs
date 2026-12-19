@@ -19,6 +19,8 @@ const MAX_SPAN: usize = 4 << 10;
 pub(crate) struct Call {
     /// The first part of the derivation's step names.
     pub(crate) language: &'static str,
+    /// The list the fact is a member of: what its members have in common.
+    pub(crate) list: Option<Range<usize>>,
     /// The import that names the API.
     pub(crate) import: Option<Range<usize>>,
     pub(crate) at: Range<usize>,
@@ -41,6 +43,21 @@ pub(crate) struct Found {
 }
 
 pub(crate) fn push(sink: &mut FactSink<'_>, call: &Call, x: Found) -> Result<(), ExtractError> {
+    let context = Resolved::unknown(UnresolvedReason::NoContextSignal);
+    push_in(sink, call, x, context)
+}
+
+/// A group a TLS configuration offers.
+pub(crate) fn push_tls_group(sink: &mut FactSink<'_>, call: &Call, x: Found) -> Result<(), ExtractError> {
+    push_in(sink, call, x, known(UsageContext::Tls, Via::Import, call.confidence))
+}
+
+fn push_in(
+    sink: &mut FactSink<'_>,
+    call: &Call,
+    x: Found,
+    context: Resolved<UsageContext>,
+) -> Result<(), ExtractError> {
     let payload = Payload::CryptoUse(CryptoUse {
         algorithm: x.algorithm,
         role: x.role,
@@ -52,7 +69,6 @@ pub(crate) fn push(sink: &mut FactSink<'_>, call: &Call, x: Found) -> Result<(),
         ),
         symbol: Some(Symbol::new(call.symbol.as_str()).expect("an API name is a valid symbol")),
     });
-    let context = Resolved::unknown(UnresolvedReason::NoContextSignal);
     draft(
         sink,
         call,
@@ -72,11 +88,33 @@ pub(crate) fn push_tls(
     setting: Setting,
     version: ProtocolVersion,
 ) -> Result<(), ExtractError> {
+    push_setting(sink, call, at, setting, vec![version], Vec::new())
+}
+
+/// The suites a program offers for TLS 1.2 and below, by their names.
+pub(crate) fn push_tls_suites(
+    sink: &mut FactSink<'_>,
+    call: &Call,
+    at: &Range<usize>,
+    suites: &[&str],
+) -> Result<(), ExtractError> {
+    let items = suites.iter().filter_map(|s| ParamText::new(*s).ok()).collect();
+    push_setting(sink, call, at, Setting::CipherSelector, Vec::new(), items)
+}
+
+fn push_setting(
+    sink: &mut FactSink<'_>,
+    call: &Call,
+    at: &Range<usize>,
+    setting: Setting,
+    versions: Vec<ProtocolVersion>,
+    items: Vec<ParamText>,
+) -> Result<(), ExtractError> {
     let payload = Payload::ProtocolSetting(ProtocolSetting {
         protocol: UsageContext::Tls,
         setting,
-        versions: vec![version],
-        items: Vec::new(),
+        versions,
+        items,
         symbol: Symbol::new(call.symbol.as_str()).expect("an API name is a valid symbol"),
     });
     let context = known(UsageContext::Tls, Via::Import, call.confidence);
@@ -98,7 +136,7 @@ fn draft(
             range: r.map(range).transpose()?,
         })
     };
-    let mut derivation = vec![step("parser.tree-sitter", None)?];
+    let mut derivation = vec![step("parser.tree-sitter", call.list.as_ref())?];
     if let Some(r) = &call.import {
         derivation.push(step("import", Some(r))?);
     }
@@ -116,6 +154,22 @@ fn draft(
         derivation,
     })?;
     Ok(())
+}
+
+pub(crate) fn unresolved(why: UnresolvedReason, role: Resolved<Role>, at: Range<usize>) -> Found {
+    Found {
+        algorithm: Resolved::unknown(why),
+        role,
+        params: BTreeMap::new(),
+        at,
+        value: None,
+        size: None,
+        confidence: Confidence::Unresolved { reason: why },
+    }
+}
+
+pub(crate) fn unknown(params: &mut BTreeMap<ParamName, Resolved<ParamValue>>, key: &str, why: UnresolvedReason) {
+    params.insert(param(key), Resolved::unknown(why));
 }
 
 pub(crate) fn offset(n: usize) -> u64 {

@@ -1,0 +1,28 @@
+# RSA, DSA, elliptic curves and Edwards curves: sizes, curves, paddings and hashes
+# as the arguments give them. A curve alone may sign or agree.
+facts = [
+  { line = 18, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 2048, provider = "go-crypto" },
+  { line = 19, symbol = "crypto/rsa.GenerateMultiPrimeKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateMultiPrimeKey", key_bits = 3072, provider = "go-crypto" },
+  { line = 20, symbol = "crypto/rsa.SignPKCS1v15", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "rsa.SignPKCS1v15", padding = "pkcs1-v1_5", hash = "sha-256", provider = "go-crypto" },
+  { line = 21, symbol = "crypto/rsa.VerifyPSS", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "rsa.VerifyPSS", padding = "pss", hash = "sha-512", provider = "go-crypto" },
+  { line = 22, symbol = "crypto/rsa.EncryptOAEP", confidence = "proven", algorithm = "rsa", role = "asymmetric-encryption", name = "rsa.EncryptOAEP", padding = "oaep", hash = "sha-256", provider = "go-crypto" },
+  { line = 23, symbol = "crypto/rsa.DecryptPKCS1v15", confidence = "proven", algorithm = "rsa", role = "asymmetric-encryption", name = "rsa.DecryptPKCS1v15", padding = "pkcs1-v1_5", provider = "go-crypto" },
+  { line = 25, symbol = "crypto/rsa.EncryptOAEPWithOptions", confidence = "proven", algorithm = "rsa", role = "asymmetric-encryption", name = "rsa.EncryptOAEPWithOptions", padding = "oaep", hash = "sha-1", provider = "go-crypto" },
+  { line = 26, symbol = "crypto/rsa.PSSOptions", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "rsa.PSSOptions", padding = "pss", hash = "sha-256", provider = "go-crypto" },
+  { line = 27, symbol = "crypto/rsa.OAEPOptions", confidence = "proven", algorithm = "rsa", role = "asymmetric-encryption", name = "rsa.OAEPOptions", padding = "oaep", provider = "go-crypto" },
+  { line = 29, symbol = "crypto/ecdsa.GenerateKey", confidence = "proven", algorithm = "ecdsa-p256", role = "digital-signature", name = "ecdsa.GenerateKey", provider = "go-crypto" },
+  { line = 30, symbol = "crypto/ecdsa.GenerateKey", confidence = "proven", algorithm = "ecdsa", role = "digital-signature", name = "ecdsa.GenerateKey", curve = "p-224", provider = "go-crypto" },
+  { line = 31, symbol = "crypto/ecdsa.GenerateKey", confidence = "proven", algorithm = "ecdsa", role = "digital-signature", name = "ecdsa.GenerateKey", unknown = ["curve"], provider = "go-crypto" },
+  { line = 33, symbol = "crypto/ecdsa.GenerateKey", confidence = "proven", algorithm = "ecdsa-p521", role = "digital-signature", name = "ecdsa.GenerateKey", provider = "go-crypto" },
+  { line = 34, symbol = "crypto/ecdsa.VerifyASN1", confidence = "proven", algorithm = "ecdsa", role = "digital-signature", name = "ecdsa.VerifyASN1", provider = "go-crypto" },
+  { line = 35, symbol = "crypto/ecdsa.PublicKey", confidence = "proven", algorithm = "ecdsa-p384", role = "digital-signature", name = "ecdsa.PublicKey", provider = "go-crypto" },
+  { line = 37, symbol = "crypto/elliptic.P256", confidence = "candidate", algorithm = "ecdsa-p256", role = "digital-signature", name = "elliptic.P256", provider = "go-crypto" },
+  { line = 37, symbol = "crypto/elliptic.P256", confidence = "candidate", algorithm = "ecdh-p256", role = "key-establishment", name = "elliptic.P256", provider = "go-crypto" },
+  { line = 38, symbol = "crypto/elliptic.GenerateKey", confidence = "candidate", algorithm = "ecdsa-p384", role = "digital-signature", name = "elliptic.GenerateKey", provider = "go-crypto" },
+  { line = 38, symbol = "crypto/elliptic.GenerateKey", confidence = "candidate", algorithm = "ecdh-p384", role = "key-establishment", name = "elliptic.GenerateKey", provider = "go-crypto" },
+  { line = 46, symbol = "crypto/ecdh.X25519", confidence = "proven", algorithm = "x25519", role = "key-establishment", name = "ecdh.X25519", provider = "go-crypto" },
+  { line = 47, symbol = "crypto/ecdh.P521", confidence = "proven", algorithm = "ecdh-p521", role = "key-establishment", name = "ecdh.P521", provider = "go-crypto" },
+  { line = 48, symbol = "crypto/ed25519.Sign", confidence = "proven", algorithm = "ed25519", role = "digital-signature", name = "ed25519.Sign", provider = "go-crypto" },
+  { line = 48, symbol = "crypto/ed25519.NewKeyFromSeed", confidence = "proven", algorithm = "ed25519", role = "digital-signature", name = "ed25519.NewKeyFromSeed", provider = "go-crypto" },
+  { line = 49, symbol = "crypto/dsa.GenerateParameters", confidence = "proven", algorithm = "dsa", role = "digital-signature", name = "dsa.GenerateParameters", provider = "go-crypto" },
+]

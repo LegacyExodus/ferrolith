@@ -57,7 +57,7 @@ out/
 | `fx-config` | Server, SSH, VPN, Kubernetes, Java and Spring configs | B |
 | `fx-deps` | Lockfiles and the readiness database | B |
 | `fx-lang-js` | JS/TS on `oxc` behind a guard (size, opening brackets, a stack sized by both), tree-sitter as the fallback (ADR-0012) | B |
-| `fx-lang-tree` | Other languages on tree-sitter: Java, then Python and Go (ADR-0012) | B |
+| `fx-lang-tree` | Other languages on tree-sitter: Java, Python and Go (ADR-0012) | B |
 | `fx-link` | Cross-file summaries and linking | A |
 | `fx-packs` | Pack schema, loader, digest | A |
 | `fx-assess` | Rules, compliance states, scores, views, routes | A |
