@@ -942,7 +942,7 @@ fn findings_json_is_one_valid_document_that_reads_back_equal() {
     let keys: Vec<&str> = value.as_object().expect("object").keys().map(String::as_str).collect();
     assert_eq!(keys, ["as_of", "counts", "findings", "packs", "schema_version"]);
     assert!(
-        text.starts_with("{\"schema_version\":\"1.4\",\"as_of\":\"2026-12-04\",\"packs\":[{\"id\":\"nist-ir-8547\"")
+        text.starts_with("{\"schema_version\":\"1.5\",\"as_of\":\"2026-12-04\",\"packs\":[{\"id\":\"nist-ir-8547\"")
     );
     let back: FindingsDocument = serde_json::from_str(&text).expect("strict read");
     assert_eq!(back.check(), Ok(()));
@@ -1452,6 +1452,9 @@ fn every_registered_algorithm_maps_to_an_asset() {
         ("aes-128", &["block-cipher"]),
         ("rsa", &["pke", "signature"]),
         ("ml-kem-768", &["kem"]),
+        ("mlkem1024nistp384-sha384", &["kem"]),
+        ("mlkem768nistp256-sha256", &["kem"]),
+        ("mlkem768x25519-sha256", &["kem"]),
         ("x25519mlkem768", &["kem"]),
         ("x25519", &["key-agree"]),
         ("dh", &["key-agree"]),
@@ -1470,6 +1473,9 @@ fn every_registered_algorithm_maps_to_an_asset() {
             "argon2i",
             "argon2id",
             "bn254",
+            "mlkem1024nistp384-sha384",
+            "mlkem768nistp256-sha256",
+            "mlkem768x25519-sha256",
             "null-cipher",
             "rsa",
             "scrypt",

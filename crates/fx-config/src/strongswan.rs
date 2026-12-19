@@ -318,7 +318,8 @@ impl Extractor for StrongswanConf {
 
     fn version(&self) -> u32 {
         // 2: pinned from B-02d on schema 1.4 (A-64 counting starts at 2).
-        2
+        // 3: schema 1.5 (B-02f).
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {

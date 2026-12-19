@@ -18,7 +18,7 @@
 //!   `sshd_config.5:566-578, 972-984, 1064-1082`.
 //! - Algorithm wire names and mappings:
 //!   - KEX: `kex.h:46-61`, `kex-names.c:53-88`; RFC 4253 §8, RFC 4419,
-//!     RFC 5656 §4, RFC 8268 §3, RFC 8731 §3, RFC 10042 (tracked in B-02f).
+//!     RFC 5656 §4, RFC 8268 §3, RFC 8731 §3, RFC 10042 §2.3 (B-02f).
 //!   - Ciphers: `cipher.c:85-110`; RFC 4253 §6.3, RFC 4344, RFC 4345, RFC 5647.
 //!   - MACs: `mac.c:58-80`; RFC 4253 §6.4, RFC 6668.
 //!   - Public-key / signature algorithms: `sshkey.c:90-152`, `myproposal.h:43-64`;
@@ -258,7 +258,8 @@ impl Extractor for SshConf {
     fn version(&self) -> u32 {
         // 2: pinned from B-02c (A-64 counting starts at 2).
         // 3: schema 1.4; quoted keywords, raw-byte Latin-1 safety, unknown keywords listed (#103 review).
-        3
+        // 4: schema 1.5; RFC 10042 SSH hybrid key exchanges (B-02f).
+        4
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {
@@ -896,9 +897,9 @@ const fn m(
 }
 
 /// Maps an exact (case-sensitive) OpenSSH wire algorithm name onto Ferrolith
-/// registry ids (`algo.rs`). Names without a registry id (RFC 10042 hybrids
-/// tracked in B-02f, `sntrup761*`, `umac-*`, `ssh-mldsa44-ed25519*`) return
-/// `None` so callers list them as `unsupported-syntax`.
+/// registry ids (`algo.rs`). Names without a registry id (`sntrup761*`,
+/// `umac-*`, `ssh-mldsa44-ed25519*`) return `None` so callers list them as
+/// `unsupported-syntax`.
 fn map_algorithm(kind: ListKind, name: &str) -> Option<Mapped> {
     match kind {
         ListKind::Kex => match name {
@@ -920,6 +921,10 @@ fn map_algorithm(kind: ListKind, name: &str) -> Option<Mapped> {
             // RFC 8731 §3
             "curve25519-sha256" | "curve25519-sha256@libssh.org" => Some(m("x25519", None, None, Some("sha-256"))),
             "curve448-sha512" => Some(m("x448", None, None, Some("sha-512"))),
+            // RFC 10042 §2.3.1-§2.3.3; OpenSSH `kex.h:60-61`, `kex-names.c:70-71, 82-85`
+            "mlkem768nistp256-sha256" => Some(m("mlkem768nistp256-sha256", None, None, Some("sha-256"))),
+            "mlkem1024nistp384-sha384" => Some(m("mlkem1024nistp384-sha384", None, None, Some("sha-384"))),
+            "mlkem768x25519-sha256" => Some(m("mlkem768x25519-sha256", None, None, Some("sha-256"))),
             _ => None,
         },
         ListKind::Cipher => match name {
@@ -1108,6 +1113,9 @@ mod tests {
             (ListKind::Kex, "curve25519-sha256"),
             (ListKind::Kex, "curve25519-sha256@libssh.org"),
             (ListKind::Kex, "curve448-sha512"),
+            (ListKind::Kex, "mlkem768nistp256-sha256"),
+            (ListKind::Kex, "mlkem1024nistp384-sha384"),
+            (ListKind::Kex, "mlkem768x25519-sha256"),
             (ListKind::Cipher, "3des-cbc"),
             (ListKind::Cipher, "aes128-cbc"),
             (ListKind::Cipher, "aes192-cbc"),
@@ -1154,6 +1162,25 @@ mod tests {
             let a = AlgorithmId::new(id).expect("registered");
             assert!(a.info().roles.contains(&Role::Hash));
         }
+    }
+
+    #[test]
+    fn rfc_10042_hybrids_map_with_hashes_and_case_sensitivity() {
+        assert_eq!(
+            map_algorithm(ListKind::Kex, "mlkem768nistp256-sha256"),
+            Some(m("mlkem768nistp256-sha256", None, None, Some("sha-256")))
+        );
+        assert_eq!(
+            map_algorithm(ListKind::Kex, "mlkem1024nistp384-sha384"),
+            Some(m("mlkem1024nistp384-sha384", None, None, Some("sha-384")))
+        );
+        assert_eq!(
+            map_algorithm(ListKind::Kex, "mlkem768x25519-sha256"),
+            Some(m("mlkem768x25519-sha256", None, None, Some("sha-256")))
+        );
+        // Wire names are case-sensitive in OpenSSH (`kex-names.c`); non-NIST hybrids stay unmapped.
+        assert_eq!(map_algorithm(ListKind::Kex, "MLKEM768X25519-SHA256"), None);
+        assert_eq!(map_algorithm(ListKind::Kex, "sntrup761x25519-sha512"), None);
     }
 
     #[test]

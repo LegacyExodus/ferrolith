@@ -1,0 +1,8 @@
+facts = [
+  { algorithm = "mlkem768x25519-sha256", symbol = "KexAlgorithms", name = "mlkem768x25519-sha256", position = 1, line = 5 },
+  { algorithm = "sha-256", symbol = "KexAlgorithms", name = "mlkem768x25519-sha256", position = 1, line = 5 },
+  { algorithm = "mlkem768nistp256-sha256", symbol = "KexAlgorithms", name = "mlkem768nistp256-sha256", position = 2, line = 5 },
+  { algorithm = "sha-256", symbol = "KexAlgorithms", name = "mlkem768nistp256-sha256", position = 2, line = 5 },
+  { algorithm = "mlkem1024nistp384-sha384", symbol = "KexAlgorithms", name = "mlkem1024nistp384-sha384", position = 3, line = 5 },
+  { algorithm = "sha-384", symbol = "KexAlgorithms", name = "mlkem1024nistp384-sha384", position = 3, line = 5 },
+]

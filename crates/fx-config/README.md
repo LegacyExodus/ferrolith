@@ -88,7 +88,7 @@ Copies of the nginx and Apache pages are in `ferrolith-workbench/evidence/2026-1
 |---|---|---|---|---|---|---|
 | `probes/config` (nginx/Apache/HAProxy) | 26 | 101 | 84 | 17 | 0 | 0 |
 | `probes/config` (OpenSSL `.cnf`, 7 files) | 6 | 29 | 24 | 5 | 0 | 0 |
-| `probes/config` (OpenSSH, 5 config files; 1 `.5` manpage refused) | 5 | 25 | 15 | 10 | 0 | 0 |
+| `probes/config` (OpenSSH, 6 config files; 1 `.5` manpage refused) | 6 | 26 | 16 | 10 | 0 | 0 |
 | `probes/config` (strongSwan, 7 config files; 1 `.5.in` manpage refused) | 6 | 21 | 21 | — | 0 | 0 |
 | 26-repo corpus (nginx/HAProxy) | 10 (5 nginx, 5 HAProxy) | 24 | 12 | 12 | 0 | 0 |
 | 26-repo corpus (OpenSSL `.cnf`, 151 files; 142 in `openssl`/`oqs-provider`/`node`) | 80 (71 openssl, 6 node, 3 oqs-provider) | 10,639 | 5,283 | 5,356 | 0 | 0 |
@@ -125,7 +125,6 @@ node ferrolith-workbench/tools/census-config-b02d.mjs <tree> <file>
 
 ## Not read yet
 
-- RFC 10042 SSH hybrid registry ids (B-02f).
 - Template variants of OpenSSH config files such as `sshd_config.j2` and `sshd_config.erb`.
 - Non-upstream vendor SSH keywords such as `GSSAPIKexAlgorithms` (Debian/Ubuntu `debian/patches/gssapi.patch`, RFC 4462; listed as `unsupported-syntax`).
 - strongSwan `auth` / `leftauth*` / `rightauth*` / `authby` signature-scheme constraints (`rsa-sha384`, `rsa/pss-sha512`, `pubkey-sha384`, `eap-tls:ecdsa-384-sha384` are listed as `unsupported-syntax`, never ignored in silence; parsing their algorithms into proven facts is not yet implemented).
