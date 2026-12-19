@@ -252,7 +252,7 @@ const PINS: &[(&str, u32, &str)] = &[
     (
         "lang-go",
         2,
-        "401fc7c9915ac090e6113005fce60d06fcc64c76e2ba8d87466fa04cfd118167",
+        "d5a7b3878c5fbace1fd271d6c7df093fe6bcb94ff70343316c0552e44e3c07ac",
     ),
 ];
 

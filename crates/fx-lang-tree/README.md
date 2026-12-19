@@ -38,7 +38,8 @@ Names follow JDK 25 (`KnownOIDs.java` at `jdk-25-ga`) and Java's standard algori
 | The name | Result |
 |---|---|
 | A string, a constant of the same file, or both joined with `+` | read |
-| A constant reached through a class that extends another | read, `inferred`: an inherited field would hide it |
+| A constant reached through a class that extends another | read, `inferred`: an inherited field or type would hide it |
+| A constant of a type that is not in scope at the use (JLS 6.3) | unresolved, `unresolved-import` |
 | A parameter, a call, a variable written again, a field another file can write | unresolved, `dynamic-value` |
 | A field with the name of a pattern variable declared earlier in the block | unresolved, `dynamic-value`: the pattern's scope depends on the control flow |
 | A constant of another file | unresolved, `unresolved-import` |
@@ -47,17 +48,18 @@ Names follow JDK 25 (`KnownOIDs.java` at `jdk-25-ga`) and Java's standard algori
 **Key sizes** come from the generator's one `initialize` or `init`: an integer, `ECGenParameterSpec`, `RSAKeyGenParameterSpec`, `DHGenParameterSpec` or `NamedParameterSpec`. They are `inferred`, since the order of the statements is not checked. A variable given two generators, or sized twice, has no size (`ambiguous`).
 
 - An EC key gives two `candidate` facts, ECDSA and ECDH.
+- A digest outside the registry (`MD2withRSA`) is an unknown `hash`, never left out. `NONEwithRSA` states none.
 - `Cipher.getInstance("AES")` has the mode ECB, marked `library-default`: SunJCE's, which the file does not state.
 
 An expression over 4 KiB is not read, and the fact points to the method's name.
 
 ## Evidence
 
-- **Probes:** `probes/java/`, 10 positive and 6 negative, every field of every fact stated.
-- **Corpus,** 2026-12-19: Keycloak, Spring Boot and strongSwan, 17,618 `.java` files. An independent oracle (its own lexer and regexes, workbench `tools/oracle-java-b07b.mjs`) finds the same 196 calls: 0 missing, 0 extra, 0 with another name. 138 calls have a known name; 58 are dynamic or from another file.
+- **Probes:** `probes/java/`, 12 positive and 6 negative, every field of every fact stated.
+- **Corpus,** 2026-12-20: Keycloak, Spring Boot and strongSwan, 17,618 `.java` files. An independent oracle (its own lexer and regexes, workbench `tools/oracle-java-b07b.mjs`) finds the same 196 calls: 0 missing, 0 extra, 0 with another name. 138 calls have a known name; 58 are dynamic or from another file.
 - **Parse failures,** tree-sitter-java 0.23.5: 2 of the 273 files parsed. Both use a type annotation on an array (`byte @Nullable []`), valid Java the grammar does not know.
 - **Hostile input:** 24 shapes of 900 KB on a 1 MiB stack, in linear time (release).
-- **Mutants:** 43 written by hand, 43 caught (workbench `tools/mutate-java-b07b.mjs`).
+- **Mutants:** 51 written by hand, 51 caught (workbench `tools/mutate-java-b07b.mjs`).
 
 ## Not covered yet
 
@@ -101,8 +103,8 @@ A string, an integer or an algorithm object may come through variables that are 
 
 ## Evidence
 
-- **Probes:** `probes/python/`, 11 positive and 5 negative, every field of every fact stated.
-- **Corpus,** 2026-12-19: 7 repositories, 22,591 Python files. An independent oracle (CPython 3.13's own parser and compiler scope tables, workbench `tools/oracle-python-b07c.py`) finds the same 2,237 uses: 0 missing, 0 extra, 0 with another API name. 577 values the calls state (algorithm, hash, mode, curve, key size) agree too.
+- **Probes:** `probes/python/`, 13 positive and 5 negative, every field of every fact stated.
+- **Corpus,** 2026-12-20: 7 repositories, 22,591 Python files. An independent oracle (CPython 3.13's own parser and compiler scope tables, workbench `tools/oracle-python-b07c.py`) finds the same 2,237 uses: 0 missing, 0 extra, 0 with another API name. 577 values the calls state (algorithm, hash, mode, curve, key size) agree too.
 - **Where:** 2,104 of those uses are in pyca/cryptography itself, mostly its tests. No corpus repository uses PyCryptodome: that part rests on probes and unit tables.
 - **Parse failures,** tree-sitter-python 0.25.0: 1 file, a type parameter with a default (`class A[T = B]`, Python 3.13).
 - **Hostile input:** 35 shapes of 900 KB on a 1 MiB stack, the slowest 2.4 s (release).
@@ -133,6 +135,8 @@ A string, an integer or an algorithm object may come through variables that are 
 - **One use, one fact.** `aes.NewCipher` with `cipher.NewGCM` around it is one fact, AES in GCM, at the mode. The hash of an HMAC, a KDF or a signature is its `hash` parameter.
 - `sha256.New`, `crypto.SHA256` or `x509.SHA256WithRSA` passed on is a use, `inferred`. One that is compared, or the key of a map, is not.
 - `elliptic.P256()` alone gives two `candidate` facts, ECDSA and ECDH.
+- BLAKE2 is a hash without a key (`nil`, `[]byte{}`) and a MAC with one. A key from elsewhere leaves the role open.
+- The symbol is `crypto/tls.Config.<field>` only in a `tls.Config`; a field of another type has its own name, and a list in a variable that of what it holds.
 - Go ignores the order of `CurvePreferences`, so none is stated.
 - Read but outside the registry, so unresolved with their name: XChaCha20-Poly1305, XSalsa20-Poly1305, Twofish, Kyber and Dilithium before the standards, the HPKE hybrids.
 
@@ -153,14 +157,14 @@ Go 1.26's `new(value)` is not in the grammar. A file it breaks is parsed again w
 
 ## Evidence
 
-- **Probes:** `probes/go/`, 14 positive and 5 negative, every field of every fact stated.
-- **Corpus,** 2026-12-19: 5 repositories, 31,140 Go files, 2,003 facts. Go 1.27.4's own parser and type checker resolve the names for an independent oracle (workbench `tools/gosites`, `tools/oracle-go-b07d.py`). At 2,112 places: 0 of the engine's facts missing, 0 wrong, and the 331 hashes, curves and key sizes it can compare agree. 10 rows differ and are the oracle's: it loses a map whose type is in another package, and reports `algo.New()` at the constant.
+- **Probes:** `probes/go/`, 16 positive and 5 negative, every field of every fact stated.
+- **Corpus,** 2026-12-20: 5 repositories, 31,140 Go files, 2,003 facts. Go 1.27.4's own parser and type checker resolve the names for an independent oracle (workbench `tools/gosites`, `tools/oracle-go-b07d.py`). At 2,112 places: 0 of the engine's facts missing, 0 wrong, and the 331 hashes, curves and key sizes it can compare agree. 10 rows differ and are the oracle's: it loses a map whose type is in another package, and reports `algo.New()` at the constant.
 - **TLS and certificate signatures:** a plain text search finds the same 104 settings and 44 signature algorithms; the engine has one more, through a package variable.
 - **Findings,** by hand: all 33 in the production code of Grafana and GitLab Runner name the right algorithm, size or version.
 - **Parse failures,** tree-sitter-go 0.25.0: 6 files, all code templates that Go refuses too. `new(value)` broke 18 before it was read.
-- **Hostile input:** 43 shapes of 900 KB on a 1 MiB stack, the slowest 5.3 s (release).
+- **Hostile input:** 45 shapes of 900 KB on a 1 MiB stack, the slowest 5.3 s (release).
 - **Speed,** median of 5 warm scans against the build without Go: Kubernetes 2.80 s, from 2.08 s; Boulder 1.08 s, from 0.55 s.
-- **Mutants:** 65 written by hand, 65 caught; 13 only after a second round of probes (workbench `tools/mutate-go-b07d.mjs`).
+- **Mutants:** 76 written by hand, 76 caught; 13 only after a second round of probes (workbench `tools/mutate-go-b07d.mjs`).
 
 ## Not covered yet
 
@@ -168,3 +172,4 @@ Go 1.26's `new(value)` is not in the grammar. A file it breaks is parsed again w
 - `go-jose`, `golang-jwt`, `minio/sha256-simd`, BoringSSL and OpenSSL bindings.
 - `x509.CreateCertificate` and key parsing, `tls.Config` without a `MinVersion`, `math/rand`.
 - Constants of other files, fields of structs, return values.
+- A block cipher that has a mode and is also used alone (`block.Encrypt`): only the mode is told.
