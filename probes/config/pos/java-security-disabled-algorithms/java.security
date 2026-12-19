@@ -1,0 +1,9 @@
+# Disabled and legacy algorithms: disabled versions become DisabledVersions,
+# and disabled/legacy algorithms are NEVER emitted as crypto-use algorithms.
+jdk.tls.disabledAlgorithms=SSLv3, TLSv1, TLSv1.1, DTLSv1.0, RC4, DES, \
+    MD5withRSA, DH keySize < 1024, EC keySize < 224, \
+    include jdk.disabled.namedCurves
+jdk.certpath.disabledAlgorithms=MD2, MD5, SHA1 jdkCA & usage TLSServer, \
+    RSA keySize < 1024
+jdk.jar.disabledAlgorithms=MD2, MD5, RSA keySize < 1024, DSA keySize < 1024
+jdk.tls.legacyAlgorithms=K_NULL, C_NULL, M_NULL, RC4_128, DES_CBC, 3DES_EDE_CBC

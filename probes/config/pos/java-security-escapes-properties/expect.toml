@@ -1,0 +1,16 @@
+[[facts]]
+algorithm = "sha-256"
+symbol = "securerandom.drbg.config"
+name = "SHA-256"
+line = 4
+
+[[facts]]
+reason = "unsupported-syntax"
+symbol = "jdk.tls.disabledAlgorithms"
+line = 5
+
+[[facts]]
+reason = "unsupported-syntax"
+symbol = "vendor.custom.policy"
+name = "strict"
+line = 6

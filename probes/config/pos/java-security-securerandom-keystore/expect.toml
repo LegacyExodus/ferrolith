@@ -1,0 +1,59 @@
+[[facts]]
+algorithm = "hmac"
+symbol = "securerandom.drbg.config"
+name = "HMAC_DRBG"
+line = 2
+
+[[facts]]
+algorithm = "sha-384"
+symbol = "securerandom.drbg.config"
+name = "SHA-384"
+line = 2
+
+[[facts]]
+algorithm = "aes-256"
+symbol = "securerandom.drbg.config"
+name = "AES-256"
+line = 3
+
+[[facts]]
+reason = "unsupported-syntax"
+symbol = "securerandom.strongAlgorithms"
+name = "NativePRNGBlocking:SUN"
+role = "rng"
+position = 1
+line = 4
+
+[[facts]]
+reason = "unsupported-syntax"
+symbol = "securerandom.strongAlgorithms"
+name = "PKCS11:SunPKCS11-NSS-FIPS"
+role = "rng"
+position = 2
+line = 4
+
+[[facts]]
+algorithm = "sha-1"
+symbol = "securerandom.strongAlgorithms"
+name = "SHA1PRNG:SUN"
+position = 3
+line = 4
+
+[[facts]]
+reason = "unsupported-syntax"
+symbol = "securerandom.source"
+name = "file:/dev/urandom"
+role = "rng"
+line = 5
+
+[[facts]]
+reason = "unsupported-syntax"
+symbol = "keystore.type"
+name = "pkcs12"
+line = 6
+
+[[facts]]
+reason = "config-indirection"
+symbol = "include"
+name = "/etc/crypto-policies/back-ends/java.config"
+line = 7

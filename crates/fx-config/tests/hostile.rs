@@ -1294,4 +1294,88 @@ proptest! {
         let first = ssh(raw.as_bytes(), &LIMITS);
         prop_assert_eq!(ssh(raw.as_bytes(), &LIMITS), first);
     }
+
+    #[test]
+    fn java_security_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = java_security("java.security", &raw, &LIMITS);
+        prop_assert_eq!(java_security("java.security", &raw, &LIMITS), first);
+    }
+
+    #[test]
+    fn java_security_structural_noise_never_panics(raw in "[=:,#!\"'\\\\ \\t\\x0c\\n\\r.a-zA-Z0-9_-]{0,200}") {
+        let first = java_security("java.security", raw.as_bytes(), &LIMITS);
+        prop_assert_eq!(java_security("java.security", raw.as_bytes(), &LIMITS), first);
+    }
+}
+
+fn java_security(rel: &str, raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
+    let path = RelPath::new(rel).expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    let mut sink = FactSink::new(&file);
+    let out = fx_config::JavaSecurityConf
+        .extract(&mut sink, limits)
+        .and_then(|()| sink.finish().map_err(ExtractError::from));
+    checked(rel, out)
+}
+
+#[test]
+fn java_security_budgets_latin1_escapes_and_disabled_invariants() {
+    let raw = b"jdk.tls.namedGroups=\"X25519, secp256r1, secp384r1\"\n";
+    assert_eq!(
+        java_security(
+            "java.security",
+            raw,
+            &Limits {
+                max_bytes: 10,
+                ..LIMITS
+            }
+        ),
+        Err(ExtractError::LimitExceeded(LimitKind::Bytes))
+    );
+    assert_eq!(
+        java_security("java.security", raw, &Limits { max_nodes: 2, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+    assert_eq!(
+        java_security("java.security", raw, &Limits { max_nodes: 3, ..LIMITS })
+            .expect("exact node budget")
+            .len(),
+        3
+    );
+
+    // Malformed \u escape fails at its backslash byte.
+    assert_eq!(
+        java_security("java.security", b"keystore.type=\\u12ZZ\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 14 })
+    );
+
+    // Latin-1 byte in comment and value does not drop valid entries.
+    let latin1 = b"# caf\xe9\njdk.tls.namedGroups=X25519\nvendor.note=jos\xe9\n";
+    let facts = java_security("java.security", latin1, &LIMITS).expect("latin1 parses");
+    assert_eq!(facts.len(), 2);
+
+    // BOM is stripped without breaking key dispatch.
+    let bom = b"\xEF\xBB\xBFjdk.tls.namedGroups=X25519MLKEM768\n";
+    let bom_facts = java_security("java.security", bom, &LIMITS).expect("bom parses");
+    assert_eq!(bom_facts.len(), 1);
+
+    // Huge continuation line and many entries stay linear.
+    let mut long_list = String::from("jdk.tls.namedGroups=");
+    for i in 0..4_000 {
+        if i > 0 {
+            long_list.push(',');
+        }
+        long_list.push_str(&format!("g{i}"));
+    }
+    long_list.push('\n');
+    let big = java_security(
+        "java.security",
+        long_list.as_bytes(),
+        &Limits {
+            max_nodes: 10_000,
+            ..LIMITS
+        },
+    )
+    .expect("4000 groups parse in linear time");
+    assert_eq!(big.len(), 4_000);
 }

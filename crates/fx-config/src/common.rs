@@ -46,7 +46,7 @@ pub(crate) struct Use<'a> {
 
 /// Writes the facts of one directive.
 pub(crate) struct Draft<'a> {
-    context: UsageContext,
+    context: Option<UsageContext>,
     provider: &'static str,
     symbol: &'a str,
     directive: Range<usize>,
@@ -65,7 +65,19 @@ impl<'a> Draft<'a> {
         directive: Range<usize>,
     ) -> Self {
         Self {
-            context,
+            context: Some(context),
+            provider,
+            symbol,
+            directive,
+            command: None,
+        }
+    }
+
+    /// A directive whose configuration key carries no single protocol context
+    /// (`context` is unresolved `no-context-signal`).
+    pub(crate) fn new_unscoped(provider: &'static str, symbol: &'a str, directive: Range<usize>) -> Self {
+        Self {
+            context: None,
             provider,
             symbol,
             directive,
@@ -121,8 +133,33 @@ impl<'a> Draft<'a> {
         role: Role,
         name: &str,
     ) -> Result<(), ExtractError> {
+        self.used_single_params(sink, at, id, role, name, None, None)
+    }
+
+    /// Like [`Draft::used_single`], attaching optional `mode` and `key-bits`
+    /// parameters without a list `position`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "single-value parameters mirror Draft::used_single with optional mode and key-bits"
+    )]
+    pub(crate) fn used_single_params(
+        &self,
+        sink: &mut FactSink<'_>,
+        at: &Range<usize>,
+        id: &'static str,
+        role: Role,
+        name: &str,
+        mode: Option<&'static str>,
+        key_bits: Option<u64>,
+    ) -> Result<(), ExtractError> {
         let bad = |_| ExtractError::Malformed { at: offset(at.start) };
-        let params = self.params(Some(name));
+        let mut params = self.params(Some(name));
+        if let Some(m) = mode {
+            params.insert(param("mode"), known(ParamValue::Text(ParamText::new(m).map_err(bad)?)));
+        }
+        if let Some(bits) = key_bits {
+            params.insert(param("key-bits"), known(ParamValue::Int(bits)));
+        }
         let algorithm = AlgorithmId::new(id).map_err(bad)?;
         let alg = Resolved::known(algorithm, Via::Config, Confidence::Proven).map_err(bad)?;
         self.push(sink, at, alg, known(role), params, Confidence::Proven)
@@ -185,6 +222,27 @@ impl<'a> Draft<'a> {
         name: Option<&str>,
     ) -> Result<(), ExtractError> {
         self.listed_at(sink, at, reason, name, None)
+    }
+
+    /// Like [`Draft::listed`], attaching a known `role` (for example `Role::Rng`
+    /// on `securerandom.source`) without a list `position`.
+    pub(crate) fn listed_in_role(
+        &self,
+        sink: &mut FactSink<'_>,
+        at: &Range<usize>,
+        role: Role,
+        reason: UnresolvedReason,
+        name: Option<&str>,
+    ) -> Result<(), ExtractError> {
+        let params = self.params(name);
+        self.push(
+            sink,
+            at,
+            Resolved::unknown(reason),
+            known(role),
+            params,
+            Confidence::Unresolved { reason },
+        )
     }
 
     /// Like [`Draft::listed`], attaching an optional 1-based list `position`
@@ -258,7 +316,7 @@ impl<'a> Draft<'a> {
             return self.listed(sink, at, UnresolvedReason::UnsupportedSyntax, None);
         };
         let payload = Payload::ProtocolSetting(ProtocolSetting {
-            protocol: self.context,
+            protocol: self.context.unwrap_or(UsageContext::Tls),
             setting,
             versions,
             items,
@@ -284,10 +342,14 @@ impl<'a> Draft<'a> {
         confidence: Confidence,
     ) -> Result<(), ExtractError> {
         let step = |s: &str| StepId::new(format!("config.{}.{s}", self.provider)).expect("a valid step id");
+        let context = match self.context {
+            Some(c) => known(c),
+            None => Resolved::unknown(UnresolvedReason::NoContextSignal),
+        };
         let draft = FactDraft {
             range: range(at)?,
             payload,
-            context: known(self.context),
+            context,
             confidence,
             derivation: vec![
                 DraftStep {

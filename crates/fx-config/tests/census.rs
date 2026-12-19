@@ -43,6 +43,10 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<String>, accepted: &mut u64) {
                 || name == "config"
                 || name.starts_with("swanctl.conf")
                 || name.starts_with("ipsec.conf")
+                || name == "java.security"
+                || name.ends_with(".java.security")
+                || name.starts_with("java.security.")
+                || name.ends_with(".properties")
         } {
             let Some(rel) = path
                 .strip_prefix(root)

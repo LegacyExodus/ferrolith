@@ -9,11 +9,13 @@
 //! | [`OpensslConf`] (`config-openssl`) | `*.cnf`, `openssl.cnf*` with OpenSSL TLS/provider/include directives | `openssl_conf`/`nodejs_conf` chains, `ssl_conf`, `MinProtocol`/`MaxProtocol`/`Protocol`, `CipherString`/`Ciphersuites`, `Groups`/`Curves`/`ECDHParameters`, `SignatureAlgorithms`/`ClientSignatureAlgorithms`, `providers`, `alg_section`, `.include`; the rest listed or in [`openssl::NOT_ALGORITHMS`] |
 //! | [`SshConf`] (`config-ssh`) | `sshd_config*`, `ssh_config*`, `.ssh/config`, `ssh/config`, `sshd_config.d/*.conf`, `ssh_config.d/*.conf` | `KexAlgorithms`, `Ciphers`, `MACs`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`/`PubkeyAcceptedKeyTypes`, `CASignatureAlgorithms`, `HostbasedAcceptedAlgorithms`/`HostbasedAcceptedKeyTypes`/`HostbasedKeyTypes` (with `+`, `-`, `^` list edits and wildcards), `FingerprintHash`, `RequiredRSASize`, `Include`; the rest in [`ssh::NOT_ALGORITHMS`] |
 //! | [`StrongswanConf`] (`config-strongswan`) | `swanctl.conf*`, `swanctl/conf.d/*.conf`, `ipsec.conf*` | `proposals`, `esp_proposals`, `ah_proposals`, `ike`, `esp`, `ah` (including `mlkem512`/`mlkem768`/`mlkem1024`, RFC 9370 `ke1_`..`ke7_`, strict `!`, `swanctl.conf` `default`), `include`; constrained `auth`/`leftauth*`/`rightauth*`/`authby`, unquoted second `=` in `ipsec.conf`, and unknown keywords listed, the rest in [`strongswan::SWANCTL_NOT_ALGORITHMS`] / [`strongswan::IPSEC_NOT_ALGORITHMS`] |
+//! | [`JavaSecurityConf`] (`config-java-security`) | `java.security`, `*.java.security`, `java.security.<suffix>`, override `*.properties` with `java.security` keys | `jdk.tls.disabledAlgorithms` (disabled TLS/DTLS versions only, never disabled algorithms as uses), `jdk.certpath.disabledAlgorithms`, `jdk.jar.disabledAlgorithms`, `jdk.tls.legacyAlgorithms`, `jdk.tls.namedGroups`, `jdk.tls.keyLimits`, `securerandom.*`, `keystore.type`, `include`; unknown keys listed, the rest in [`java_security::NOT_ALGORITHMS`] |
 //!
 //! No two extractors accept one file: nginx's directives are `ssl_…`,
 //! `mod_ssl`'s `SSL…` (letters only), HAProxy reads `.cfg` files, OpenSSL
-//! reads `.cnf` files, OpenSSH reads `sshd_config`/`ssh_config` paths, and
-//! strongSwan reads `swanctl.conf`/`ipsec.conf`.
+//! reads `.cnf` files, OpenSSH reads `sshd_config`/`ssh_config` paths,
+//! strongSwan reads `swanctl.conf`/`ipsec.conf`, and Java security reads
+//! `java.security` and override `.properties` files.
 //!
 //! **Facts.** A group, curve or TLS 1.3 suite is a `crypto-use` fact with its
 //! registry id, its `position` in the list (X20: the first is preferred, the
@@ -31,8 +33,10 @@
 pub mod apache;
 mod common;
 pub mod haproxy;
+pub mod java_security;
 pub mod nginx;
 pub mod openssl;
+mod properties;
 pub mod ssh;
 pub mod strongswan;
 mod tls;
@@ -40,6 +44,7 @@ mod values;
 
 pub use apache::ApacheConf;
 pub use haproxy::HaproxyCfg;
+pub use java_security::JavaSecurityConf;
 pub use nginx::NginxConf;
 pub use openssl::OpensslConf;
 pub use ssh::SshConf;
@@ -55,4 +60,5 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &OpensslConf,
     &SshConf,
     &StrongswanConf,
+    &JavaSecurityConf,
 ];

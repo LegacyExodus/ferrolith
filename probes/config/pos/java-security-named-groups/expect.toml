@@ -1,0 +1,48 @@
+[[facts]]
+algorithm = "x25519mlkem768"
+symbol = "jdk.tls.namedGroups"
+name = "X25519MLKEM768"
+position = 1
+line = 2
+
+[[facts]]
+algorithm = "x25519"
+symbol = "jdk.tls.namedGroups"
+name = "x25519"
+position = 2
+line = 2
+
+[[facts]]
+algorithm = "ecdh-p256"
+symbol = "jdk.tls.namedGroups"
+name = "secp256r1"
+position = 3
+line = 2
+
+[[facts]]
+algorithm = "dh"
+symbol = "jdk.tls.namedGroups"
+name = "ffdhe2048"
+position = 4
+key_bits = 2048
+line = 2
+
+[[facts]]
+algorithm = "ecdh"
+symbol = "jdk.tls.namedGroups"
+name = "secp224r1"
+position = 5
+line = 2
+
+[[facts]]
+reason = "unsupported-syntax"
+symbol = "jdk.tls.namedGroups"
+name = "unknownGroup"
+role = "key-establishment"
+position = 6
+line = 2
+
+[[facts]]
+reason = "unsupported-syntax"
+symbol = "jdk.tls.keyLimits"
+line = 3
