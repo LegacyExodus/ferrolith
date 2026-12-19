@@ -1,0 +1,4 @@
+# openssl pkey -pubout -outform DER: P-384.
+facts = [
+  { line = 0, format = "spki", field = "public-key", algorithm = "ecdsa-p384", role = "digital-signature", inferred = true },
+]

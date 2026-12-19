@@ -1,0 +1,4 @@
+# openssl rsa -RSAPublicKey_in -text: 2048 bits.
+facts = [
+  { line = 1, format = "pkcs1", field = "public-key", algorithm = "rsa", role = "digital-signature", inferred = true, key_bits = 2048 },
+]

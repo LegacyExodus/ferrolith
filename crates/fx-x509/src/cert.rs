@@ -216,7 +216,7 @@ pub(crate) fn read(bytes: &[u8], range: Range<usize>, budget: &mut u64) -> Resul
 }
 
 /// An AlgorithmIdentifier's OID and optional parameters.
-fn algorithm(r: &mut Reader<'_, '_>, t: &Tlv, bytes: &[u8]) -> Result<Alg, Error> {
+pub(crate) fn algorithm(r: &mut Reader<'_, '_>, t: &Tlv, bytes: &[u8]) -> Result<Alg, Error> {
     let mut a = r.inside(t);
     let id = a.expect(OID)?;
     let oid =
@@ -296,7 +296,7 @@ fn authority_key_id(r: &mut Reader<'_, '_>, value: &Tlv) -> Result<AuthorityKeyI
 /// first. The bits the first octet marks unused are cleared, as OpenSSL
 /// clears them (`ossl_c2i_ASN1_BIT_STRING`); the reader has checked that
 /// count is 0 to 7.
-fn key_usage(r: &mut Reader<'_, '_>, value: &Tlv, bytes: &[u8]) -> Result<u16, Error> {
+pub(crate) fn key_usage(r: &mut Reader<'_, '_>, value: &Tlv, bytes: &[u8]) -> Result<u16, Error> {
     let mut v = r.inside(value);
     let bits = v.expect(BIT_STRING)?;
     let c = bytes.get(bits.content.clone()).unwrap_or_default();

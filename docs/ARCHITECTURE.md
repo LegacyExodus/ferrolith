@@ -53,7 +53,7 @@ out/
 | `fx-intake` | Walking, budgets, path classes, skip ledger, digests | A |
 | `fx-winfs` | Windows file IDs: the one audited `unsafe` call (ADR-0011) | A |
 | `fx-vocab` | Aho-Corasick prefilter: API names, OIDs, PEM headers, algorithm strings | A |
-| `fx-x509` | Certificates, keys, CSRs | B |
+| `fx-x509` | Certificates (`x509-cert`); keys, CSRs and OpenSSH keys (`x509-key`) | B |
 | `fx-config` | Server, SSH, VPN, Kubernetes, Java and Spring configs | B |
 | `fx-deps` | Lockfiles and the readiness database | B |
 | `fx-lang-js` | JS/TS on `oxc` behind a guard (size, opening brackets, a stack sized by both), tree-sitter as the fallback (ADR-0012) | B |

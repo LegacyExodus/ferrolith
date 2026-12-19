@@ -1,0 +1,8 @@
+# The #97 review: a request whose subject is 128 bytes or more has a long
+# length, and was taken for a certificate. openssl req -inform DER -text:
+# RSA 2048, sha256WithRSAEncryption.
+facts = [
+  { line = 0, format = "pkcs10", field = "signature", algorithm = "rsa", role = "digital-signature", own_key = true, key_bits = 2048 },
+  { line = 0, format = "pkcs10", field = "signature", algorithm = "sha-256", role = "hash" },
+  { line = 0, format = "pkcs10", field = "subject-public-key", algorithm = "rsa", role = "digital-signature", inferred = true, key_bits = 2048 },
+]

@@ -57,6 +57,8 @@ pub(crate) fn key(oid: &str) -> Option<Key> {
         "1.2.840.10040.4.1" | "1.3.14.3.2.12" => Key::Dsa,
         "1.2.840.10045.2.1" => Key::Ec,
         "1.2.840.10046.2.1" => Key::Dh,
+        // PKCS #3 dhKeyAgreement, OpenSSL's "DH" keys: p first, as X9.42's.
+        "1.2.840.113549.1.3.1" => Key::Dh,
         other => Key::Fixed(fixed(other)?),
     })
 }

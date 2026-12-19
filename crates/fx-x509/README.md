@@ -1,13 +1,15 @@
 # fx-x509
 
-X.509 certificates, read from the file's bytes alone with a strict, bounded DER reader and no crypto library. QUEUE B-01a. Track B. Keys and CSRs are B-01b.
+X.509 certificates, keys and certification requests, read from the file's bytes alone with a strict, bounded DER reader and no crypto library. Track B. Two extractors:
+- `x509-cert`: certificates (QUEUE B-01a);
+- `x509-key`: public and private keys, requests and OpenSSH keys (QUEUE B-01b; [below](#keys-and-requests-x509-key)).
 
 ## What is read
 
 | Files | How |
 |---|---|
-| Any text file with a certificate PEM label (`CERTIFICATE`, `X509 CERTIFICATE`, `TRUSTED CERTIFICATE`), in any encoding: PEM is ASCII, so the file need not be UTF-8 | Every block, RFC 7468. A marker is `-----BEGIN <label>-----` or `-----END <label>-----` on one line, its label upper-case words; it may sit anywhere in a line, as in a source string. A certificate BEGIN opens a block and the next END with its label closes it, so a marker mentioned before a block never swallows it (OpenSSL's `PEM_read_bio` pairs them the same way). Two blocks joined on one dash run (`-----END CERTIFICATE-----BEGIN CERTIFICATE-----`) are both read. Between base64 lines these are skipped, so a certificate inside source code is read too: whitespace; the escapes `\n` and `\r`; `\` before a line break; JSON's `\/` (read as `/`); and seams between string literals (`"…" +` then `"…"` in JS, Go and Java; `"…" "…"` in Python and C; `"…",` then `"…"` in a C array; Python's `b`, `r` and `u` prefixes) |
-| A binary file named `*.der`, `*.cer`, `*.crt` or `*.cert` that starts like a certificate (RFC 5280 §4.1: a SEQUENCE holding a SEQUENCE that opens with a version or a serial number) | The first certificate. A key named `.der` is not a certificate (B-01b reads keys) |
+| Any text file with a certificate PEM label (`CERTIFICATE`, `X509 CERTIFICATE`, `TRUSTED CERTIFICATE`), in any encoding: PEM is ASCII, so the file need not be UTF-8 | Every block, RFC 7468. A marker is `-----BEGIN <label>-----` or `-----END <label>-----` on one line, its label upper-case words; it may sit anywhere in a line, as in a source string. A certificate BEGIN opens a block and the next END with its label closes it, so a marker mentioned before a block never swallows it (OpenSSL's `PEM_read_bio` pairs them the same way). Two blocks joined on one dash run (`-----END CERTIFICATE-----BEGIN CERTIFICATE-----`) are both read. Between base64 lines these are skipped, so a certificate inside source code is read too: whitespace; the escapes `\n` and `\r`; `\` before a line break; JSON's `\/` (read as `/`); seams between string literals (`"…" +` then `"…"` in JS, Go and Java; `"…" "…"` in Python and C; `"…",` then `"…"` in a C array; `"…" .` in Perl and PHP; Python's `b`, `r` and `u` prefixes), with `//` comments and `\` continuations inside the seam; and a comment leader at a line's start (`*` in C and JSDoc blocks, `#`, `// `) |
+| A binary file named `*.der`, `*.cer`, `*.crt` or `*.cert` that starts like a certificate (RFC 5280 §4.1: a SEQUENCE holding a SEQUENCE that opens with a version or a serial number) | The first certificate. A key named `.der` is not a certificate, nor is a request (its version is followed by a Name, not an AlgorithmIdentifier): `x509-key` reads both |
 
 ## Facts per certificate
 
@@ -41,6 +43,59 @@ An ECDSA signature then carries the subject key's curve, `ecdsa-<curve>` for a r
 - a negative or zero RSA modulus or DSA or DH prime gives no `key-bits`; OpenSSL prints its size as if it were positive;
 - `md2` and an MTC proof (`id-alg-mtcProof`) are `unsupported-syntax`, with their name;
 - a validity that RFC 5280 §4.1.2.5 does not allow (no seconds, an offset, fractional seconds) gives no `certificate` fact. The uses are still written, and the file is listed `malformed` once every certificate in it has been read (agreed in the #28 review).
+
+## Keys and requests (`x509-key`)
+
+| Files | Format (`key-format`) | Read |
+|---|---|---|
+| `PUBLIC KEY` | `spki` | the key, as a certificate's subject key: RSA size, EC curve, DSA p, the algorithm by OID |
+| `RSA PUBLIC KEY`, `RSA PRIVATE KEY` | `pkcs1` | the modulus's size |
+| Any of these labels over another format's DER (a PKCS #8 key under `RSA PRIVATE KEY`) | what it holds | the label's format first, then the others, as Go's `crypto/tls` loads keys whatever the label |
+| `PRIVATE KEY` | `pkcs8` | the key by its OID; an RSA modulus; a DH key's p (X9.42 or PKCS #3); an ML-DSA or ML-KEM key's encoding (`private-key-encoding`): RFC 9881 and RFC 9935's `seed`, `expanded` or `both`, or the pre-standard forms OpenSSL still reads, `bare-seed`, `bare-priv` and OQS's `oqskeypair`, each by its parameter set's sizes |
+| `ENCRYPTED PRIVATE KEY` | `pkcs8-encrypted` | the scheme: PBES2 (PBKDF2 with its PRF hash, or scrypt; AES, 3DES, DES, RC2), PBES1 (DES or RC2 with MD2, MD5 or SHA-1) and PKCS #12's PBE (RC4, 3DES or RC2 with SHA-1). The key is `encrypted` |
+| `EC PRIVATE KEY` | `sec1` | the curve, from the key's own parameters |
+| `DSA PRIVATE KEY` | `openssl-dsa` | p's size |
+| `RSA`, `EC` or `DSA PRIVATE KEY` with `Proc-Type: 4,ENCRYPTED` | as above | RSA or DSA without a size (EC is `encrypted`: the curve is inside); the `DEK-Info` cipher; MD5, which OpenSSL derives the key with (`EVP_BytesToKey`) |
+| `CERTIFICATE REQUEST`, `NEW CERTIFICATE REQUEST` | `pkcs10` | as a certificate: the key, with the keyUsage its `extensionRequest` asks for, and the signature with its hash |
+| `OPENSSH PRIVATE KEY` | `openssh` | each public key (in the clear); the cipher and KDF (`bcrypt`) when it has a passphrase, with an AEAD cipher's tag after the encrypted section |
+| A line `<type> AAAA…` in any text file (`.pub`, `authorized_keys`, `known_hosts`, configuration, code) | `openssh` | `ssh-rsa`, `ssh-dss`, `ecdsa-sha2-nistp256/384/521`, `ssh-ed25519`, `ssh-ed448`, the `sk-` security keys, and the key of each `-cert-v01` certificate |
+| A binary file named `.der`, `.key`, `.pk8`, `.p8`, `.pkcs8`, `.csr`, `.req` or `.p10`, not like a certificate, whose SEQUENCE opens with a version (INTEGER 0 or 1), with a SEQUENCE that opens with an OID or version 0, or holds exactly an RSA n and e (two INTEGERs, the second odd and at least 17) | each DER format above | the first format that reads whole. DH parameters (p and g = 2 or 5; or p, g, q), CRLs and OCSP requests are not accepted |
+
+**Facts.** One `crypto-use` per key, and per algorithm of an encryption scheme:
+- a key: `key-format`, `key-field` (`public-key` or `private-key`), and `key-bits` or the curve in the id, as for a certificate's subject key. Nothing states a key file's role, so a signature algorithm's key is `digital-signature`, inferred; OpenSSH keys sign (RFC 4252 §7), so theirs is proven;
+- an encryption scheme: `key-field = encryption`, with `mode`, `key-bits` (RC2, RC4) or `hash` (PBKDF2's PRF);
+- a request: `csr-sha256` (the hex SHA-256 of its DER) and `csr-field` (`subject-public-key` or `signature`). PKCS #10 §3 signs a request with its own key, so a signature of the key's kind carries that key's curve or size, `inferred`: it is not verified. Never the subject name.
+
+**Secrets (ADR-0007 §3, Q-T5).** A private key's facts sit on its BEGIN line, or on a DER file's first element header, never on its key bytes: no record holds a digest of them, so nothing needs masking. A public key line's facts cover the type and the base64, never the comment (often `user@host`).
+
+**Broken input.** A block or DER file no format reads is `malformed` at its start, after the rest of the file is read. A PKCS #8 key whose inner key cannot be read keeps its use from its OID (no size, or an unresolved encoding), and the file is listed. A PKCS #8 EC key whose inner ECPrivateKey names another curve is `ambiguous` (OpenSSL takes the inner curve, pyca refuses the key), and the file is listed. An OpenSSH line whose blob is its type and more, but cut short, is `malformed` at the type; one that holds only its type (documentation's `ssh-rsa AAAAB3NzaC1yc2E...`) is not a key. Every key, line and SSH key in a file costs budget, so a file of 2^32 claimed keys stops at `max_nodes`.
+
+**Sources.** RFC 5280 §4.1.2.7, RFC 8017 App. A.1, RFC 5958, RFC 5915, RFC 2986 and RFC 2985 §5.4.2, RFC 8018 (PBES1, PBES2, PBKDF2), RFC 7914 (scrypt), RFC 7292 App. C (PKCS #12 PBE), RFC 1421/1423 (`Proc-Type`, `DEK-Info`); RFC 9881 §6 and RFC 9935 §6 (ML-DSA and ML-KEM private keys), FIPS 204 Table 2 and FIPS 203 Table 3 (sizes), OpenSSL's `EVP_PKEY-ML-DSA(7)` and `EVP_PKEY-ML-KEM(7)` (`input_formats`); PKCS #3 (`dhKeyAgreement`); OpenSSH `sshkey.c` (`authlen`), `PROTOCOL.key`, `PROTOCOL.u2f`, `PROTOCOL.certkeys`, RFC 4253 §6.6, RFC 5656 §3.1, RFC 8709 §4.
+
+**Evidence (2026-12-14).**
+- `probes/keys/`: 44 positive and 6 negative probes (`tests/key_probes.rs`), every field of every fact stated. OpenSSL 3.5.9 and `ssh-keygen` made them (`ferrolith-workbench/tools/gen-keys-b01b.sh`), and each expectation was checked against their own output (`openssl pkey -text`, `req -text`, `asn1parse`, `ssh-keygen -l`), saved in `ferrolith-workbench/evidence/2026-12-14-b01b/`.
+- The ML-DSA-65 encodings come from OpenSSL's `ml-dsa.output_formats` (`seed-only`, `priv-only`, `seed-priv`, `bare-seed`, `bare-priv`, `oqskeypair`); ML-KEM-512 from `ml-kem.output_formats` (`seed-only`, `oqskeypair`).
+- `tests/key_hostile.rs`: 100,000 nested SEQUENCEs, 3,000 blocks, 20,000 key lines, 2^32 claimed OpenSSH keys, lengths past the end, and a broken inner key.
+- `private_key_facts_never_cover_the_key` checks every private-key fact's span.
+- 38 hand mutants (`ferrolith-workbench/tools/mutants-b01b.mjs`), each applied alone against the key tests: all 38 caught. The first run left 5 alive (the PBKDF2 default, an SSH certificate's nonce, the PKCS #8 version, the key-line budget, the private-key span); each got a test.
+- **Corpus census** (the 26-repository corpus, `fx scan`, then `ferrolith-workbench/tools/census-keys-b01b.mjs`): each of the 3,916 keys and requests found was decoded again on its own by OpenSSL 3.5.9 (`pkey`, `req`, `rsa`, `ec`, `dsa`) or `ssh-keygen -l`, and its algorithm, size and curve compared.
+  - 3,729 agree, 0 disagree.
+  - 126 are encrypted, so not compared.
+  - 42 the oracle cannot read: 14 HSS public keys and 9 OpenSSH DSA keys (OpenSSL 3.5.9 and this `ssh-keygen` lack them), 3 of pyca's OpenSSH certificates `ssh-keygen` refuses by design (a DSA signer, an invalid certificate type, a broken signature key type), and 16 test vectors whose key values OpenSSL refuses (an all-ones X25519 point, an EC scalar out of range, a DSA key without parameters) while this crate reads only their structure.
+  - 19 are unresolved here: 12 SM2 keys (`unknown-oid`, the registry has no SM2), 6 OpenSSH `ssh-mldsa44-ed25519` composite keys (`unsupported-syntax`), and pyca's `ec-inconsistent-curve2.pem` (`ambiguous`).
+- **Malformed files:** 116, each checked. In 100, OpenSSL refuses the block too (documentation's `...`, blocks cut short, made-up keys); 11 are invalid keys `asn1parse` still reads (wrong versions, inconsistent curves, `AAAA` placeholders, a typo'd `Proc-Type`, a request attribute with no value, which RFC 2986 forbids); 5 are DER keys OpenSSL refuses, scripts with broken keys, or an OpenSSH line split across Python literals.
+- **Certificates:** the PEM reader is shared. Against `main`'s build on the same corpus, `x509-cert` gains 21 certificates (in C comments and Perl strings; their SHA-256 fingerprints match OpenSSL's) and lists 12 fewer files: 9 requests named `.der` and the 3 files now read.
+
+**Not verified, or not read yet:**
+- Encrypted keys' iteration counts and salts.
+- PKCS #12 (`.p12`, `.pfx`), Java keystores, PuTTY (`.ppk`) and RFC 4716 (`---- BEGIN SSH2 PUBLIC KEY ----`) files.
+- `EC PARAMETERS` and `DH PARAMETERS` blocks: parameters, not keys.
+- Recall is measured on keys the extractor found; a key in a shape it does not accept at all (below) is counted by no oracle.
+- A bare PKCS #1 RSA public key in DER with e below 17 (e = 3) is not accepted: it is not told apart from DH parameters.
+- The converse: PKCS #3 DH parameters in DER whose generator is odd and at least 17 (large generators exist, as in RFC 5114) are read as an RSA public key of p's size. A `.der` file of such parameters is rare; not measured.
+- SM2 keys and OpenSSH's composite ML-DSA keys are unresolved: the registry has no id for them.
+- Strings joined by `concat()`, `join`, interpolation or `/* */` comments, and SSH key lines split across string literals, are listed `malformed`.
+- No key is checked against its own math (a modulus's factors, a point on its curve).
 
 ## Sources (checked 2026-12-04; hostile certificates 2026-12-11)
 
@@ -111,9 +166,8 @@ A broken block is `malformed` at its BEGIN line, after every other certificate i
   - a certificate whose extensions OpenSSL finds invalid (pyca `malformed-san.pem`): OpenSSL gives no verdict. This crate does not read subjectAltName, so it judges such a certificate on the rest.
 - fx-assess does not model the keyUsage test in OpenSSL's `check_ca`: a self-signed version 1 certificate whose keyUsage lacks keyCertSign still counts as a CA.
 - Names compare as OpenSSL's `X509_NAME_cmp` compares them (schema 1.2, `src/name.rs`): string values in any of the seven string types, case-folded for ASCII only, with whitespace trimmed and collapsed. Like OpenSSL, a non-ASCII letter compares as written, so `É` and `é` differ.
-- Certificates inside PKCS#7 (`.p7b`), PKCS#12 (`.p12`, `.pfx`) and Java keystores: not read yet.
-- Strings joined in other ways (a comment inside the seam, `concat()`, `join`, template interpolation) do not decode as one block. They are listed `malformed`, never silent.
+- Certificates inside PKCS#7 (`.p7b`, B-01c), PKCS#12 (`.p12`, `.pfx`) and Java keystores: not read yet.
+- Strings joined in other ways (a `/* */` comment inside the seam, `concat()`, `join`, template interpolation) do not decode as one block. They are listed `malformed`, never silent.
 - A BEGIN marker written as plain text (Kubernetes' `certreload_test.go` searches for `"-----BEGIN CERTIFICATE-----"`) looks the same as a cut block. Such a file is listed `malformed`, and its certificates are still read.
 - OpenSSL 3.5.9 cannot decode HSS, XMSS, XMSS^MT, RSAES-OAEP or id-ecDH keys, so no oracle checks their key bytes. No size is reported for the hash-based keys.
 - A generic id's `curve` is the namedCurve OID only; explicit parameters of a curve outside the registry carry none.
-- A DH key under PKCS#3's `dhKeyAgreement` OID (1.2.840.113549.1.3.1) instead of X9.42's `dhpublicnumber` (RFC 3279 §2.3.3) is `unknown-oid`, unresolved but kept.

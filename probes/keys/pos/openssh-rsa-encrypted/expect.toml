@@ -1,0 +1,6 @@
+# ssh-keygen -l: RSA 3072; passphrase-protected: aes256-ctr with bcrypt (PROTOCOL.key).
+facts = [
+  { line = 1, format = "openssh", field = "encryption", algorithm = "aes-256", role = "symmetric-encryption", mode = "ctr" },
+  { line = 1, format = "openssh", field = "encryption", algorithm = "bcrypt", role = "kdf" },
+  { line = 1, format = "openssh", field = "private-key", algorithm = "rsa", role = "digital-signature", key_bits = 3072 },
+]

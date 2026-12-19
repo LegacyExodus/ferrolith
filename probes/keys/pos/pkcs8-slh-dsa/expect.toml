@@ -1,0 +1,4 @@
+# openssl pkey -text: SLH-DSA-SHA2-128s.
+facts = [
+  { line = 1, format = "pkcs8", field = "private-key", algorithm = "slh-dsa-sha2-128s", role = "digital-signature", inferred = true },
+]

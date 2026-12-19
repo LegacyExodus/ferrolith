@@ -1,0 +1,4 @@
+# asn1parse: ML-KEM-768, seed and expanded key.
+facts = [
+  { line = 1, format = "pkcs8", field = "private-key", algorithm = "ml-kem-768", role = "key-establishment", encoding = "both" },
+]
