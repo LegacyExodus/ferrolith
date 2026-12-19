@@ -3,7 +3,7 @@
 //   node .github/scripts/determinism.mjs run <fx binary> <result.json>
 //     Scans this repository's tracked files (every probe is among them) four
 //     ways and fails unless all four give the same bytes:
-//       one thread; every core; every core with another time zone, locale and
+//       one thread; eight threads; every core with another time zone, locale and
 //       working folder (D2, D6, D8); every text file rewritten with CRLF (D5).
 //     Writes the SHA-256 of each output for `compare`.
 //   node .github/scripts/determinism.mjs compare <folder> <name>...
@@ -30,10 +30,10 @@ function digests(out) {
   for (const f of fs.readdirSync(out).sort()) {
     let bytes = fs.readFileSync(path.join(out, f));
     if (f === "manifest.json") {
-      const m = JSON.parse(bytes);
-      if (!m.environment || !m.digested) die("manifest.json has no `environment` or `digested` block");
-      delete m.environment;
-      bytes = JSON.stringify(m);
+      // Cut out of the text, not parsed: every other byte is compared.
+      const parts = bytes.toString("latin1").split(/^  "environment": \{\n(?:    .*\n)*  \},?\n/m);
+      if (parts.length !== 2 || !parts.join("").includes('"digested": {')) die("manifest.json: no `environment` block where it is cut out, or no `digested`");
+      bytes = Buffer.from(parts.join(""), "latin1");
     }
     d[f] = sha(bytes);
   }
@@ -66,7 +66,7 @@ function run(fx, result) {
     const bytes = fs.readFileSync(name);
     for (const root of [lf, crlf]) fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
     fs.writeFileSync(path.join(lf, name), bytes);
-    const wide = text ? Buffer.from(bytes.toString("latin1").replace(/\n/g, "\r\n"), "latin1") : bytes;
+    const wide = text ? Buffer.from(bytes.toString("latin1").replace(/\r?\n/g, "\r\n"), "latin1") : bytes;
     if (wide.length !== bytes.length) rewritten += 1;
     fs.writeFileSync(path.join(crlf, name), wide);
   }
@@ -85,7 +85,7 @@ function run(fx, result) {
 
   const elsewhere = { cwd: tmp, env: { ...process.env, TZ: "Pacific/Kiritimati", LANG: "tr_TR.UTF-8", LC_ALL: "tr_TR.UTF-8" } };
   const others = [
-    ["every-core", scan("every-core", lf, [])],
+    ["eight-threads", scan("eight-threads", lf, ["--threads", "8"])],
     ["elsewhere", scan("elsewhere", lf, [], elsewhere)],
     ["crlf", scan("crlf", crlf, [])],
   ];
