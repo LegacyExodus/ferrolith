@@ -7,3 +7,7 @@ await crypto.subtle.digest("cSHAKE128", data);
 await crypto.subtle.encapsulateKey({ name: "ML-KEM-768" }, pub, { name: "AES-GCM" }, false, ["encrypt"]);
 await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-512", length: 512 }, false, ["sign"]);
 await crypto.subtle.sign({ name: "HMAC", length: 512 }, key, data);
+crypto.generateKey("hmac", { length: 256 }, done);
+crypto.generateKeySync("hmac", { length: bits });
+crypto.generateKeySync("aes", { length: 192 });
+crypto.generateKey("aes", { length: bits }, done);

@@ -343,6 +343,11 @@ impl Call {
                     x.params
                         .insert(param("key-bits"), Resolved::unknown(UnresolvedReason::DynamicValue));
                 }
+                if names == Names::SecretKeyType && m.id == Some("hmac") {
+                    // Node requires `length` in bits (`keygen.js` 339-340).
+                    let length = self.args.get(1).and_then(|o| o.prop("length"));
+                    x.params.insert(param("key-bits"), self.int_param(length));
+                }
                 out.push(x);
             }
             (_, other) => out.push(self.unresolved_arg(other)),
