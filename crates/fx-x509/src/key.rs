@@ -212,22 +212,15 @@ pub(crate) fn read(
         }
         Format::Pkcs1 => {
             // RSAPrivateKey: version, n, e, d, p, q, dp, dq, qinv, then
-            // otherPrimeInfos for version 1 (multi-prime), only there
-            // (RFC 8017 A.1.2).
-            let v = r.expect(INTEGER)?;
-            let multi = match der.get(v.content.clone()) {
-                Some([0]) => false,
-                Some([1]) => true,
-                _ => return Err(der::Error::Bad(der::Bad(v.whole.start))),
-            };
+            // otherPrimeInfos for version 1 (multi-prime). The version is not
+            // judged: OpenSSL 3.5.9 reads a key of version 17 (the #97
+            // review; the A-35 census).
+            r.expect(INTEGER)?;
             let n = r.expect(INTEGER)?;
             for _ in 0..7 {
                 r.expect(INTEGER)?;
             }
-            if multi {
-                r.expect(SEQUENCE)?;
-            }
-            r.finish()?;
+            r.optional(SEQUENCE)?;
             Parsed::Rsa {
                 bits: crate::positive_bits(der.get(n.content).unwrap_or_default()),
             }
@@ -267,11 +260,9 @@ pub(crate) fn read(
             let info = r.expect(SEQUENCE)?;
             let (key_alg, key, key_usage) = {
                 let mut i = r.inside(&info);
-                let v = i.expect(INTEGER)?;
-                if der.get(v.content.clone()) != Some(&[0][..]) {
-                    // Version 1 is the only one (RFC 2986 §4.1).
-                    return Err(der::Error::Bad(der::Bad(v.whole.start)));
-                }
+                // The version is not judged: OpenSSL 3.5.9 reads a request
+                // of version 2 or 6 (the #97 review's census).
+                i.expect(INTEGER)?;
                 i.expect(SEQUENCE)?; // subject: never read (personal data)
                 let spki = i.expect(SEQUENCE)?;
                 let (key_alg, key) = {
@@ -1274,10 +1265,12 @@ mod tests {
         assert_eq!(enc(tlv(OCTET_STRING, &[1; 1632 + 799]), "ml-kem-512"), None);
     }
 
-    /// The #97 review: RSAPrivateKey is version 0, or 1 with
-    /// otherPrimeInfos (RFC 8017 A.1.2); a request is version 0 (RFC 2986).
+    /// Recall first: a version RFC 8017 or RFC 2986 does not define is still a
+    /// key OpenSSL 3.5.9 reads (pyca's rsa-wrong-version.pem, version 17;
+    /// OpenSSL's x509-req-detect-invalid-version.pem, version 6), so it is
+    /// read, never refused (the #97 review, checked on the corpus).
     #[test]
-    fn versions_are_checked() {
+    fn versions_are_not_judged() {
         let ints = |v: u8| {
             [vec![tlv(INTEGER, &[v])], vec![tlv(INTEGER, &[0x41]); 8]]
                 .concat()
@@ -1288,16 +1281,14 @@ mod tests {
         let ok = |der: Vec<u8>| read(Format::Pkcs1, &der, 0..der.len(), &mut 100).is_ok();
         assert!(ok(key(0, &[])));
         assert!(ok(key(1, &others)));
-        assert!(!ok(key(1, &[])), "version 1 needs otherPrimeInfos");
-        assert!(!ok(key(0, &others)), "version 0 has none");
-        assert!(!ok(key(2, &[])), "no version 2");
+        assert!(ok(key(17, &[])));
         let csr = include_bytes!("../../../probes/keys/pos/csr-rsa-der/req.der").to_vec();
         let at = csr.windows(3).position(|w| w == [INTEGER, 1, 0]).expect("the version");
         let ok = |der: &[u8]| read(Format::Csr, der, 0..der.len(), &mut 1000).is_ok();
         assert!(ok(&csr));
-        let mut v1 = csr.clone();
-        v1[at + 2] = 1;
-        assert!(!ok(&v1), "a request is version 0");
+        let mut v6 = csr.clone();
+        v6[at + 2] = 5;
+        assert!(ok(&v6));
     }
 
     #[test]
