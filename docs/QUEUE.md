@@ -171,7 +171,7 @@ From [audits/2026-12-11-gemini-blind.md](audits/2026-12-11-gemini-blind.md), whe
 | B-07b | `fx-lang-tree` (beta): one tree-sitter extractor for the other languages ([ADR-0012](adr/0012-source-parsers.md)), Java first: the JCA's `getInstance` calls and key sizes | B-07 | `crates/fx-lang-tree`, `probes/java/` | Probe pairs per API; parse-failure rates in the README; an oracle agrees on the corpus's Java | done #108 |
 | B-07c | `fx-lang-tree`: Python (`hashlib`, `hmac`, `ssl`, `cryptography`, PyCryptodome) | B-07b | `crates/fx-lang-tree`, `probes/python/` | As B-07b, on the corpus's Python | done #110 |
 | B-07d | `fx-lang-tree`: Go (`crypto/*`, `golang.org/x/crypto`, `circl`) | B-07b | `crates/fx-lang-tree`, `probes/go/` | As B-07b, on the corpus's Go | done #111 |
-| B-07e | `fx-lang-tree`: Java beyond `getInstance`: `SSLContext` and enabled protocols, `KeyStore`, Bouncy Castle's own classes, `jjwt` | B-07b | `crates/fx-lang-tree`, `probes/java/` | Probe pairs per API | claimed |
+| B-07e | `fx-lang-tree`: Java beyond `getInstance`: `SSLContext` and enabled protocols, `KeyStore`, Bouncy Castle's own classes, `jjwt` | B-07b | `crates/fx-lang-tree`, `probes/java/` | Probe pairs per API | in review #115 |
 | B-08 | Held-out run for Track A's code | W0-6, A-11 | `ferrolith-heldout` | Results recorded separately | ready |
 | B-09 | JS/TS precision on the triaged corpus, with denominators | B-06, B-07 | `docs/numbers.json` via CI | In the scorecard | blocked: B-06 |
 
