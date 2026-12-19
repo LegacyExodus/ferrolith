@@ -83,6 +83,7 @@
 - **Grammar lag is real.** tree-sitter-go 0.25.0 rejects Go 1.26's `new(value)`: 106 of 5,202 Go hits have an error node.
   - A per-grammar parse-failure rate on the corpus is gated, so a new failure shows up.
   - tree-sitter-java 0.23.5 rejects a type annotation on an array (`byte @Nullable []`): 2 of 273 files parsed (B-07b).
+  - tree-sitter-python 0.25.0 rejects a type parameter with a default (`class A[T = B]`, Python 3.13): 1 file of 22,591 (B-07c).
 - **Memory:**
   - On the corpus, parsers stayed under 70 MB above the loaded files.
   - **tree-sitter's hostile peak is up to 461 bytes per source byte** (Python brackets: 921 MB for a 2 MB file; peaks in decimal megabytes).

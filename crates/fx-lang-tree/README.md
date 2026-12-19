@@ -1,10 +1,17 @@
 # fx-lang-tree
 
-Source languages read with tree-sitter ([ADR-0012](../../docs/adr/0012-source-parsers.md), decision 3). One so far: Java, through the Java Cryptography Architecture (JCA), as `crypto-use` facts. QUEUE B-07b, beta.
+Source languages read with tree-sitter ([ADR-0012](../../docs/adr/0012-source-parsers.md), decision 3), as `crypto-use` and `protocol-setting` facts. Beta.
+
+- [Java](#java) (QUEUE B-07b): the Java Cryptography Architecture (JCA).
+- [Python](#python) (QUEUE B-07c): `hashlib`, `hmac`, `ssl`, `cryptography`, PyCryptodome.
+
+A file is at most 1 MiB: tree-sitter's memory reaches 461 bytes per source byte on hostile input. A larger file is listed `too-large`. Budgets (R12): `max_bytes`, and `max_nodes` over the walk and every lookup. Nothing recurses on the depth of the source.
+
+# Java
 
 ## Files
 
-`.java`, text, holding `getInstance` and `security` or `crypto`. At most 1 MiB: tree-sitter's memory reaches 461 bytes per source byte on hostile input. A larger file is listed `too-large`.
+`.java`, text, holding `getInstance` and `security` or `crypto`.
 
 ## What is read
 
@@ -41,9 +48,7 @@ Names follow JDK 25 (`KnownOIDs.java` at `jdk-25-ga`) and Java's standard algori
 - An EC key gives two `candidate` facts, ECDSA and ECDH.
 - `Cipher.getInstance("AES")` has the mode ECB, marked `library-default`: SunJCE's, which the file does not state.
 
-## Budgets (R12)
-
-`max_bytes`, and `max_nodes` over the walk and every lookup. Nothing recurses on the depth of the source. An expression over 4 KiB is not read, and the fact points to the method's name.
+An expression over 4 KiB is not read, and the fact points to the method's name.
 
 ## Evidence
 
@@ -59,3 +64,52 @@ Names follow JDK 25 (`KnownOIDs.java` at `jdk-25-ga`) and Java's standard algori
 - Libraries: Bouncy Castle's own classes, `jjwt`, Nimbus, Tink. Kotlin and Scala.
 - Constants of other files, method return values, `switch` and `?:` values.
 - The parser's memory is not charged against `--memory-budget` (ADR-0012 asks for it); the size cap bounds each file.
+
+# Python
+
+## Files
+
+`.py` and `.pyw`, UTF-8, holding one of `hashlib`, `hmac`, `cryptography`, `Crypto`, `PROTOCOL_`, `TLSVersion`.
+
+## What is read
+
+| Library | Calls |
+|---|---|
+| `hashlib`, `hmac` | Every constructor, `new`, `file_digest`, `getattr(hashlib, …)`, `pbkdf2_hmac`, `scrypt`; `hmac.new`, `HMAC`, `digest` |
+| `ssl` | `PROTOCOL_TLSv1` and its like; `minimum_version` and `maximum_version` |
+| `cryptography` at `89718e6` | `Cipher`, the AEAD classes, `Fernet`, hashes, MACs, KDFs, key wrap, HPKE suites; RSA, DSA, DH, EC, Edwards and Montgomery keys, ML-KEM, ML-DSA, the paddings |
+| PyCryptodome, as `Crypto` or `Cryptodome` | `Cipher`, `Hash`, `PublicKey`, `Signature`, `Protocol.KDF` |
+
+- **One use, one fact.** The hash of an HMAC, a KDF, `ECDSA` or OAEP is its `hash` parameter, and the algorithm of `Cipher` is the cipher's. Neither is a second fact.
+- `hashlib.sha256` passed on without a call is a use, `inferred`.
+- An EC key gives two `candidate` facts, ECDSA and ECDH; `DSS` gives ECDSA and DSA. An RSA key has no role.
+- PyCrypto's and PyCryptodome's defaults (ECB, HMAC with MD5, SHA-1 in PBKDF2 and OAEP) are marked `library-default`.
+- An HPKE hybrid KEM has no registry id yet: unresolved, with its name.
+
+## How sure
+
+| The name | Result |
+|---|---|
+| An import leads to the API, by Python's scope rules | `proven` |
+| The name has a second meaning (`except ImportError: x = None`), or a module name and any `import *` | `inferred` |
+| Only `import *` of one of these libraries can bring it | `inferred` |
+| A TLS limit: the type of the object is not known | `inferred` |
+| The file has a syntax error, or the node budget ran out | at most `inferred`, and the file is listed |
+
+A string, an integer or an algorithm object may come through variables that are bound once. Bound twice, a parameter, an f-string, or computed: unresolved, `dynamic-value`. From another module: `unresolved-import`. Another module can still rebind a name of this one; that is not checked.
+
+## Evidence
+
+- **Probes:** `probes/python/`, 11 positive and 5 negative, every field of every fact stated.
+- **Corpus,** 2026-12-19: 7 repositories, 22,591 Python files. An independent oracle (CPython 3.13's own parser and compiler scope tables, workbench `tools/oracle-python-b07c.py`) finds the same 2,237 uses: 0 missing, 0 extra, 0 with another API name. 577 values the calls state (algorithm, hash, mode, curve, key size) agree too.
+- **Where:** 2,104 of those uses are in pyca/cryptography itself, mostly its tests. No corpus repository uses PyCryptodome: that part rests on probes and unit tables.
+- **Parse failures,** tree-sitter-python 0.25.0: 1 file, a type parameter with a default (`class A[T = B]`, Python 3.13).
+- **Hostile input:** 35 shapes of 900 KB on a 1 MiB stack, the slowest 2.4 s (release).
+- **Mutants:** 62 written by hand, 62 caught (workbench `tools/mutate-python-b07c.mjs`).
+
+## Not covered yet
+
+- `ssl`: `set_ciphers`, `OP_NO_*`, curves, `MINIMUM_SUPPORTED`.
+- `cryptography`: PKCS#7 and #12, certificate builders, keys built from numbers, one-time passwords.
+- `PyJWT`, `python-jose`, `authlib`, PyNaCl, pyOpenSSL, Paramiko, `secrets` and `random`.
+- Constants of other files, attributes of `self`, return values.

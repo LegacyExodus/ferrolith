@@ -5,11 +5,9 @@
 //! are then looked up by Java's scope rules (JLS 6.3 and 6.4). Every node
 //! and every step of a lookup spends `max_nodes`.
 
+use crate::facts::{Call, Found, alg, known, long, offset, param, push, text_param};
 use crate::jca::{self, Engine, Open};
-use fx_core::{
-    AlgorithmId, ByteRange, Confidence, CryptoUse, DraftStep, ExtractError, FactDraft, FactSink, LimitKind, ParamName,
-    ParamText, ParamValue, Payload, ProviderId, Resolved, Role, StepId, Symbol, UnresolvedReason, Via,
-};
+use fx_core::{Confidence, ExtractError, FactSink, LimitKind, ParamValue, Resolved, Role, UnresolvedReason, Via};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -20,10 +18,6 @@ use tree_sitter::{Node, Parser};
 const MAX_VALUE_STEPS: u32 = 256;
 /// Most constants and operators between an argument and its string.
 const MAX_VALUE_DEPTH: u32 = 16;
-/// The longest expression read, and the longest span a fact or a derivation
-/// step covers. A span is hashed once per fact, so calls nested in calls
-/// would otherwise cost time quadratic in the file.
-const MAX_SPAN: usize = 4 << 10;
 /// Most parentheses and casts around one expression.
 const MAX_WRAPPERS: u32 = 16;
 
@@ -44,7 +38,18 @@ pub(crate) fn extract(bytes: &[u8], sink: &mut FactSink<'_>, max_nodes: u64) -> 
     let objects = file.objects();
     for site in &file.sites {
         for fact in file.facts(site, &objects) {
-            push(sink, site, fact)?;
+            push(
+                sink,
+                &Call {
+                    language: "java",
+                    import: site.import.clone(),
+                    at: call_span(site.call),
+                    provider: "jca",
+                    confidence: site.confidence,
+                    symbol: format!("{}.getInstance", site.engine.class),
+                },
+                fact,
+            )?;
         }
     }
     if !complete || file.fuel.get() == 0 {
@@ -54,10 +59,6 @@ pub(crate) fn extract(bytes: &[u8], sink: &mut FactSink<'_>, max_nodes: u64) -> 
         Some(at) => Err(ExtractError::Malformed { at: offset(at) }),
         None => Ok(()),
     }
-}
-
-fn offset(n: usize) -> u64 {
-    u64::try_from(n).unwrap_or(u64::MAX)
 }
 
 /// The body of a class, interface, enum, record or annotation type.
@@ -158,18 +159,6 @@ enum Size {
     /// A parameter set by name (`NamedParameterSpec.ML_KEM_768`).
     Set(String, Range<usize>),
     Unknown(UnresolvedReason),
-}
-
-/// One fact to push, at the argument.
-#[derive(Debug)]
-struct Found {
-    algorithm: Resolved<AlgorithmId>,
-    role: Resolved<Role>,
-    params: BTreeMap<ParamName, Resolved<ParamValue>>,
-    at: Range<usize>,
-    value: Option<Range<usize>>,
-    size: Option<Range<usize>>,
-    confidence: Confidence,
 }
 
 struct File<'t> {
@@ -1038,46 +1027,6 @@ impl Found {
     }
 }
 
-fn push(sink: &mut FactSink<'_>, site: &Site<'_>, x: Found) -> Result<(), ExtractError> {
-    let step = |s: &str, r: Option<&Range<usize>>| -> Result<DraftStep, ExtractError> {
-        Ok(DraftStep {
-            step: StepId::new(format!("java.{s}")).expect("a valid step id"),
-            range: r.map(range).transpose()?,
-        })
-    };
-    let mut derivation = vec![step("parser.tree-sitter", None)?];
-    if let Some(r) = &site.import {
-        derivation.push(step("import", Some(r))?);
-    }
-    derivation.push(step("call", Some(&call_span(site.call)))?);
-    if let Some(r) = &x.value {
-        derivation.push(step("value", Some(r))?);
-    }
-    if let Some(r) = &x.size {
-        derivation.push(step("key-size", Some(r))?);
-    }
-    sink.push(FactDraft {
-        range: range(&x.at)?,
-        payload: Payload::CryptoUse(CryptoUse {
-            algorithm: x.algorithm,
-            role: x.role,
-            params: x.params,
-            provider: known(
-                ProviderId::new("jca").expect("a valid provider id"),
-                Via::Import,
-                site.confidence,
-            ),
-            symbol: Some(
-                Symbol::new(format!("{}.getInstance", site.engine.class)).expect("an API name is a valid symbol"),
-            ),
-        }),
-        context: Resolved::unknown(UnresolvedReason::NoContextSignal),
-        confidence: x.confidence,
-        derivation,
-    })?;
-    Ok(())
-}
-
 /// The parameter set a size names, or the JDK's for a number of bits.
 fn parameter_set(generic: &str, size: &Size) -> Option<(String, Range<usize>)> {
     match size {
@@ -1100,10 +1049,6 @@ fn parameter_set(generic: &str, size: &Size) -> Option<(String, Range<usize>)> {
 fn full_engine(full: &str) -> Option<&'static Engine> {
     let (package, class) = full.rsplit_once('.')?;
     jca::engine(class).filter(|e| e.package == package)
-}
-
-fn long(n: Node<'_>) -> bool {
-    n.byte_range().len() > MAX_SPAN
 }
 
 /// The call, or its method name when the call is too long for a span.
@@ -1158,34 +1103,4 @@ fn squeeze(t: &str) -> String {
         }
     }
     out
-}
-
-fn known<T>(value: T, via: Via, confidence: Confidence) -> Resolved<T> {
-    Resolved::known(value, via, confidence).expect("a known value is a valid resolution")
-}
-
-fn alg(id: &str) -> AlgorithmId {
-    AlgorithmId::new(id).expect("API map ids are registered (jca tests)")
-}
-
-fn param(name: &str) -> ParamName {
-    ParamName::new(name).expect("a valid parameter name")
-}
-
-/// A text parameter. One the contract cannot hold (a control character, over
-/// 256 characters) is left out: the span still locates it.
-fn text_param(
-    params: &mut BTreeMap<ParamName, Resolved<ParamValue>>,
-    key: &str,
-    value: &str,
-    via: Via,
-    confidence: Confidence,
-) {
-    if let Ok(t) = ParamText::new(value) {
-        params.insert(param(key), known(ParamValue::Text(t), via, confidence));
-    }
-}
-
-fn range(r: &Range<usize>) -> Result<ByteRange, ExtractError> {
-    ByteRange::new(offset(r.start), offset(r.end)).map_err(|_| ExtractError::Malformed { at: offset(r.start) })
 }

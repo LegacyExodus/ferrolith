@@ -1,0 +1,11 @@
+# A constructor passed around is a use, inferred; one compared, annotated or only
+# called through another name is not a second one.
+facts = [
+  { line = 4, symbol = "hashlib.md5", confidence = "inferred", algorithm = "md5", role = "hash", name = "md5", provider = "python-stdlib" },
+  { line = 4, symbol = "hashlib.sha512", confidence = "inferred", algorithm = "sha-512", role = "hash", name = "sha512", provider = "python-stdlib" },
+  { line = 5, symbol = "hashlib.sha1", confidence = "inferred", algorithm = "sha-1", role = "hash", name = "sha1", provider = "python-stdlib" },
+  { line = 7, symbol = "hashlib.sha256", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256", provider = "python-stdlib" },
+  { line = 8, symbol = "hashlib.sha384", confidence = "inferred", algorithm = "sha-384", role = "hash", name = "sha384", provider = "python-stdlib" },
+  { line = 14, symbol = "hashlib.sha3_224", confidence = "inferred", algorithm = "sha3-224", role = "hash", name = "sha3_224", provider = "python-stdlib" },
+  { line = 15, symbol = "hashlib.sha3_384", confidence = "inferred", algorithm = "sha3-384", role = "hash", name = "sha3_384", provider = "python-stdlib" },
+]

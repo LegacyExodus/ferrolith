@@ -13,6 +13,7 @@ fx-core.workspace = true
 aho-corasick.workspace = true
 tree-sitter.workspace = true
 tree-sitter-java.workspace = true
+tree-sitter-python.workspace = true
 
 [dev-dependencies]
 serde.workspace = true

@@ -36,6 +36,7 @@ Last updated 2026-12-13. Every PR that changes what the engine can do, or where 
 | The `fx` command: `scan` with a manifest, report and inputs digests and a policy exit code; `verify`, `explain`, `rules`, `packs`, `schema`; JSON output for agents | `fx-cli` | Yes | Yes: a local run on Node.js's 57,248 files, 5.4 s warm at 16 threads (twice the time before A-57; A-62), the same report digest on three runs ([fx-cli README](crates/fx-cli/README.md)) |
 | JS/TS source: `node:crypto` and WebCrypto calls, on oxc behind the ADR-0012 guard with a tree-sitter fallback (B-07, beta) | `fx-lang-js` | Yes | Partly: 14 probes, a 56-shape hostile suite on Windows, Node.js scanned with 0 contract violations; findings not yet checked by hand ([fx-lang-js README](crates/fx-lang-js/README.md)) |
 | Java source: the JCA's `getInstance` calls and key sizes, on tree-sitter (B-07b, beta) | `fx-lang-tree` | Yes | Yes: Keycloak, Spring Boot and strongSwan, 17,618 Java files; an independent oracle finds the same 196 calls; findings not yet checked by hand ([fx-lang-tree README](crates/fx-lang-tree/README.md)) |
+| Python source: `hashlib`, `hmac`, `ssl`, pyca/cryptography and PyCryptodome, on tree-sitter (B-07c, beta) | `fx-lang-tree` | Yes | Yes: 7 repositories, 22,591 Python files; CPython's own parser finds the same 2,237 uses and 577 values; PyCryptodome on probes only; findings not yet checked by hand ([fx-lang-tree README](crates/fx-lang-tree/README.md#python)) |
 | MCP | — | Not built (A-14) | No |
 
 **The road from here:**

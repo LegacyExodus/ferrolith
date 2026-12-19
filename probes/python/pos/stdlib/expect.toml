@@ -1,0 +1,28 @@
+# Every hashlib constructor, hash by name, HMAC and the key derivations. A key
+# makes BLAKE2 a MAC. The hash an HMAC is built on is its parameter, not a digest.
+facts = [
+  { line = 6, symbol = "hashlib.md5", confidence = "proven", algorithm = "md5", role = "hash", name = "md5", provider = "python-stdlib" },
+  { line = 7, symbol = "hashlib.sha1", confidence = "proven", algorithm = "sha-1", role = "hash", name = "sha1", provider = "python-stdlib" },
+  { line = 8, symbol = "hashlib.sha224", confidence = "proven", algorithm = "sha-224", role = "hash", name = "sha224", provider = "python-stdlib" },
+  { line = 9, symbol = "hashlib.sha256", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256", provider = "python-stdlib" },
+  { line = 10, symbol = "hashlib.sha384", confidence = "proven", algorithm = "sha-384", role = "hash", name = "sha384", provider = "python-stdlib" },
+  { line = 11, symbol = "hashlib.sha512", confidence = "proven", algorithm = "sha-512", role = "hash", name = "sha512", provider = "python-stdlib" },
+  { line = 12, symbol = "hashlib.sha3_256", confidence = "proven", algorithm = "sha3-256", role = "hash", name = "sha3_256", provider = "python-stdlib" },
+  { line = 13, symbol = "hashlib.shake_128", confidence = "proven", algorithm = "shake128", role = "hash", name = "shake_128", provider = "python-stdlib" },
+  { line = 14, symbol = "hashlib.blake2s", confidence = "proven", algorithm = "blake2s", role = "hash", name = "blake2s", provider = "python-stdlib" },
+  { line = 15, symbol = "hashlib.blake2b", confidence = "proven", algorithm = "blake2b", role = "mac", name = "blake2b", provider = "python-stdlib" },
+  { line = 16, symbol = "hashlib.new", confidence = "proven", algorithm = "sha-512/256", role = "hash", name = "sha512_256", provider = "python-stdlib" },
+  { line = 17, symbol = "hashlib.new", confidence = "proven", algorithm = "md4", role = "hash", name = "MD4", provider = "python-stdlib" },
+  { line = 18, symbol = "hashlib.new", confidence = "unresolved", role = "hash", reason = "unsupported-syntax", name = "whirlpool", provider = "python-stdlib" },
+  { line = 19, symbol = "hashlib.file_digest", confidence = "proven", algorithm = "sha-1", role = "hash", name = "sha1", provider = "python-stdlib" },
+  { line = 20, symbol = "hashlib.file_digest", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256", provider = "python-stdlib" },
+  { line = 21, symbol = "hashlib", confidence = "proven", algorithm = "md5", role = "hash", name = "md5", provider = "python-stdlib" },
+  { line = 22, symbol = "hmac.new", confidence = "proven", algorithm = "hmac", role = "mac", name = "hmac", hash = "sha-256", provider = "python-stdlib" },
+  { line = 23, symbol = "hmac.new", confidence = "proven", algorithm = "hmac", role = "mac", name = "hmac", hash = "sha-1", provider = "python-stdlib" },
+  { line = 24, symbol = "hmac.new", confidence = "proven", algorithm = "hmac", role = "mac", name = "hmac", unknown = ["hash"], provider = "python-stdlib" },
+  { line = 25, symbol = "hmac.digest", confidence = "proven", algorithm = "hmac", role = "mac", name = "digest", hash = "sha-384", provider = "python-stdlib" },
+  { line = 26, symbol = "hmac.HMAC", confidence = "proven", algorithm = "hmac", role = "mac", name = "HMAC", unknown = ["hash"], provider = "python-stdlib" },
+  { line = 26, symbol = "hashlib.new", confidence = "proven", algorithm = "md5", role = "hash", name = "md5", provider = "python-stdlib" },
+  { line = 27, symbol = "hashlib.pbkdf2_hmac", confidence = "proven", algorithm = "pbkdf2", role = "kdf", name = "pbkdf2_hmac", hash = "sha-256", provider = "python-stdlib" },
+  { line = 28, symbol = "hashlib.scrypt", confidence = "proven", algorithm = "scrypt", role = "kdf", name = "scrypt", provider = "python-stdlib" },
+]

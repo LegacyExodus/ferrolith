@@ -1,0 +1,10 @@
+# TLS versions of the ssl module: a protocol constant fixes one; a limit set on
+# an object whose type is not known is inferred.
+facts = [
+  { line = 4, symbol = "ssl.PROTOCOL_TLSv1", confidence = "proven", setting = "versions", versions = ["tls1.0"] },
+  { line = 5, symbol = "ssl.PROTOCOL_TLSv1_1", confidence = "proven", setting = "versions", versions = ["tls1.1"] },
+  { line = 7, symbol = "ssl.PROTOCOL_SSLv3", confidence = "inferred", setting = "versions", versions = ["ssl3"] },
+  { line = 9, symbol = "SSLContext.minimum_version", confidence = "inferred", setting = "min-version", versions = ["tls1.2"] },
+  { line = 10, symbol = "SSLContext.maximum_version", confidence = "inferred", setting = "max-version", versions = ["tls1.3"] },
+  { line = 12, symbol = "ssl_minimum_version", confidence = "inferred", setting = "min-version", versions = ["tls1.0"] },
+]

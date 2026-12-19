@@ -1,0 +1,7 @@
+# from x import * may bind any name: what it seems to bring is inferred, and a
+# module name may be bound again.
+facts = [
+  { line = 9, symbol = "hashlib.sha256", confidence = "inferred", algorithm = "sha-256", role = "hash", name = "sha256", provider = "python-stdlib" },
+  { line = 10, symbol = "Crypto.Cipher.AES.new", confidence = "inferred", algorithm = "aes", role = "symmetric-encryption", name = "AES", mode = "ctr", provider = "pycryptodome" },
+  { line = 11, symbol = "hmac.new", confidence = "inferred", algorithm = "hmac", role = "mac", name = "hmac", hash = "md5", provider = "python-stdlib" },
+]

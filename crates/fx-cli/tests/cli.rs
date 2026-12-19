@@ -98,6 +98,7 @@ fn the_report_digest_is_the_same_at_one_and_four_threads() {
             ("x509-key", 4),
             ("lang-js", 3),
             ("lang-java", 2),
+            ("lang-python", 2),
         ]
     );
     assert_ne!(
