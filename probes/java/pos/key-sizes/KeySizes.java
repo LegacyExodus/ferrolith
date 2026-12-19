@@ -74,4 +74,9 @@ class KeySizes {
     KeyGenerator d = KeyGenerator.getInstance("AES"); // other method
     d.initialize(128);
   }
+
+  void otherFamily() throws Exception {
+    KeyPairGenerator a = KeyPairGenerator.getInstance("ML-KEM"); // not X25519
+    a.initialize(NamedParameterSpec.X25519);
+  }
 }

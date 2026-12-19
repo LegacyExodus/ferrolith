@@ -389,7 +389,7 @@ fn around(d: &mut Described, held: Result<Described, UnresolvedReason>) {
         padding: outer.padding.or(held.says.padding),
         ..held.says
     };
-    if d.made.class.buffer && held.block && d.says.mode.is_none() && !held.other_mode {
+    if d.made.class.buffer && d.says.mode.is_none() && !held.other_mode {
         d.says.mode = Some("ecb");
     }
     d.other_mode |= held.other_mode && outer.mode.is_none();

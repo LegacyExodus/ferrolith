@@ -2,7 +2,7 @@
 
 Source languages read with tree-sitter ([ADR-0012](../../docs/adr/0012-source-parsers.md), decision 3), as `crypto-use` and `protocol-setting` facts. Beta.
 
-- [Java](#java) (QUEUE B-07b): the Java Cryptography Architecture (JCA).
+- [Java](#java) (QUEUE B-07b, B-07e): the Java Cryptography Architecture (JCA), TLS (JSSE), key stores, Bouncy Castle, JWT names.
 - [Python](#python) (QUEUE B-07c): `hashlib`, `hmac`, `ssl`, `cryptography`, PyCryptodome.
 - [Go](#go) (QUEUE B-07d): `crypto/...`, `golang.org/x/crypto`, Cloudflare's CIRCL.
 
@@ -12,9 +12,11 @@ A file is at most 1 MiB: tree-sitter's memory reaches 461 bytes per source byte 
 
 ## Files
 
-`.java`, text, holding `getInstance` and `security` or `crypto`.
+`.java`, text, holding `getInstance` with `security`, `crypto` or `ssl`; or a library, a method or a property named below.
 
 ## What is read
+
+### JCA
 
 `X.getInstance("name")`, with or without a provider:
 
@@ -24,6 +26,39 @@ A file is at most 1 MiB: tree-sitter's memory reaches 461 bytes per source byte 
 | `javax.crypto` | `Cipher`, `Mac`, `KeyGenerator`, `SecretKeyFactory`, `KeyAgreement`, `KEM`, `KDF` |
 
 Names follow JDK 25 (`KnownOIDs.java` at `jdk-25-ga`) and Java's standard algorithm names, without case: transformations, `<digest>with<encryption>`, password-based names, the post-quantum sets.
+
+### TLS (JSSE)
+
+| Code | Fact |
+|---|---|
+| `SSLContext.getInstance("TLSv1.2")` | `max-version`, `inferred`: it limits what clients of the context offer. A server made from it still accepts every version of the JDK |
+| `SSLContext.getInstance("TLS")`, `"SSL"`, `"DTLS"`, `"Default"` | None: the JDK's settings decide |
+| `setEnabledProtocols`, `setProtocols`, `setEnabledCipherSuites`, `setCipherSuites`, `new SSLParameters(…)` | `versions` or `cipher-suites`, as listed |
+| `setNamedGroups` | One `crypto-use` per group |
+| `System.setProperty` of `https.protocols`, `https.cipherSuites`, `jdk.tls.{client,server}.{protocols,cipherSuites}`, `jdk.tls.namedGroups` | The same, `inferred` |
+
+- A list written at the call, on an `SSLSocket`, `SSLServerSocket`, `SSLEngine` or `SSLParameters`, is `proven`. Read through a variable, partly unknown, or on another object, it is `inferred`.
+- On an object of another type, `setProtocols("smtp")` gives no fact: only names of TLS count. `setEnabledProtocols(x)` with an unknown `x` is stated only in a file that imports `javax.net.ssl`.
+- `"SSLv3"` as a context is SunJSSE's alias of TLS 1.0. `SSLv2Hello` enables no version.
+
+### Key stores
+
+The type implies what protects the store; the file does not write it, so it is `inferred` and `library-default` (JDK 25: `JavaKeyStore`, `JceKeyStore`, `KeyProtector`).
+
+- `JKS`: SHA-1. `JCEKS`: SHA-1, and 3DES-CBC with a key from MD5.
+- `PKCS12`, `PKCS11`, the Windows and macOS stores, `getDefaultType()`: no fact. Another type is unresolved, with its name.
+
+### Bouncy Castle, by its own classes
+
+Names follow `bcgit/bc-java` at `r1rv87`: engines, modes, paddings, digests, MACs, key generators, agreements, signers, KEMs, the static `SCrypt` and `BCrypt`, and the content signer builders.
+
+- **One use, one fact.** `new PaddedBufferedBlockCipher(new CBCBlockCipher(new AESEngine()))` is AES in CBC, at the outermost object. The digest of an HMAC, a KDF or a signer is its `hash` parameter.
+- A buffer around a bare cipher is ECB. A cipher alone has an unknown mode.
+- A class outside the registry is unresolved, with its name and, where its kind is clear, its role.
+
+### JWT names
+
+Constants of jjwt, Nimbus and Spring Security (`SignatureAlgorithm.RS256`), `inferred`: one may be compared with and not used. Auth0's `Algorithm.HMAC256(…)` makes one, so it is `proven`. `none` and `dir` name no algorithm.
 
 ## How sure
 
@@ -55,16 +90,20 @@ An expression over 4 KiB is not read, and the fact points to the method's name.
 
 ## Evidence
 
-- **Probes:** `probes/java/`, 12 positive and 6 negative, every field of every fact stated.
-- **Corpus,** 2026-12-20: Keycloak, Spring Boot and strongSwan, 17,618 `.java` files. An independent oracle (its own lexer and regexes, workbench `tools/oracle-java-b07b.mjs`) finds the same 196 calls: 0 missing, 0 extra, 0 with another name. 138 calls have a known name; 58 are dynamic or from another file.
-- **Parse failures,** tree-sitter-java 0.23.5: 2 of the 273 files parsed. Both use a type annotation on an array (`byte @Nullable []`), valid Java the grammar does not know.
-- **Hostile input:** 24 shapes of 900 KB on a 1 MiB stack, in linear time (release).
-- **Mutants:** 51 written by hand, 51 caught (workbench `tools/mutate-java-b07b.mjs`).
+- **Probes:** `probes/java/`, 21 positive and 8 negative, every field of every fact stated.
+- **Corpus,** 2026-12-20: Keycloak, Spring Boot and strongSwan, 17,618 `.java` files. Two independent oracles, each with its own lexer and regexes:
+  - JCA (workbench `tools/oracle-java-b07b.mjs`): the same 196 calls, 0 missing, 0 extra, 0 with another name. 138 have a known name; 58 are dynamic or from another file.
+  - TLS, key stores, Bouncy Castle and JWT (`tools/oracle-java-b07e.mjs`): the same 101 places, 0 missing, 0 extra, 0 with another value. It also finds 36 that rightly state nothing, and 5 setters of Spring's and Tomcat's own classes, read by hand.
+- **Where:** 43 of those 101 are unresolved, most often a key store's type from a variable. No corpus file sets a TLS property or named groups, calls Auth0, or uses a Bouncy Castle mode: those rest on probes.
+- **Parse failures,** tree-sitter-java 0.23.5: 2 of the 678 files parsed. Both use a type annotation on an array (`byte @Nullable []`), valid Java the grammar does not know.
+- **Hostile input:** 33 shapes of 900 KB on a 1 MiB stack, the slowest @SLOW@ s (release).
+- **Mutants:** @MUT@ (workbench `tools/mutate-java-b07b.mjs`, `tools/mutate-java-b07e.mjs`).
 
 ## Not covered yet
 
-- `SSLContext` and `setEnabledProtocols`, `KeyStore`, `SecureRandom`, `AlgorithmParameters`.
-- Libraries: Bouncy Castle's own classes, `jjwt`, Nimbus, Tink. Kotlin and Scala.
+- TLS: `setSignatureSchemes`, `jdk.tls.ephemeralDHKeySize`, `Security.setProperty`; the TLS builders of Netty, OkHttp and Apache HttpClient.
+- `SecureRandom`, `AlgorithmParameters`, Tink, `jose4j`, Bouncy Castle's FIPS API. Kotlin and Scala.
+- JWT constants that are imported statically, a project's own table of them (Keycloak's `Algorithm`), `JWSAlgorithm.parse`.
 - Constants of other files, method return values, `switch` and `?:` values.
 - The parser's memory is not charged against `--memory-budget` (ADR-0012 asks for it); the size cap bounds each file.
 
@@ -108,7 +147,7 @@ A string, an integer or an algorithm object may come through variables that are 
 - **Where:** 2,104 of those uses are in pyca/cryptography itself, mostly its tests. No corpus repository uses PyCryptodome: that part rests on probes and unit tables.
 - **Parse failures,** tree-sitter-python 0.25.0: 1 file, a type parameter with a default (`class A[T = B]`, Python 3.13).
 - **Hostile input:** 35 shapes of 900 KB on a 1 MiB stack, the slowest 2.4 s (release).
-- **Mutants:** 62 written by hand, 62 caught (workbench `tools/mutate-python-b07c.mjs`).
+- **Mutants:** 70 written by hand, 70 caught (workbench `tools/mutate-python-b07c.mjs`).
 
 ## Not covered yet
 

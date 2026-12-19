@@ -403,6 +403,26 @@ fn no_shape_overflows_or_hangs() {
     run(&JavaSource, "A.java", java, SHAPES);
 }
 
+/// Objects that are each built twice around the one before cost their number,
+/// not a power of their depth: this budget holds the first, not the second.
+#[test]
+fn bouncy_castle_objects_have_a_bounded_number_of_parts() {
+    let chain: String = (0..2_000)
+        .map(|i| format!("Object a{} = new DSADigestSigner(a{i}, a{i});\n", i + 1))
+        .collect();
+    let src = format!(
+        "import org.bouncycastle.crypto.signers.*;\n{}",
+        method(&format!("Object a0 = new ECDSASigner();\n{chain}"))
+    );
+    let path = RelPath::new("A.java").expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, src.as_bytes());
+    let limits = Limits {
+        max_nodes: 600_000,
+        ..LIMITS
+    };
+    assert_eq!(JavaSource.extract(&mut FactSink::new(&file), &limits), Ok(()));
+}
+
 #[test]
 fn no_python_shape_overflows_or_hangs() {
     run(&PythonSource, "a.py", "import hashlib, hmac, ssl\n", PYTHON);

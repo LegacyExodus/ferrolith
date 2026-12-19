@@ -416,6 +416,9 @@ impl<'t> File<'t> {
                 if self.elements_set.contains(self.text(name)) {
                     return Err(dynamic);
                 }
+                if self.held.get() == 0 {
+                    return Err(UnresolvedReason::LimitExceeded);
+                }
                 let mut items = self.items(init, scope, depth - 1)?;
                 if !self.take_held(items.of.len()) {
                     return Err(UnresolvedReason::LimitExceeded);
