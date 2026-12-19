@@ -38,6 +38,7 @@
    - Every span carries the SHA-256 of the bytes it covers, so a reviewer can check a span against the file. A fact's id can be recomputed from its own record (`Fact::check`).
    - Binary files (DER, PKCS#12) use raw bytes and have no lines.
    - **Secret material (Q-T5, decided 2026-12-12).** When a fact's span covers a secret (a hard-coded password, key or token literal), the extractor also gives the secret's byte range inside the span. The span digest, and so the id, is then the SHA-256 of the covered bytes with that range replaced by the 16 ASCII bytes `<ferrolith:mask>`, whatever its length. The record says the digest is masked and where the mask sits, so a reviewer recomputes it with stock tools. No record ever holds the secret's bytes or a digest of them. Golden values arrive with the first extractor that emits secret facts (`fx-lang-js`).
+   - **Private keys (B-01b)** avoid the mask: a key file's facts sit on its BEGIN line (PEM) or its first element header (DER), never on the key bytes, so no record covers them.
    - Extractors give byte ranges only. `FactSink` adds the file, span, lines, path class, occurrence and id, so no extractor computes them differently.
 
 4. **One encoding of "unknown".** Every resolved field is `{value, via, confidence}`. The value and `via` are `null` exactly when the confidence is `unresolved{reason}`.

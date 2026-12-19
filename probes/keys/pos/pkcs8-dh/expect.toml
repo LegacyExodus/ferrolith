@@ -1,0 +1,4 @@
+# openssl pkey -text: "DH Private-Key: (1024 bit)"; asn1parse: dhKeyAgreement (PKCS #3), p first in the parameters.
+facts = [
+  { line = 1, format = "pkcs8", field = "private-key", algorithm = "dh", role = "key-establishment", key_bits = 1024 },
+]

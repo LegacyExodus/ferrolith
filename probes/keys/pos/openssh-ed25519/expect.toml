@@ -1,0 +1,4 @@
+# ssh-keygen -l: ED25519, unencrypted (cipher none, kdf none).
+facts = [
+  { line = 1, format = "openssh", field = "private-key", algorithm = "ed25519", role = "digital-signature" },
+]

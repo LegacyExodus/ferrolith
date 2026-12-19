@@ -1,0 +1,4 @@
+# openssl rsa -RSAPublicKey_in -inform DER: "Public-Key: (2048 bit)", e = 65537.
+facts = [
+  { line = 0, format = "pkcs1", field = "public-key", algorithm = "rsa", role = "digital-signature", inferred = true, key_bits = 2048 },
+]

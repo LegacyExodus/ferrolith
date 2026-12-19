@@ -1,0 +1,4 @@
+# openssl pkey -text: secp384r1.
+facts = [
+  { line = 1, format = "pkcs8", field = "private-key", algorithm = "ecdsa-p384", role = "digital-signature", inferred = true },
+]
