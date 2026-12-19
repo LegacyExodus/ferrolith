@@ -123,6 +123,8 @@ pub(crate) struct Mapped {
     /// The name leaves the mode to the provider (`Cipher.getInstance("AES")`).
     pub(crate) default_mode: bool,
     pub(crate) hash: Option<&'static str>,
+    /// The name states a digest the map does not know: said, never dropped.
+    pub(crate) other_hash: bool,
     pub(crate) padding: Option<&'static str>,
     /// The key decides more than the name does.
     pub(crate) open: Open,
@@ -271,20 +273,22 @@ fn cipher(l: &str) -> Mapped {
             mode: Some("aead"),
             ..id("chacha20-poly1305", Role::SymmetricEncryption)
         },
-        "rsa" => Mapped {
-            open: Open::Bits,
-            padding: match padding {
-                Some("pkcs1padding") => Some("pkcs1-v1_5"),
-                Some(p) if p.starts_with("oaep") => Some("oaep"),
-                _ => None,
-            },
+        "rsa" => {
             // `OAEPWithSHA-256AndMGF1Padding` names its digest.
-            hash: padding
-                .and_then(|p| p.strip_prefix("oaepwith"))
-                .and_then(|p| p.split_once("andmgf1"))
-                .and_then(|(d, _)| digest(d)),
-            ..id("rsa", Role::AsymmetricEncryption)
-        },
+            let named = padding.and_then(|p| p.strip_prefix("oaepwith"));
+            let hash = named.and_then(|p| p.split_once("andmgf1")).and_then(|(d, _)| digest(d));
+            Mapped {
+                open: Open::Bits,
+                padding: match padding {
+                    Some("pkcs1padding") => Some("pkcs1-v1_5"),
+                    Some(p) if p.starts_with("oaep") => Some("oaep"),
+                    _ => None,
+                },
+                hash,
+                other_hash: named.is_some() && hash.is_none(),
+                ..id("rsa", Role::AsymmetricEncryption)
+            }
+        }
         _ => Mapped::default(),
     }
 }
@@ -339,9 +343,11 @@ fn password(l: &str) -> Option<Mapped> {
         "rc4_40" | "rc4_128" => "rc4",
         _ => return Some(Mapped::default()),
     };
+    let hash = prf_digest(d).or_else(|| digest(d));
     Some(Mapped {
         mode: (x != "rc4").then_some("cbc"),
-        hash: prf_digest(d).or_else(|| digest(d)),
+        hash,
+        other_hash: hash.is_none(),
         ..id(x, Role::SymmetricEncryption)
     })
 }
@@ -393,6 +399,7 @@ fn signature(l: &str) -> Mapped {
         return Mapped {
             // `NONEwithRSA` signs bytes the caller hashed.
             hash: digest(d),
+            other_hash: d != "none" && digest(d).is_none(),
             padding,
             open,
             ..id(x, Role::DigitalSignature)

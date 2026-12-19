@@ -1,0 +1,17 @@
+facts = [
+  { algorithm = "ed25519", symbol = "HostKeyAlgorithms", name = "ssh-ed25519", position = 1, line = 3 },
+  { algorithm = "ecdsa-p256", symbol = "HostKeyAlgorithms", name = "ecdsa-sha2-nistp256-cert-v01@openssh.com", position = 2, line = 3 },
+  { algorithm = "sha-256", symbol = "HostKeyAlgorithms", name = "ecdsa-sha2-nistp256-cert-v01@openssh.com", position = 2, line = 3 },
+  { algorithm = "rsa", symbol = "HostKeyAlgorithms", name = "rsa-sha2-512", position = 3, line = 3 },
+  { algorithm = "sha-512", symbol = "HostKeyAlgorithms", name = "rsa-sha2-512", position = 3, line = 3 },
+  { algorithm = "ed25519", symbol = "PubkeyAcceptedAlgorithms", name = "sk-ssh-ed25519@openssh.com", position = 1, line = 4 },
+  { algorithm = "rsa", symbol = "PubkeyAcceptedAlgorithms", name = "ssh-rsa", position = 2, line = 4 },
+  { algorithm = "sha-1", symbol = "PubkeyAcceptedAlgorithms", name = "ssh-rsa", position = 2, line = 4 },
+  { reason = "unsupported-syntax", role = "digital-signature", symbol = "PubkeyAcceptedAlgorithms", name = "ssh-mldsa44-ed25519", position = 3, line = 4 },
+  { algorithm = "dsa", symbol = "PubkeyAcceptedKeyTypes", name = "ssh-dss", position = 1, line = 5 },
+  { algorithm = "sha-1", symbol = "PubkeyAcceptedKeyTypes", name = "ssh-dss", position = 1, line = 5 },
+  { algorithm = "ecdsa-p384", symbol = "CASignatureAlgorithms", name = "ecdsa-sha2-nistp384", position = 1, line = 6 },
+  { algorithm = "sha-384", symbol = "CASignatureAlgorithms", name = "ecdsa-sha2-nistp384", position = 1, line = 6 },
+  { algorithm = "rsa", symbol = "HostbasedAcceptedAlgorithms", name = "rsa-sha2-256", position = 1, line = 7 },
+  { algorithm = "sha-256", symbol = "HostbasedAcceptedAlgorithms", name = "rsa-sha2-256", position = 1, line = 7 },
+]

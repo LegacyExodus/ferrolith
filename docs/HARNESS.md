@@ -110,7 +110,7 @@ No metric appears anywhere without its denominator. No self-scored "x/100".
 ```text
 cargo xtask probes          # L2, with coverage check
 cargo xtask corpus small    # L3 and L5 against main
-cargo xtask determinism     # L6 locally (threads and runs; OS matrix in CI)
+node .github/scripts/determinism.mjs run target/debug/fx out.json   # L6 locally (threads, CRLF, environment; the OS matrix in CI)
 cargo xtask scale 10k       # L7 locally (A/B only; budgets judged in CI)
 cargo xtask heldout         # CI only; prints a reminder locally
 ```

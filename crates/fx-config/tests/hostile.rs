@@ -787,3 +787,511 @@ proptest! {
         prop_assert_eq!(openssl(raw.as_bytes(), &LIMITS), first);
     }
 }
+
+// ---------- strongSwan (B-02d) ----------
+
+fn strongswan(name: &str, raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
+    let path = RelPath::new(name).expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    let mut sink = FactSink::new(&file);
+    fx_config::StrongswanConf.extract(&mut sink, limits)?;
+    let out = sink.finish()?;
+    checked(name, Ok(out))
+}
+
+#[test]
+fn strongswan_latin1_quoting_unknown_keywords_and_budgets() {
+    // 1. Check #1: Latin-1 bytes in comments, unrelated values, and proposal tokens never abort the file.
+    let swan_latin1 = b"# Andr\xe9's tunnel\nconnections {\n  rw {\n    local {\n      id = jos\xe9\n    }\n    proposals = aes256gcm16-prfsha384-mlkem768\n  }\n}\n";
+    let sf = strongswan("swanctl.conf", swan_latin1, &LIMITS).expect("swanctl latin1");
+    assert!(sf.iter().any(|f| algo_of(f) == Some("ml-kem-768")));
+    assert!(sf.iter().any(|f| algo_of(f) == Some("aes-256")));
+
+    let ipsec_latin1 = b"# Andr\xe9's tunnel\nconn rw\n\tleftid=jos\xe9\n\tike=aes256-sha256-mlkem1024!\n";
+    let ipf = strongswan("ipsec.conf", ipsec_latin1, &LIMITS).expect("ipsec latin1");
+    assert!(ipf.iter().any(|f| algo_of(f) == Some("ml-kem-1024")));
+
+    let bad_tok = b"connections {\n  rw {\n    proposals = aes256-bad\xe9-x25519\n  }\n}\n";
+    let btf = strongswan("swanctl.conf", bad_tok, &LIMITS).expect("latin1 inside proposal");
+    assert!(btf.iter().any(|f| algo_of(f) == Some("aes-256")));
+    assert!(btf.iter().any(|f| algo_of(f) == Some("x25519")));
+    assert!(
+        btf.iter()
+            .any(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+
+    // 2. Check #2: quoting forms matching Flex/Bison (`settings_lexer.l`, `src/starter/parser/lexer.l`).
+    // Multi-part space-joined values, line continuations, `#` inside quotes, single quotes as literal.
+    let multi = b"connections {\n  q {\n    proposals = \"aes256gcm16-\\\nprfsha384\" \"-x25519\"\n    children {\n      c {\n        esp_proposals = 'aes256'-mlkem768\n      }\n    }\n  }\n}\n";
+    let mf = strongswan("swanctl.conf", multi, &LIMITS).expect("swanctl quoting");
+    assert!(mf.iter().any(|f| algo_of(f) == Some("aes-256")));
+    assert!(mf.iter().any(|f| algo_of(f) == Some("x25519")));
+    // Single quote is NOT a quote delimiter in strongSwan (`'aes256'` is an unknown transform, never silently stripped).
+    assert!(
+        mf.iter()
+            .any(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+    assert!(mf.iter().any(|f| algo_of(f) == Some("ml-kem-768")));
+
+    // `swanctl.conf` rejects quoted keys (`settings_lexer.l:97-100`).
+    assert!(matches!(
+        strongswan("swanctl.conf", b"\"proposals\" = aes256-sha256-x25519\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 0 })
+    ));
+    // `ipsec.conf` accepts quoted keys (`parser.y:159`, `lexer.l:81-84`).
+    let qkey = strongswan(
+        "ipsec.conf",
+        b"conn a\n\t\"ike\"=\"aes256-sha256-mlkem768!\"\n",
+        &LIMITS,
+    )
+    .expect("ipsec quoted keyword");
+    assert!(qkey.iter().any(|f| algo_of(f) == Some("ml-kem-768")));
+    // Unclosed quotes and trailing backslashes in quotes return Malformed at the opening quote.
+    assert_eq!(
+        strongswan("swanctl.conf", b"proposals = \"aes256\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 12 })
+    );
+    assert_eq!(
+        strongswan("ipsec.conf", b"conn a\n\tike=\"aes256\\", &LIMITS),
+        Err(ExtractError::Malformed { at: 12 })
+    );
+    // Quoted and escaped `include` targets emit ConfigIndirection.
+    let inc_s = strongswan(
+        "swanctl.conf",
+        b"include \"conf.d/*.conf\"\ninclude a\\ b.conf\n",
+        &LIMITS,
+    )
+    .expect("swanctl includes");
+    assert_eq!(inc_s.len(), 2);
+    assert!(
+        inc_s
+            .iter()
+            .all(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::ConfigIndirection))
+    );
+    let inc_i = strongswan("ipsec.conf", b"include \"ipsec.d/*.conf\"\n", &LIMITS).expect("ipsec include");
+    assert_eq!(inc_i.len(), 1);
+    assert_eq!(
+        unresolved_of(&inc_i[0]),
+        Some(fx_core::UnresolvedReason::ConfigIndirection)
+    );
+    // `include = foo` is a setting (unknown keyword -> unsupported-syntax), NOT an include (`settings_lexer.l:92`).
+    let inc_eq = strongswan("swanctl.conf", b"include = foo\n", &LIMITS).expect("include setting");
+    assert_eq!(inc_eq.len(), 1);
+    assert_eq!(
+        unresolved_of(&inc_eq[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+
+    // 3. Check #3: unknown keywords are listed, never silently ignored.
+    let unk_s = strongswan(
+        "swanctl.conf",
+        b"connections {\n  a {\n    vendor_pq_mode = hybrid\n    mobike = yes\n  }\n}\n",
+        &LIMITS,
+    )
+    .expect("unknown swanctl key");
+    assert_eq!(unk_s.len(), 1);
+    assert_eq!(
+        unresolved_of(&unk_s[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+    let unk_i = strongswan(
+        "ipsec.conf",
+        b"conn a\n\tvendor_kex=mlkem768\n\tmobike=yes\n\tno_equals_line\n",
+        &LIMITS,
+    )
+    .expect("unknown ipsec key");
+    assert_eq!(unk_i.len(), 2);
+    assert!(
+        unk_i
+            .iter()
+            .all(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+
+    // 4. UTF-8 BOM (top-level include and section), deduplication within one proposal, empty proposals, strict `!` vs non-strict `default`.
+    let bom_inc = b"\xef\xbb\xbfinclude conf.d/*.conf\n";
+    let bif = strongswan("swanctl.conf", bom_inc, &LIMITS).expect("BOM include");
+    assert_eq!(bif.len(), 1);
+    assert_eq!(
+        unresolved_of(&bif[0]),
+        Some(fx_core::UnresolvedReason::ConfigIndirection)
+    );
+    let bom = b"\xef\xbb\xbfconnections { a { proposals = aes256-aes256-sha256-x25519 } }\n";
+    let bf = strongswan("swanctl.conf", bom, &LIMITS).expect("BOM");
+    assert_eq!(bf.iter().filter(|f| algo_of(f) == Some("aes-256")).count(), 1);
+
+    let empty_prop = strongswan("swanctl.conf", b"connections { a { proposals = } }\n", &LIMITS).expect("empty");
+    assert_eq!(empty_prop.len(), 1);
+    assert_eq!(
+        unresolved_of(&empty_prop[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+
+    let strict = strongswan("ipsec.conf", b"conn a\n\tike=aes256-sha256-x25519!\n", &LIMITS).expect("strict");
+    assert!(strict.iter().all(|f| unresolved_of(f).is_none()));
+    let non_strict = strongswan("ipsec.conf", b"conn a\n\tike=aes256-sha256-x25519\n", &LIMITS).expect("non-strict");
+    assert!(
+        non_strict
+            .iter()
+            .any(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::ConfigIndirection))
+    );
+
+    // 5. Budgets: max_bytes, max_depth, max_nodes.
+    assert_eq!(
+        strongswan("swanctl.conf", bom, &Limits { max_bytes: 8, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Bytes))
+    );
+    let deep = format!("{}a = 1{}", "s { ".repeat(10), " }".repeat(10));
+    assert_eq!(
+        strongswan("swanctl.conf", deep.as_bytes(), &Limits { max_depth: 5, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Depth))
+    );
+    let long_list =
+        b"connections { a { proposals = aes128-sha256-modp2048, aes192-sha384-modp3072, aes256-sha512-modp4096 } }\n";
+    assert_eq!(
+        strongswan("swanctl.conf", long_list, &Limits { max_nodes: 5, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+
+    // 6. Binary refusal & single-extractor exclusivity.
+    let bin_path = RelPath::new("swanctl.conf").expect("path");
+    assert!(!fx_config::StrongswanConf.accepts(&FileInput::binary(
+        &bin_path,
+        PathClass::Prod,
+        b"\x00proposals = aes256\n"
+    )));
+    for rel in [
+        "etc/swanctl/swanctl.conf",
+        "etc/swanctl/conf.d/base.conf",
+        "etc/ipsec.conf",
+    ] {
+        let p = RelPath::new(rel).expect("path");
+        let fi = FileInput::text(&p, PathClass::Prod, b"proposals = aes256\n");
+        let acceptors: Vec<_> = fx_config::EXTRACTORS
+            .iter()
+            .filter(|x| x.accepts(&fi))
+            .map(|x| x.id())
+            .collect();
+        assert_eq!(acceptors.len(), 1, "{rel}: {acceptors:?}");
+        assert_eq!(acceptors[0].as_str(), "config-strongswan");
+    }
+}
+
+#[test]
+fn strongswan_review107_second_equals_auth_constraints_and_ipsec_default() {
+    // 1. Unquoted second `=` in `ipsec.conf` is a syntax error (`parser.y:192-207`,
+    //    `lexer.l:81-89`): never emit partial proven facts or trailing `default`.
+    let bad_eq = b"conn bad\n\tike=aes128=sha1-modp1024!\n";
+    let f = strongswan("ipsec.conf", bad_eq, &LIMITS).expect("ipsec second equals");
+    assert_eq!(f.len(), 1, "expected single unsupported-syntax fact, got: {f:?}");
+    assert_eq!(unresolved_of(&f[0]), Some(fx_core::UnresolvedReason::UnsupportedSyntax));
+    assert!(f.iter().all(|fact| algo_of(fact).is_none()));
+
+    // Non-algorithm keyword with an unquoted second `=` is also listed `unsupported-syntax`.
+    let bad_non_algo_eq = b"conn bad\n\tleftid=CN=x\n";
+    let f2 = strongswan("ipsec.conf", bad_non_algo_eq, &LIMITS).expect("ipsec non-algo second equals");
+    assert_eq!(f2.len(), 1, "expected unsupported-syntax for leftid=CN=x, got: {f2:?}");
+    assert_eq!(
+        unresolved_of(&f2[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+
+    // Quoted `=` inside a double-quoted value IS valid (`lexer.l:81-84`, `127-157`).
+    let quoted_eq = b"conn ok\n\tleftid=\"CN=moon\"\n\tike=aes256-sha256-x25519!\n";
+    let fq = strongswan("ipsec.conf", quoted_eq, &LIMITS).expect("ipsec quoted equals");
+    assert!(fq.iter().all(|fact| unresolved_of(fact).is_none()));
+    assert!(fq.iter().any(|fact| algo_of(fact) == Some("x25519")));
+
+    // 2. Signature constraints on `auth` / `leftauth*` / `rightauth*` / `authby`
+    //    are listed `unsupported-syntax`, never ignored in silence.
+    let swan_auth = b"connections {\n  a {\n    local {\n      auth = rsa-2048-sha1\n    }\n    remote {\n      auth = rsa/pss-sha512\n    }\n    remote2 {\n      auth = pubkey-sha384-sha256\n    }\n    remote3 {\n      auth = eap-tls:ecdsa-384-sha384\n    }\n    remote4 {\n      auth = pubkey\n    }\n    remote5 {\n      auth = psk\n    }\n    remote6 {\n      auth = eap-tls\n    }\n    remote7 {\n      auth = xauth-radius\n    }\n  }\n}\n";
+    let saf = strongswan("swanctl.conf", swan_auth, &LIMITS).expect("swanctl auth constraints");
+    assert_eq!(saf.len(), 4, "expected 4 constrained auth facts, got: {saf:?}");
+    assert!(
+        saf.iter()
+            .all(|fact| unresolved_of(fact) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+
+    let ipsec_auth = b"conn a\n\tleftauth=rsa-sha1\n\trightauth=pubkey-sha256\n\tleftauth2=eap-tls:rsa-2048-sha256\n\trightauth2=xauth\n\tauthby=rsasig-sha256\nconn plain\n\tleftauth=pubkey\n\trightauth=any\n\tleftauth2=eap-mschapv2\n\trightauth2=psk\n\tauthby=rsasig\nconn plain2\n\tauthby=secret\n\tleftauth=never\n";
+    let iaf = strongswan("ipsec.conf", ipsec_auth, &LIMITS).expect("ipsec auth constraints");
+    assert_eq!(
+        iaf.len(),
+        4,
+        "expected 4 constrained ipsec auth/authby facts, got: {iaf:?}"
+    );
+    assert!(
+        iaf.iter()
+            .all(|fact| unresolved_of(fact) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+
+    // 3. `ipsec.conf` has no `default` proposal keyword (`stroke_config.c:140-193`);
+    //    `ike=default!` is `unsupported-syntax`, while `swanctl.conf` `proposals = default`
+    //    stays `config-indirection` (`vici_config.c:599`).
+    let ipsec_def = strongswan("ipsec.conf", b"conn a\n\tike=default!\n", &LIMITS).expect("ipsec default");
+    assert_eq!(ipsec_def.len(), 1);
+    assert_eq!(
+        unresolved_of(&ipsec_def[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+    let swan_def =
+        strongswan("swanctl.conf", b"connections { a { proposals = default } }\n", &LIMITS).expect("swanctl default");
+    assert_eq!(swan_def.len(), 1);
+    assert_eq!(
+        unresolved_of(&swan_def[0]),
+        Some(fx_core::UnresolvedReason::ConfigIndirection)
+    );
+}
+
+// ---------- OpenSSH (B-02c) ----------
+
+fn ssh(raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
+    let path = RelPath::new("sshd_config").expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    let mut sink = FactSink::new(&file);
+    let out = fx_config::SshConf
+        .extract(&mut sink, limits)
+        .and_then(|()| sink.finish().map_err(ExtractError::from));
+    checked("sshd_config", out)
+}
+
+#[test]
+fn ssh_budgets_bom_quotes_dedup_and_list_edits() {
+    // BOM on line 1 does not break line numbering, and facts carry UsageContext::Ssh.
+    let bom = b"\xef\xbb\xbfCiphers aes256-gcm@openssh.com\n";
+    let bf = ssh(bom, &LIMITS).expect("BOM parses");
+    assert_eq!(bf.len(), 1);
+    assert_eq!(bf[0].span.lines.map(|l| l.start.line), Some(1));
+    assert_eq!(bf[0].context.value, Some(fx_core::UsageContext::Ssh));
+    assert_eq!(algo_of(&bf[0]), Some("aes-256"));
+    // Mode parameter is populated for ciphers with a mode.
+    if let fx_core::Payload::CryptoUse(c) = &bf[0].payload {
+        let mode = c
+            .params
+            .iter()
+            .find(|(k, _)| k.as_str() == "mode")
+            .and_then(|(_, v)| match &v.value {
+                Some(fx_core::ParamValue::Text(t)) => Some(t.as_str()),
+                _ => None,
+            });
+        assert_eq!(mode, Some("gcm"));
+    }
+
+    // Byte budget.
+    assert_eq!(
+        ssh(bom, &Limits { max_bytes: 8, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Bytes))
+    );
+
+    // Node budget stops on long comma-separated algorithm lists and on many lines.
+    let long_list = b"Ciphers aes128-ctr,aes192-ctr,aes256-ctr,3des-cbc,none\n";
+    assert_eq!(
+        ssh(long_list, &Limits { max_nodes: 3, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+    let many_includes = b"Include a.conf b.conf c.conf d.conf\n";
+    assert_eq!(
+        ssh(many_includes, &Limits { max_nodes: 3, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+    assert_eq!(ssh(many_includes, &LIMITS).expect("includes").len(), 4);
+
+    // Unclosed quote and invalid UTF-8 return Malformed.
+    assert_eq!(
+        ssh(b"Ciphers \"aes256-ctr\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 8 })
+    );
+    assert_eq!(
+        ssh(b"Ciphers 'aes256-ctr\n", &LIMITS),
+        Err(ExtractError::Malformed { at: 8 })
+    );
+    // Non-UTF-8 byte in a cipher element is listed unsupported-syntax rather than aborting the file (#103 review).
+    let non_utf8 = ssh(b"Ciphers \xff\n", &LIMITS).expect("non-UTF-8 element listed");
+    assert_eq!(non_utf8.len(), 1);
+    assert_eq!(
+        unresolved_of(&non_utf8[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+
+    // Case-sensitive deduplication and case-sensitive wire algorithm names.
+    let dedup = ssh(b"Ciphers aes256-ctr,aes256-ctr,AES256-CTR\n", &LIMITS).expect("dedup");
+    assert_eq!(dedup.len(), 2, "duplicate collapsed, uppercase unresolved");
+    assert!(dedup.iter().any(|f| algo_of(f) == Some("aes-256")));
+    assert!(
+        dedup
+            .iter()
+            .any(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+
+    // `-list` never emits removed weak algorithms as used.
+    let minus = ssh(b"MACs -hmac-sha1,hmac-md5*\n", &LIMITS).expect("minus");
+    assert_eq!(minus.len(), 1);
+    assert_eq!(
+        unresolved_of(&minus[0]),
+        Some(fx_core::UnresolvedReason::ConfigIndirection)
+    );
+    assert!(minus.iter().all(|f| algo_of(f).is_none()));
+
+    // Binary files named sshd_config are refused by accepts.
+    let bin_path = RelPath::new("sshd_config").expect("path");
+    assert!(!fx_config::SshConf.accepts(&FileInput::binary(
+        &bin_path,
+        PathClass::Prod,
+        b"\x00Ciphers aes256-ctr\n"
+    )));
+
+    // Comment lines do not spend max_nodes.
+    let mut commented = "# comment line\n".repeat(10);
+    commented.push_str("Ciphers aes256-ctr\n");
+    assert_eq!(
+        ssh(commented.as_bytes(), &Limits { max_nodes: 2, ..LIMITS })
+            .expect("comments do not spend budget")
+            .len(),
+        1
+    );
+
+    // Negated entries (including negated wildcards), empty prefixes, missing arguments, and bare commas are listed unsupported-syntax.
+    for bad in [
+        &b"KexAlgorithms !curve25519-sha256\n"[..],
+        &b"KexAlgorithms !ecdh-*\n"[..],
+        &b"Ciphers +\n"[..],
+        &b"Ciphers -\n"[..],
+        &b"Ciphers ^\n"[..],
+        &b"Ciphers\n"[..],
+        &b"Ciphers ,\n"[..],
+        &b"FingerprintHash\n"[..],
+        &b"FingerprintHash blake99\n"[..],
+        &b"RequiredRSASize\n"[..],
+        &b"Cipher 3des\n"[..],
+    ] {
+        let f = ssh(bad, &LIMITS).expect("listed, not crash");
+        assert_eq!(f.len(), 1, "{:?}", std::str::from_utf8(bad));
+        assert_eq!(
+            unresolved_of(&f[0]),
+            Some(fx_core::UnresolvedReason::UnsupportedSyntax),
+            "{:?}",
+            std::str::from_utf8(bad)
+        );
+    }
+
+    // Drop-in path `etc/ssh/sshd_config.d/99-hardening.conf` is accepted by SshConf only.
+    let dropin = RelPath::new("etc/ssh/sshd_config.d/99-hardening.conf").expect("path");
+    let dropin_bytes = b"KexAlgorithms curve25519-sha256\n";
+    let fi = FileInput::text(&dropin, PathClass::Prod, dropin_bytes);
+    let acceptors: Vec<_> = fx_config::EXTRACTORS
+        .iter()
+        .filter(|x| x.accepts(&fi))
+        .map(|x| x.id())
+        .collect();
+    assert_eq!(acceptors.len(), 1);
+    assert_eq!(acceptors[0].as_str(), "config-ssh");
+}
+
+#[test]
+fn ssh_review_fixes_quoted_keywords_latin1_and_unknown_keywords() {
+    // 1. Quoted keywords (`misc.c:511-521`, `strdelim_internal`): leading and mid-keyword quotes.
+    let q1 = ssh(b"\"Ciphers\" 3des-cbc\n", &LIMITS).expect("quoted keyword");
+    assert_eq!(q1.len(), 1);
+    assert_eq!(algo_of(&q1[0]), Some("3des"));
+
+    let q2 = ssh(b"Ci\"phers\" 3des-cbc\n", &LIMITS).expect("mid-quoted keyword");
+    assert_eq!(q2.len(), 1);
+    assert_eq!(algo_of(&q2[0]), Some("3des"));
+
+    // After a closing quote, `strdelim_internal` skips whitespace only, not `=` (`ssh -G` rejects `"Ciphers"=3des-cbc`).
+    let q3 = ssh(b"\"Ciphers\"=3des-cbc\n", &LIMITS).expect("quoted keyword with equals");
+    assert_eq!(q3.len(), 1);
+    assert_eq!(
+        unresolved_of(&q3[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+
+    // Unreadable keywords (empty quotes, unclosed quote, leading `=`) are listed, never silent.
+    for bad_kw in [
+        &b"\"\" 3des-cbc\n"[..],
+        &b"\"Ciphers 3des-cbc\n"[..],
+        &b"=3des-cbc\n"[..],
+    ] {
+        let f = ssh(bad_kw, &LIMITS).expect("listed unreadable keyword");
+        assert_eq!(f.len(), 1, "{:?}", std::str::from_utf8(bad_kw));
+        assert_eq!(
+            unresolved_of(&f[0]),
+            Some(fx_core::UnresolvedReason::UnsupportedSyntax),
+            "{:?}",
+            std::str::from_utf8(bad_kw)
+        );
+    }
+
+    // 2. Latin-1 bytes in comments or non-algorithm directives must not drop valid directives.
+    let latin1 = b"# Andr\xe9's host\nCiphers 3des-cbc\nUser jos\xe9\n";
+    let l1 = ssh(latin1, &LIMITS).expect("latin1 in comments and User");
+    assert_eq!(l1.len(), 1);
+    assert_eq!(algo_of(&l1[0]), Some("3des"));
+
+    let latin1_in_val = ssh(b"Ciphers aes128-ctr,bad\xe9\n", &LIMITS).expect("latin1 in list element");
+    assert_eq!(latin1_in_val.len(), 2);
+    assert!(latin1_in_val.iter().any(|f| algo_of(f) == Some("aes-128")));
+    assert!(
+        latin1_in_val
+            .iter()
+            .any(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+
+    // 3. Unknown / vendor-patched keywords (e.g. Debian `gssapi.patch` `GSSAPIKexAlgorithms`) are listed, never silent.
+    let gss = ssh(
+        b"GSSAPIKexAlgorithms gss-group1-sha1-,gss-group14-sha1-\nPort 22\n",
+        &LIMITS,
+    )
+    .expect("unknown keyword listed");
+    assert_eq!(gss.len(), 1);
+    assert_eq!(
+        unresolved_of(&gss[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+    let fx_core::Payload::CryptoUse(ref cu) = gss[0].payload else {
+        panic!("expected crypto-use");
+    };
+    assert_eq!(cu.symbol.as_ref().map(|s| s.as_str()), Some("GSSAPIKexAlgorithms"));
+
+    // 4. Extra words after the first argument on a crypto directive are listed, never silently dropped.
+    let extra = ssh(b"Ciphers aes128-ctr, 3des-cbc\n", &LIMITS).expect("extra word listed");
+    assert_eq!(extra.len(), 2);
+    assert!(extra.iter().any(|f| algo_of(f) == Some("aes-128")));
+    assert!(
+        extra
+            .iter()
+            .any(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+}
+
+proptest! {
+    #[test]
+    fn strongswan_swanctl_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = strongswan("swanctl.conf", &raw, &LIMITS);
+        prop_assert_eq!(strongswan("swanctl.conf", &raw, &LIMITS), first);
+    }
+
+    #[test]
+    fn strongswan_ipsec_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = strongswan("ipsec.conf", &raw, &LIMITS);
+        prop_assert_eq!(strongswan("ipsec.conf", &raw, &LIMITS), first);
+    }
+
+    #[test]
+    fn strongswan_structural_noise_never_panics(raw in "[\\{\\}=:,#\"'\\\\!@ \\t\\n\\r.a-zA-Z0-9_-]{0,200}") {
+        let f1 = strongswan("swanctl.conf", raw.as_bytes(), &LIMITS);
+        prop_assert_eq!(strongswan("swanctl.conf", raw.as_bytes(), &LIMITS), f1);
+        let f2 = strongswan("ipsec.conf", raw.as_bytes(), &LIMITS);
+        prop_assert_eq!(strongswan("ipsec.conf", raw.as_bytes(), &LIMITS), f2);
+    }
+
+    #[test]
+    fn ssh_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = ssh(&raw, &LIMITS);
+        prop_assert_eq!(ssh(&raw, &LIMITS), first);
+    }
+
+    #[test]
+    fn ssh_structural_noise_never_panics(raw in "[=,+#^!*?\"'\\\\ \\t\\n\\r-a-zA-Z0-9_@.-]{0,200}") {
+        let first = ssh(raw.as_bytes(), &LIMITS);
+        prop_assert_eq!(ssh(raw.as_bytes(), &LIMITS), first);
+    }
+}
