@@ -233,6 +233,11 @@ const PINS: &[(&str, u32, &str)] = &[
         "b032009e12e290fd78dff2c02aee8adefcfccdd06a7021ed88e325c1e1c4cf67",
     ),
     (
+        "x509-key",
+        5,
+        "48342ba28088894ed074d9715e619e51e9b938a1aecfba6c6efd2351cf209122",
+    ),
+    (
         "lang-java",
         2,
         "89b934bbe8612fd2ccd8fd7b8359e1e817c8a32af6ea56236b042711f043cead",

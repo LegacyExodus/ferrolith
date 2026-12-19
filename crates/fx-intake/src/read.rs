@@ -29,7 +29,16 @@ pub fn is_text(bytes: &[u8]) -> bool {
 ///
 /// UTF-8 text never starts `0` and then 0x80 to 0x84. In Windows-1252 those
 /// are printable (`0€`), so the start alone does not decide.
+///
+/// A short length (under 128) is a printable character too. Such a file is
+/// DER when its length covers it exactly and its first element that is no
+/// SEQUENCE is an INTEGER or an OBJECT IDENTIFIER, whose tags (0x02, 0x06) no
+/// text holds there. An EC private key without its public key is 51 bytes, an
+/// encrypted Ed25519 key 90, mostly with no 0x00.
 fn is_asn1(b: &[u8]) -> bool {
+    if let [0x30, n @ 0x01..=0x7f, ..] = b {
+        return usize::from(*n) + 2 == b.len() && starts_with_number(b);
+    }
     let [0x30, n @ 0x80..=0x84, rest @ ..] = b else {
         return false;
     };
@@ -44,6 +53,18 @@ fn is_asn1(b: &[u8]) -> bool {
                 .fold(0usize, |a, &d| a.saturating_mul(256).saturating_add(usize::from(d)));
             len.checked_add(2 + k) == Some(b.len())
         })
+}
+
+/// Whether short SEQUENCEs, each inside the one before it, lead to an INTEGER
+/// or an OBJECT IDENTIFIER.
+fn starts_with_number(mut b: &[u8]) -> bool {
+    while let [0x30, n @ 0x01..=0x7f, rest @ ..] = b {
+        let Some(inside) = rest.get(..usize::from(*n)) else {
+            return false;
+        };
+        b = inside;
+    }
+    matches!(b, [0x02 | 0x06, ..])
 }
 
 impl Plan {
@@ -153,4 +174,69 @@ pub(crate) fn open_no_follow(path: &Path) -> io::Result<(File, Metadata)> {
     let f = File::open(path)?;
     let md = f.metadata()?;
     Ok((f, md))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_text;
+
+    /// RFC 5915 ECPrivateKey for P-256 with parameters and no public key.
+    fn short_ec_key() -> Vec<u8> {
+        let mut key = vec![0x30, 0x31, 0x02, 0x01, 0x01, 0x04, 0x20];
+        key.extend([0x5a; 32]);
+        key.extend([0xa0, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07]);
+        key
+    }
+
+    #[test]
+    fn short_der_without_a_zero_byte_is_binary() {
+        let key = short_ec_key();
+        assert_eq!(key.len(), 51);
+        assert!(!is_text(&key));
+        // ecdsa-with-SHA256, an AlgorithmIdentifier: starts with an OID.
+        assert!(!is_text(&[
+            0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02
+        ]));
+    }
+
+    /// An `EncryptedPrivateKeyInfo` of 90 bytes, as OpenSSL 3.5.9 writes an
+    /// Ed25519 key with PBE-SHA1-3DES (the #109 review): its first element is
+    /// itself a SEQUENCE. The salt and the ciphertext are filler.
+    fn short_encrypted_key() -> Vec<u8> {
+        let mut key = vec![0x30, 0x58, 0x30, 0x1c, 0x06, 0x0a];
+        key.extend([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x01, 0x03]);
+        key.extend([0x30, 0x0e, 0x04, 0x08, 1, 2, 3, 4, 5, 6, 7, 8, 0x02, 0x02, 0x03, 0xe8]);
+        key.extend([0x04, 0x38]);
+        key.extend([0xa5; 56]);
+        key
+    }
+
+    #[test]
+    fn short_der_in_a_nested_sequence_is_binary() {
+        let key = short_encrypted_key();
+        assert_eq!(key.len(), 90);
+        assert!(!is_text(&key));
+        // Cut short, or the inner SEQUENCE longer than the outer.
+        assert!(is_text(&key[..89]));
+        let mut long = key.clone();
+        long[3] = 0x59;
+        assert!(is_text(&long));
+        // Digits: a SEQUENCE in a SEQUENCE in spelling only.
+        assert!(is_text("0".repeat(50).as_bytes()));
+        assert!(is_text(format!("00{}", "0\x02".repeat(24)).as_bytes()));
+    }
+
+    #[test]
+    fn text_that_starts_like_short_der_stays_text() {
+        // '1' is 0x31: the length of a 51-byte file, but a digit follows.
+        assert!(is_text(&"01".repeat(26).as_bytes()[..51]));
+        // A control character, in a file of another length.
+        assert!(is_text(b"01\x02 a note, and more of it"));
+        assert!(is_text(b"0"));
+        assert!(is_text(b"0\x02\x02"));
+        // One byte short of, and one over, what the length says.
+        let key = short_ec_key();
+        assert!(is_text(&key[..50]));
+        assert!(is_text(&[key.as_slice(), b"\n"].concat()));
+    }
 }

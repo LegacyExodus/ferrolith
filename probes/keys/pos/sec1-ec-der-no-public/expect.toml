@@ -1,0 +1,5 @@
+# openssl ec -no_public -outform DER: 51 bytes, none of them 0x00, so only its
+# ASN.1 start says it is not text (A-77). openssl pkey -text: 256 bit.
+facts = [
+  { line = 0, format = "sec1", field = "private-key", algorithm = "ecdsa-p256", role = "digital-signature", inferred = true },
+]

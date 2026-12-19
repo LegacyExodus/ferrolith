@@ -6,6 +6,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call: # release.yml runs these checks on a tag
 
 permissions:
   contents: read
@@ -71,6 +72,32 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --workspace --locked
+      # A-07: the `fx` those tests built scans this repository four ways. Its
+      # digests go to `determinism`, which compares the three platforms.
+      - run: node .github/scripts/determinism.mjs run target/debug/fx ${{ matrix.os }}.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: determinism-${{ matrix.os }}
+          path: ${{ matrix.os }}.json
+          if-no-files-found: error
+          retention-days: 1
+
+  determinism:
+    # Byte-identical outputs on Linux, Windows and macOS (ADR-0003). It runs
+    # even when `test` failed, and then fails itself: a skipped job would
+    # count as passed.
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: determinism-*
+          path: digests
+          merge-multiple: true
+      - run: node .github/scripts/determinism.mjs compare digests ubuntu-latest windows-latest macos-latest
 
   golden-ids:
     # An independent implementation of the ADR-0007 id recipe must print
