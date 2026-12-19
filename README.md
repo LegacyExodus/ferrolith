@@ -37,9 +37,8 @@ Last updated 2026-12-13. Every PR that changes what the engine can do, or where 
 
 **The road from here:**
 1. **A-39:** intake classes test-fixture folders as tests (Q-E36), so the production count means production.
-2. **A-35:** `tls-pq-off` follows Q-E32's answer on OpenSSL group tuples. Until then, only its non-compliant verdict (no quantum-safe group at all) is trusted.
-3. **B-06:** every finding triaged by hand, and the misses A-32 found (HAProxy's DH parameter size) fixed in the readers.
-4. **A-09:** CycloneDX CBOM and SARIF from `fx scan`. Then B-08 (the held-out cases, the first recall numbers) and A-29 (the corpus in CI).
+2. **B-06:** every finding triaged by hand, and the misses A-32 found (HAProxy's DH parameter size) fixed in the readers.
+3. **B-08:** the held-out cases, the first recall numbers. Then A-29 (the corpus in CI).
 
 ## Try it
 

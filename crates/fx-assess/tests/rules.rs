@@ -70,6 +70,19 @@ fn group(alg: &str, position: Option<u64>) -> D {
     d(use_(alg, Role::KeyEstablishment, &params), UsageContext::Tls)
 }
 
+/// A group in an OpenSSL tuple (`/` separates them; 1-based).
+fn group_in(alg: &str, position: Option<u64>, tuple: u64) -> D {
+    in_tuple(group(alg, position), tuple)
+}
+
+fn in_tuple(mut g: D, tuple: u64) -> D {
+    if let Payload::CryptoUse(u) = &mut g.payload {
+        u.params
+            .insert(ParamName::new("tuple").expect("name"), known(int(tuple)));
+    }
+    g
+}
+
 /// A group after OpenSSL `DEFAULT`: B-02a leaves its `position` unresolved.
 fn group_after_default(alg: &str) -> D {
     let mut g = group(alg, None);
@@ -783,11 +796,22 @@ fn a_setting_is_judged_by_its_protocol_not_its_context() {
 #[test]
 fn tls_pq_off_reads_all_of_a_files_groups_in_preference_order() {
     let rule = "tls-pq-off";
+    // One tuple (no `/`): OpenSSL takes a client's X25519 key share
+    // whatever the server's order, so ML-KEM first is offered, not enforced.
+    // A library that orders the tuple by the server's list would enforce it.
     let first = run(&prod(vec![group("x25519", Some(1)), group("x25519mlkem768", Some(0))]));
     let f = one(&first, rule);
+    assert_eq!((f.compliance, f.confidence), (Compliance::Interim, NOT_PROVEN));
+    assert_eq!(f.evidence.facts.len(), 2, "every group of the file is evidence");
+    // `X25519MLKEM768 / X25519`: alone in the first tuple, it is enforced.
+    let split = run(&prod(vec![
+        group_in("x25519", Some(1), 2),
+        group_in("x25519mlkem768", Some(0), 1),
+    ]));
+    let f = one(&split, rule);
     assert_eq!(
-        f.compliance,
-        Compliance::Compliant,
+        (f.compliance, f.confidence),
+        (Compliance::Compliant, Confidence::Proven),
         "the quantum-safe group is preferred"
     );
     assert_eq!(f.evidence.facts.len(), 2, "every group of the file is evidence");
@@ -823,10 +847,18 @@ fn a_list_the_build_completes_is_never_proven_off() {
     let a = run(&prod(vec![group_after_default("x25519mlkem768")]));
     let f = one(&a, rule);
     assert_eq!((f.compliance, f.confidence), (Compliance::Interim, NOT_PROVEN));
-    // `X25519MLKEM768:DEFAULT`: preferred, whatever the build adds after it.
+    // `X25519MLKEM768:DEFAULT`: the build adds its groups to the same tuple,
+    // where a client's classical key share is taken.
     let a = run(&prod(vec![
         group("x25519mlkem768", Some(1)),
         group_after_default("x25519"),
+    ]));
+    let f = one(&a, rule);
+    assert_eq!((f.compliance, f.confidence), (Compliance::Interim, NOT_PROVEN));
+    // `X25519MLKEM768 / DEFAULT`: preferred, whatever the build adds after it.
+    let a = run(&prod(vec![
+        group_in("x25519mlkem768", Some(1), 1),
+        in_tuple(group_after_default("x25519"), 2),
     ]));
     let f = one(&a, rule);
     assert_eq!(
@@ -873,8 +905,16 @@ fn a_member_this_build_cannot_name_keeps_the_list_open() {
     let a = run(&prod(vec![unknown_member(Some(1)), group("x25519mlkem768", Some(2))]));
     let f = one(&a, rule);
     assert_eq!((f.compliance, f.confidence), (Compliance::Interim, NOT_PROVEN));
-    // An unknown name after a preferred ML-KEM group changes nothing.
+    // An unknown name in the same tuple may be a classical group whose key
+    // share the server takes.
     let a = run(&prod(vec![group("x25519mlkem768", Some(1)), unknown_member(Some(2))]));
+    let f = one(&a, rule);
+    assert_eq!((f.compliance, f.confidence), (Compliance::Interim, NOT_PROVEN));
+    // In a later tuple it changes nothing.
+    let a = run(&prod(vec![
+        group_in("x25519mlkem768", Some(1), 1),
+        in_tuple(unknown_member(Some(2)), 2),
+    ]));
     let f = one(&a, rule);
     assert_eq!(
         (f.compliance, f.confidence),
@@ -975,9 +1015,16 @@ fn tls_pq_off_judges_each_group_list_apart() {
         assert_eq!(verdicts(&facts), (want.clone(), 0));
         facts.reverse();
     }
-    // The near miss: both groups in one list, ML-KEM first.
+    // The near miss: both groups in one list, ML-KEM first. In one tuple it
+    // is offered; alone in the first tuple, enforced.
     let one_list = prod(vec![group("x25519mlkem768", Some(1)), group("ecdh-p384", Some(2))]);
-    assert_eq!(verdicts(&one_list), (vec!["Compliant Proven 2".to_owned()], 0));
+    let unsure = vec!["Interim Unresolved { reason: NotProven } 2".to_owned()];
+    assert_eq!(verdicts(&one_list), (unsure, 0));
+    let tuples = prod(vec![
+        group_in("x25519mlkem768", Some(1), 1),
+        group_in("ecdh-p384", Some(2), 2),
+    ]);
+    assert_eq!(verdicts(&tuples), (vec!["Compliant Proven 2".to_owned()], 0));
     // `ssl_ecdh_curve auto;` in one block opens that list only: the other,
     // P-384 alone, is proven off.
     let facts = lists(
@@ -993,6 +1040,88 @@ fn tls_pq_off_judges_each_group_list_apart() {
         vec![vec![unknown_member(None)], vec![group("x25519mlkem768", Some(1))]],
     );
     assert_eq!(verdicts(&facts), (vec!["Compliant Proven 1".to_owned()], 1));
+}
+
+/// A-35, Q-E32: OpenSSL 3.5+ walks the server's tuples in order. In the first
+/// tuple that shares a group with the client, a key share the client sent
+/// wins (by the client's order, or the server's with server preference);
+/// without one, the server asks for a group of that tuple
+/// (`ssl/statem/extensions_srvr.c` 886-990 at fc9cc24). Only a first tuple of
+/// quantum-safe groups alone gets every post-quantum client post-quantum.
+#[test]
+fn tls_pq_off_judges_the_first_openssl_tuple() {
+    let rule = "tls-pq-off";
+    let judge = |drafts: Vec<D>| {
+        let mut facts = prod(drafts);
+        let f = one(&run(&facts), rule);
+        facts.reverse();
+        let g = one(&run(&facts), rule);
+        assert_eq!((f.compliance, f.confidence), (g.compliance, g.confidence), "order");
+        (f.compliance, f.confidence)
+    };
+    let proven = |c| (c, Confidence::Proven);
+    // `X25519MLKEM768:SecP256r1MLKEM768 / X25519:secp256r1`: on.
+    assert_eq!(
+        judge(vec![
+            group_in("x25519mlkem768", Some(1), 1),
+            group_in("secp256r1mlkem768", Some(2), 1),
+            group_in("x25519", Some(3), 2),
+            group_in("ecdh-p256", Some(4), 2),
+        ]),
+        proven(Compliance::Compliant)
+    );
+    // `X25519MLKEM768:MLKEM1024`, no `/`: one tuple, all quantum-safe.
+    assert_eq!(
+        judge(vec![group("x25519mlkem768", Some(1)), group("ml-kem-1024", Some(2))]),
+        proven(Compliance::Compliant)
+    );
+    // `X25519 / X25519MLKEM768`: every client with X25519 gets it.
+    assert_eq!(
+        judge(vec![
+            group_in("x25519", Some(1), 1),
+            group_in("x25519mlkem768", Some(2), 2)
+        ]),
+        proven(Compliance::Interim)
+    );
+    // `X25519:X25519MLKEM768`, one tuple: the client's order decides.
+    assert_eq!(
+        judge(vec![group("x25519", Some(1)), group("x25519mlkem768", Some(2))]),
+        proven(Compliance::Interim)
+    );
+    // `X25519MLKEM768:X25519`, one tuple: offered first, not enforced by
+    // OpenSSL; another library might, so not proven.
+    assert_eq!(
+        judge(vec![group("x25519mlkem768", Some(1)), group("x25519", Some(2))]),
+        (Compliance::Interim, NOT_PROVEN)
+    );
+    // `X25519:P-256 / P-384`: no quantum-safe group at all.
+    assert_eq!(
+        judge(vec![
+            group_in("x25519", Some(1), 1),
+            group_in("ecdh-p256", Some(2), 1),
+            group_in("ecdh-p384", Some(3), 2),
+        ]),
+        proven(Compliance::NonCompliant)
+    );
+    // `?unknown / X25519MLKEM768 / X25519`: OpenSSL drops a tuple of unknown
+    // names; this build cannot tell whether the name is unknown to the
+    // build that runs it, so the first tuple stays open.
+    assert_eq!(
+        judge(vec![
+            in_tuple(unknown_member(Some(1)), 1),
+            group_in("x25519mlkem768", Some(2), 2),
+            group_in("x25519", Some(3), 3),
+        ]),
+        (Compliance::Interim, NOT_PROVEN)
+    );
+    // Tuples need not start at 1 in the facts: the lowest one is first.
+    assert_eq!(
+        judge(vec![
+            group_in("x25519mlkem768", Some(2), 2),
+            group_in("x25519", Some(3), 3)
+        ]),
+        proven(Compliance::Compliant)
+    );
 }
 
 /// GA-02: pre-standard Kyber is not ML-KEM, and a generic id is never
@@ -1013,7 +1142,7 @@ fn only_a_standard_resolved_post_quantum_group_turns_pq_on() {
     );
     // Its near miss, the standard hybrid, and ML-KEM-512 alone: on.
     for safe in ["x25519mlkem768", "ml-kem-512"] {
-        let a = run(&prod(vec![group(safe, Some(1)), group("x25519", Some(2))]));
+        let a = run(&prod(vec![group_in(safe, Some(1), 1), group_in("x25519", Some(2), 2)]));
         assert_eq!(one(&a, rule).compliance, Compliance::Compliant, "{safe}");
     }
     // A generic `ml-kem`: interim, unresolved, counted, and the finding sits
@@ -1046,14 +1175,23 @@ fn only_a_standard_resolved_post_quantum_group_turns_pq_on() {
             .expect("the generic fact");
         assert_eq!(f.span, generic.span, "generic {case}");
     }
-    // A generic id beside a standard one that is preferred changes nothing.
-    let a = run(&prod(vec![group("x25519mlkem768", Some(1)), group("ml-kem", Some(2))]));
+    // A generic id in a later tuple than a preferred standard one changes
+    // nothing.
+    let a = run(&prod(vec![
+        group_in("x25519mlkem768", Some(1), 1),
+        group_in("ml-kem", Some(2), 2),
+    ]));
     let f = one(&a, rule);
     assert_eq!(
         (f.compliance, f.confidence),
         (Compliance::Compliant, Confidence::Proven)
     );
     assert_eq!(a.counts.generic_ids, 0);
+    // In the same tuple, a client may take the generic one: unsure, on it.
+    let a = run(&prod(vec![group("x25519mlkem768", Some(1)), group("ml-kem", Some(2))]));
+    let f = one(&a, rule);
+    assert_eq!((f.compliance, f.confidence), (Compliance::Interim, NOT_PROVEN));
+    assert_eq!(a.counts.generic_ids, 1);
 }
 
 // ---- hybrid-not-rfc10024 ----
