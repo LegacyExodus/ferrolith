@@ -11,27 +11,39 @@ use std::path::Path;
 const SNIFF_BYTES: usize = 8 * 1024;
 
 /// Whether a file's bytes are read as text: no `0x00` in the first 8 KiB,
-/// and not DER that covers the whole file. Test harnesses that read files
+/// and not ASN.1 by its first bytes. Test harnesses that read files
 /// without a plan call this, so they sniff as a scan does.
 pub fn is_text(bytes: &[u8]) -> bool {
-    !bytes[..bytes.len().min(SNIFF_BYTES)].contains(&0) && !whole_der(bytes)
+    !bytes[..bytes.len().min(SNIFF_BYTES)].contains(&0) && !is_asn1(bytes)
 }
 
-/// A DER SEQUENCE whose long length covers the file exactly: binary, even
-/// with no `0x00` in its first 8 KiB (a signed message with a long ASCII
-/// payload; the #98 review). Read as text, its CRLF pairs would become LF.
-/// A text file never starts `0` and then 0x81 to 0x84.
-fn whole_der(b: &[u8]) -> bool {
-    let [0x30, n @ 0x81..=0x84, rest @ ..] = b else {
+/// DER or BER that is binary even with no `0x00` in its first 8 KiB (a
+/// signed message with a long ASCII payload; the #98 reviews). Read as text,
+/// its CRLF pairs would become LF. A SEQUENCE with a long or an indefinite
+/// length, and either:
+///
+/// - its first element is an OBJECT IDENTIFIER, as in every PKCS #7 and CMS
+///   file: streamed (indefinite), cut short or padded ones too. Its tag,
+///   0x06, is a control character no text holds there; or
+/// - its length covers the file exactly.
+///
+/// UTF-8 text never starts `0` and then 0x80 to 0x84. In Windows-1252 those
+/// are printable (`0€`), so the start alone does not decide.
+fn is_asn1(b: &[u8]) -> bool {
+    let [0x30, n @ 0x80..=0x84, rest @ ..] = b else {
         return false;
     };
     let k = usize::from(n & 0x7f);
-    rest.get(..k).is_some_and(|digits| {
-        let len = digits
-            .iter()
-            .fold(0usize, |a, &d| a.saturating_mul(256).saturating_add(usize::from(d)));
-        len.checked_add(2 + k) == Some(b.len())
-    })
+    if rest.get(k) == Some(&0x06) {
+        return true;
+    }
+    k > 0
+        && rest.get(..k).is_some_and(|digits| {
+            let len = digits
+                .iter()
+                .fold(0usize, |a, &d| a.saturating_mul(256).saturating_add(usize::from(d)));
+            len.checked_add(2 + k) == Some(b.len())
+        })
 }
 
 impl Plan {

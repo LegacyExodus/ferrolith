@@ -149,7 +149,8 @@ impl FileJob {
         self.class
     }
 
-    /// Text unless a NUL byte appears in the first 8 KiB.
+    /// Text unless a NUL byte appears in the first 8 KiB, or the file starts
+    /// as ASN.1 ([`is_text`]).
     pub fn is_text(&self) -> bool {
         self.is_text
     }
