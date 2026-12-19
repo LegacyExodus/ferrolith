@@ -1,0 +1,7 @@
+server:
+  port: 8443
+  # ssl:
+  #   enabled-protocols: TLSv1.0
+spring:
+  application:
+    name: demo

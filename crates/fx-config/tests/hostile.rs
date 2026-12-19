@@ -1306,6 +1306,84 @@ proptest! {
         let first = java_security("java.security", raw.as_bytes(), &LIMITS);
         prop_assert_eq!(java_security("java.security", raw.as_bytes(), &LIMITS), first);
     }
+
+    #[test]
+    fn spring_ssl_properties_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = spring_ssl("application.properties", &raw, &LIMITS);
+        prop_assert_eq!(spring_ssl("application.properties", &raw, &LIMITS), first);
+    }
+
+    #[test]
+    fn spring_ssl_yaml_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = spring_ssl("application.yml", &raw, &LIMITS);
+        prop_assert_eq!(spring_ssl("application.yml", &raw, &LIMITS), first);
+    }
+}
+
+fn spring_ssl(rel: &str, raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
+    let path = RelPath::new(rel).expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    let mut sink = FactSink::new(&file);
+    let out = fx_config::SpringBootSslConf
+        .extract(&mut sink, limits)
+        .and_then(|()| sink.finish().map_err(ExtractError::from));
+    checked(rel, out)
+}
+
+#[test]
+fn spring_ssl_hostile_yaml_anchors_depth_budgets_and_latin1() {
+    // Hostile YAML: anchors, aliases, tags, duplicate keys refused as Malformed.
+    for bad in [
+        &b"server:\n  ssl: &a\n    protocol: TLSv1.3\n"[..],
+        &b"server:\n  ssl: *a\n"[..],
+        &b"server:\n  ssl:\n    enabled-protocols:\n      - *a\n"[..],
+        &b"server:\n  ssl:\n    protocol: !!str TLSv1.3\n"[..],
+        &b"server:\n  ssl:\n    protocol: TLSv1.2\n    protocol: TLSv1.3\n"[..],
+    ] {
+        assert!(
+            matches!(
+                spring_ssl("application.yml", bad, &LIMITS),
+                Err(ExtractError::Malformed { .. })
+            ),
+            "hostile YAML must be rejected: {:?}",
+            std::str::from_utf8(bad)
+        );
+    }
+
+    // Deep YAML nesting hits LimitKind::Depth without stack overflow.
+    let deep = format!("{}{}", "[".repeat(100), "]".repeat(100));
+    assert_eq!(
+        spring_ssl("application.yml", deep.as_bytes(), &LIMITS),
+        Err(ExtractError::LimitExceeded(LimitKind::Depth))
+    );
+
+    // Byte & node budgets on properties and YAML.
+    let raw = b"server.ssl.enabled-protocols=TLSv1.2,TLSv1.3\n";
+    assert_eq!(
+        spring_ssl(
+            "application.properties",
+            raw,
+            &Limits {
+                max_bytes: 10,
+                ..LIMITS
+            }
+        ),
+        Err(ExtractError::LimitExceeded(LimitKind::Bytes))
+    );
+    assert_eq!(
+        spring_ssl("application.properties", raw, &Limits { max_nodes: 1, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+
+    // Latin-1 byte in .properties comment does not drop SSL directives.
+    let latin1 = b"# caf\xe9\nserver.ssl.protocol=TLSv1.2\n";
+    let facts = spring_ssl("application.properties", latin1, &LIMITS).expect("latin1 parses");
+    assert_eq!(facts.len(), 1);
+
+    // Multi-document `#---` keeps indexed profile arrays separate across documents.
+    let multi = b"server.ssl.enabled-protocols[0]=TLSv1.1\n#---\nserver.ssl.enabled-protocols[0]=TLSv1.3\n";
+    let mfacts = spring_ssl("application.properties", multi, &LIMITS).expect("multi-doc parses");
+    assert_eq!(mfacts.len(), 2, "each #--- document keeps its own indexed array");
 }
 
 fn java_security(rel: &str, raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {

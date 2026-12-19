@@ -1,0 +1,36 @@
+spring:
+  ssl:
+    bundle:
+      jks:
+        web:
+          protocol: TLSv1.3
+          options:
+            enabledProtocols:
+              - TLSv1.2
+              - TLSv1.3
+            ciphers:
+              - TLS_AES_256_GCM_SHA384
+              - TLS_CHACHA20_POLY1305_SHA256
+          keystore:
+            location: classpath:web.p12
+            type: PKCS12
+      pem:
+        api:
+          keystore:
+            certificate: classpath:cert.pem
+            private-key: classpath:key.pem
+---
+spring:
+  config:
+    activate:
+      on-profile: hardened
+  ssl:
+    bundle:
+      pem:
+        api:
+          options:
+            ciphers: TLS_AES_128_GCM_SHA256
+management:
+  server:
+    ssl:
+      enabled-protocols: TLSv1.3

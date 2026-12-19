@@ -70,11 +70,44 @@ fn is_eol(b: u8) -> bool {
 /// Parses `raw` as a `java.util.Properties` file under `limits`, charging one
 /// node per logical entry from `budget`. Linear time, zero recursion.
 pub(crate) fn parse(raw: &[u8], limits: &Limits, budget: &mut u64) -> Result<Vec<Property>, ExtractError> {
+    parse_inner(raw, limits, budget, false).map(|mut docs| docs.pop().unwrap_or_default())
+}
+
+/// Parses `raw` as a Spring Boot multi-document `.properties` file where
+/// `#---` or `!---` on its own line splits profile documents (Spring Boot 2.4+
+/// `OriginTrackedPropertiesLoader`), returning one `Vec<Property>` per
+/// document.
+pub(crate) fn parse_documents(
+    raw: &[u8],
+    limits: &Limits,
+    budget: &mut u64,
+) -> Result<Vec<Vec<Property>>, ExtractError> {
+    parse_inner(raw, limits, budget, true)
+}
+
+fn is_doc_separator(line: &[u8]) -> bool {
+    let mut s = line;
+    while let Some(&b) = s.last() {
+        if is_prop_ws(b) || is_eol(b) {
+            s = &s[..s.len() - 1];
+        } else {
+            break;
+        }
+    }
+    s == b"#---" || s == b"!---"
+}
+
+fn parse_inner(
+    raw: &[u8],
+    limits: &Limits,
+    budget: &mut u64,
+    split_docs: bool,
+) -> Result<Vec<Vec<Property>>, ExtractError> {
     if u64::try_from(raw.len()).map_or(true, |n| n > limits.max_bytes) {
         return Err(ExtractError::LimitExceeded(LimitKind::Bytes));
     }
     let mut i = if raw.starts_with(&[0xEF, 0xBB, 0xBF]) { 3 } else { 0 };
-    let mut out = Vec::new();
+    let mut docs: Vec<Vec<Property>> = vec![Vec::new()];
     let mut line: Vec<(u8, usize)> = Vec::new();
 
     while i < raw.len() {
@@ -87,8 +120,12 @@ pub(crate) fn parse(raw: &[u8], limits: &Limits, budget: &mut u64) -> Result<Vec
         }
         // Comment line: '#' or '!' as first non-whitespace byte; never continues.
         if matches!(raw[i], b'#' | b'!') {
+            let start = i;
             while i < raw.len() && !is_eol(raw[i]) {
                 i += 1;
+            }
+            if split_docs && is_doc_separator(&raw[start..i]) {
+                docs.push(Vec::new());
             }
             continue;
         }
@@ -206,17 +243,19 @@ pub(crate) fn parse(raw: &[u8], limits: &Limits, budget: &mut u64) -> Result<Vec
             && !val_had_escape
             && raw.get(value_range.clone()).and_then(|s| std::str::from_utf8(s).ok()) == Some(value.as_str());
 
-        out.push(Property {
-            key,
-            value,
-            entry_range,
-            key_range,
-            value_range,
-            verbatim,
-        });
+        if let Some(doc) = docs.last_mut() {
+            doc.push(Property {
+                key,
+                value,
+                entry_range,
+                key_range,
+                value_range,
+                verbatim,
+            });
+        }
     }
 
-    Ok(out)
+    Ok(docs)
 }
 
 /// Decodes a `Properties` key or value slice according to `loadConvert`,
