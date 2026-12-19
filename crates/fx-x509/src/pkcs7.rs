@@ -446,7 +446,10 @@ mod tests {
         // certificate set).
         let mut sd = tlv(INTEGER, &[1]);
         sd.extend(tlv(SET, &[]));
-        sd.extend(tlv(SEQUENCE, &tlv(OID, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01])));
+        sd.extend(tlv(
+            SEQUENCE,
+            &tlv(OID, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01]),
+        ));
         let mut set = cert(5);
         set.extend([0x20, 0x00]);
         sd.extend(tlv(CONTEXT_0, &set));
