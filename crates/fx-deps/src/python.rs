@@ -45,7 +45,7 @@ impl Extractor for PoetryLock {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {
@@ -63,7 +63,7 @@ impl Extractor for UvLock {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {
@@ -81,7 +81,7 @@ impl Extractor for PylockToml {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {

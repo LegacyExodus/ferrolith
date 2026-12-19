@@ -10,6 +10,16 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 
+/// Every worker's stack. Set, not inherited: the default follows
+/// `RUST_MIN_STACK`, and the environment must not change what a scan does (D6).
+pub(crate) const WORKER_STACK: usize = 64 << 20;
+
+/// Files whose extractor needs at most this much stack run on the worker.
+const INLINE_STACK: u64 = (WORKER_STACK as u64) - STACK_MARGIN;
+
+/// Room for the frames above an extractor: the worker loop, the sink.
+const STACK_MARGIN: u64 = 1 << 20;
+
 /// One worker's facts, serialized, plus its ledger records and read count.
 #[derive(Default)]
 pub(crate) struct Batch {
@@ -97,14 +107,50 @@ impl Work<'_> {
     /// the same for any thread count.
     fn file(&self, planned: &PlannedFile, input: &FileInput<'_>, batch: &mut Batch) -> Result<(), PipelineError> {
         for extractor in self.extractors {
-            let ran = panic::catch_unwind(AssertUnwindSafe(|| {
-                if !extractor.accepts(input) {
-                    return None;
+            let limits = self.limits;
+            // Whether it reads the file, and the stack it states for it
+            // (ADR-0012): one call each. A panic here is the extractor's bug,
+            // listed like a panic in `extract`, never read as "no stack needed".
+            let need = match panic::catch_unwind(AssertUnwindSafe(|| {
+                extractor.accepts(input).then(|| extractor.stack_bytes(input))
+            })) {
+                Ok(None) => continue,
+                Ok(Some(need)) => Ok(need),
+                Err(e) => Err(e),
+            };
+            let run = || {
+                panic::catch_unwind(AssertUnwindSafe(|| {
+                    let mut sink = FactSink::new(input);
+                    let stopped = extractor.extract(&mut sink, &limits).err();
+                    Some((sink.finish(), stopped))
+                }))
+            };
+            // More than a worker has: a thread of that size, for this file
+            // only. Same facts either way (D9). If the system refuses the
+            // thread, the scan stops: a record would depend on the machine.
+            let ran = match need {
+                Err(e) => Err(e),
+                Ok(need) if need <= INLINE_STACK => run(),
+                Ok(need) => {
+                    let refused = |what: String| {
+                        PipelineError::Threads(format!(
+                            "{what}; {} asks for a {need}-byte stack to parse {} (ADR-0012). Free memory or use fewer --threads",
+                            extractor.id(),
+                            planned.on_disk()
+                        ))
+                    };
+                    let size = usize::try_from(need.saturating_add(STACK_MARGIN))
+                        .map_err(|_| refused("the stack does not fit this platform's address space".into()))?;
+                    std::thread::scope(|scope| {
+                        std::thread::Builder::new()
+                            .stack_size(size)
+                            .spawn_scoped(scope, run)
+                            .map_err(|e| refused(format!("the system refused a thread: {e}")))?
+                            .join()
+                            .map_err(|_| PipelineError::Contract("a parse thread ended without a result".into()))
+                    })?
                 }
-                let mut sink = FactSink::new(input);
-                let stopped = extractor.extract(&mut sink, &self.limits).err();
-                Some((sink.finish(), stopped))
-            }));
+            };
             let reason = match ran {
                 Ok(None) => continue,
                 Ok(Some((Ok(facts), stopped))) => {
@@ -132,6 +178,7 @@ fn reason_for(e: ExtractError) -> SkipReason {
         ExtractError::LimitExceeded(_) => SkipReason::LimitExceeded,
         ExtractError::Malformed { .. } => SkipReason::Malformed,
         ExtractError::Contract(_) => SkipReason::ContractViolation,
+        ExtractError::Fallback => SkipReason::ParserFallback,
     }
 }
 
