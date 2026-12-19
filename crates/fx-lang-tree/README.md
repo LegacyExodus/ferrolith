@@ -53,7 +53,7 @@ The type implies what protects the store; the file does not write it, so it is `
 Names follow `bcgit/bc-java` at `r1rv87`: engines, modes, paddings, digests, MACs, key generators, agreements, signers, KEMs, the static `SCrypt` and `BCrypt`, and the content signer builders.
 
 - **One use, one fact.** `new PaddedBufferedBlockCipher(new CBCBlockCipher(new AESEngine()))` is AES in CBC, at the outermost object. The digest of an HMAC, a KDF or a signer is its `hash` parameter.
-- A buffer around a bare cipher is ECB. A cipher alone has an unknown mode.
+- A buffer around a cipher without a mode is ECB. A cipher alone has an unknown mode.
 - A class outside the registry is unresolved, with its name and, where its kind is clear, its role.
 
 ### JWT names
@@ -90,14 +90,15 @@ An expression over 4 KiB is not read, and the fact points to the method's name.
 
 ## Evidence
 
-- **Probes:** `probes/java/`, 21 positive and 8 negative, every field of every fact stated.
+- **Probes:** `probes/java/`, 24 positive and 8 negative, every field of every fact stated.
 - **Corpus,** 2026-12-20: Keycloak, Spring Boot and strongSwan, 17,618 `.java` files. Two independent oracles, each with its own lexer and regexes:
   - JCA (workbench `tools/oracle-java-b07b.mjs`): the same 196 calls, 0 missing, 0 extra, 0 with another name. 138 have a known name; 58 are dynamic or from another file.
   - TLS, key stores, Bouncy Castle and JWT (`tools/oracle-java-b07e.mjs`): the same 101 places, 0 missing, 0 extra, 0 with another value. It also finds 36 that rightly state nothing, and 5 setters of Spring's and Tomcat's own classes, read by hand.
 - **Where:** 43 of those 101 are unresolved, most often a key store's type from a variable. No corpus file sets a TLS property or named groups, calls Auth0, or uses a Bouncy Castle mode: those rest on probes.
 - **Parse failures,** tree-sitter-java 0.23.5: 2 of the 678 files parsed. Both use a type annotation on an array (`byte @Nullable []`), valid Java the grammar does not know.
-- **Hostile input:** 33 shapes of 900 KB on a 1 MiB stack, the slowest @SLOW@ s (release).
-- **Mutants:** @MUT@ (workbench `tools/mutate-java-b07b.mjs`, `tools/mutate-java-b07e.mjs`).
+- **Hostile input:** 33 shapes of 900 KB on a 1 MiB stack, the slowest 3.5 s (release).
+- **Speed,** median of 5 warm scans against the build before B-07e: Keycloak 1.41 s, from 1.17 s; Spring Boot 1.41 s, from 1.47 s (noise).
+- **Mutants:** 135 written by hand, 135 caught; 20 only after a second round of probes (workbench `tools/mutate-java-b07b.mjs`, `tools/mutate-java-b07e.mjs`).
 
 ## Not covered yet
 
