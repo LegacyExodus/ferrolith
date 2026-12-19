@@ -1,0 +1,5 @@
+.TH IPSEC.CONF 5 "2026-12-19" "strongSwan"
+.SH NAME
+ipsec.conf \- IPsec configuration and connections
+.PP
+ike = aes256-sha256-modp2048

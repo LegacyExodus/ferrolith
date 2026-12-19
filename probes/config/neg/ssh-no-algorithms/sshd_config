@@ -1,0 +1,12 @@
+# Default-style sshd_config with commented crypto lines and non-algorithm options only.
+Port 22
+AddressFamily any
+#Ciphers aes128-ctr,3des-cbc
+#MACs hmac-md5,hmac-sha1
+#KexAlgorithms diffie-hellman-group1-sha1
+HostKey /etc/ssh/ssh_host_ed25519_key
+AuthorizedKeysFile .ssh/authorized_keys
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+PasswordAuthentication no
+Subsystem sftp /usr/libexec/sftp-server

@@ -94,6 +94,14 @@ struct Binding<'t> {
     start: usize,
 }
 
+/// A type or a type parameter: the scope of its body, when it has the only
+/// one of that name there, and where its name is.
+#[derive(Clone, Copy, Debug)]
+struct Type {
+    body: Option<usize>,
+    start: usize,
+}
+
 /// A declaration: its scope and name.
 type Key<'t> = (usize, &'t str);
 
@@ -169,8 +177,10 @@ struct File<'t> {
     /// Every name a variable has anywhere, and every name written to.
     variables: BTreeSet<&'t str>,
     assigned: BTreeSet<&'t str>,
-    /// Types declared here; the scope of the body when the name is unique.
-    types: BTreeMap<&'t str, Option<usize>>,
+    /// Types and type parameters, by the scope that declares them.
+    types: BTreeMap<Key<'t>, Type>,
+    /// Every name a type has anywhere in the file.
+    type_names: BTreeSet<&'t str>,
     /// `import a.b.C`: the simple name, the full name and the import.
     single: BTreeMap<&'t str, (String, Range<usize>)>,
     /// `import a.b.*`.
@@ -201,6 +211,7 @@ impl<'t> File<'t> {
             variables: BTreeSet::new(),
             assigned: BTreeSet::new(),
             types: BTreeMap::new(),
+            type_names: BTreeSet::new(),
             single: BTreeMap::new(),
             on_demand: BTreeMap::new(),
             statics: Vec::new(),
@@ -261,7 +272,7 @@ impl<'t> File<'t> {
         // Which class a call names depends on the whole file: a nested type
         // of that name may come after the call.
         for (call, scope) in std::mem::take(&mut self.pending) {
-            if let Some((engine, confidence, import)) = self.engine(call) {
+            if let Some((engine, confidence, import)) = self.engine(call, scope) {
                 self.sites.push(Site {
                     engine,
                     confidence: if self.error_at.is_some() || !complete {
@@ -287,6 +298,12 @@ impl<'t> File<'t> {
             "class_body" | "interface_body" | "enum_body" | "annotation_type_body" => {
                 return self.type_body(parent, scope);
             }
+            // Its type parameters and a record's components are its own.
+            "class_declaration"
+            | "interface_declaration"
+            | "enum_declaration"
+            | "record_declaration"
+            | "annotation_type_declaration" => return self.open(scope, None),
             "block"
             | "constructor_body"
             | "switch_block"
@@ -319,7 +336,7 @@ impl<'t> File<'t> {
             "type_parameter" => {
                 let mut c = node.walk();
                 if let Some(n) = node.named_children(&mut c).find(|x| x.kind() == "type_identifier") {
-                    self.types.insert(self.text(n), None);
+                    self.declare_type(n, scope, None);
                 }
             }
             "import_declaration" => self.import(node),
@@ -378,13 +395,46 @@ impl<'t> File<'t> {
             .filter(|p| p.kind().ends_with("_declaration"))
             .and_then(|p| p.child_by_field_name("name"))
         {
-            // Two types of one name: neither is looked into.
-            self.types
-                .entry(self.text(name))
-                .and_modify(|x| *x = None)
-                .or_insert(Some(inside));
+            let outer = self.scopes.get(scope).and_then(|s| s.parent).unwrap_or(0);
+            self.declare_type(name, outer, Some(inside));
         }
         inside
+    }
+
+    fn declare_type(&mut self, name: Node<'t>, scope: usize, body: Option<usize>) {
+        let start = name.start_byte();
+        let name = self.text(name);
+        self.type_names.insert(name);
+        self.types
+            .entry((scope, name))
+            // Two types of one name: neither is looked into.
+            .and_modify(|t| t.body = None)
+            .or_insert(Type { body, start });
+    }
+
+    /// The type of this file that `name` is at `at`, or `None`: a type from
+    /// elsewhere. And whether that is certain: a type on the way that extends
+    /// or implements something may have inherited one of that name.
+    fn named_type(&self, name: &'t str, scope: usize, at: usize) -> (Option<Type>, bool) {
+        let mut certain = true;
+        if !self.type_names.contains(name) {
+            return (None, certain);
+        }
+        let mut next = Some(scope);
+        while let Some((i, here)) = next.and_then(|i| Some((i, self.scopes.get(i)?))) {
+            if !self.spend() {
+                return (None, false);
+            }
+            if let Some(t) = self.types.get(&(i, name)) {
+                // A local class is in scope from its declaration on.
+                if here.parent.is_none() || here.body.is_some() || t.start < at {
+                    return (Some(*t), certain);
+                }
+            }
+            certain &= here.body.is_none_or(|b| !b.supers);
+            next = here.parent;
+        }
+        (None, certain)
     }
 
     fn declare(&mut self, name: Node<'t>, scope: usize, kind: Kind, init: Option<Node<'t>>) {
@@ -534,7 +584,7 @@ impl<'t> File<'t> {
     }
 
     /// The JCA class a `getInstance` call is on, and how sure that is.
-    fn engine(&self, call: Node<'t>) -> Option<(&'static Engine, Confidence, Option<Range<usize>>)> {
+    fn engine(&self, call: Node<'t>, scope: usize) -> Option<(&'static Engine, Confidence, Option<Range<usize>>)> {
         let Some(object) = call.child_by_field_name("object") else {
             // A bare call: a static import, unless the file has its own.
             if self.own_get_instance {
@@ -552,7 +602,8 @@ impl<'t> File<'t> {
             "identifier" => {
                 let class = self.text(object);
                 let engine = jca::engine(class)?;
-                if self.types.contains_key(class) {
+                let (own, certain) = self.named_type(class, scope, object.start_byte());
+                if own.is_some() {
                     return None;
                 }
                 let (confidence, at) = match self.single.get(class) {
@@ -562,7 +613,7 @@ impl<'t> File<'t> {
                     None => (Confidence::Inferred, self.on_demand.get(engine.package)?),
                 };
                 // A variable of that name would hide the class (JLS 6.4.2).
-                let confidence = if self.variables.contains(class) {
+                let confidence = if self.variables.contains(class) || !certain {
                     Confidence::Inferred
                 } else {
                     confidence
@@ -636,12 +687,13 @@ impl<'t> File<'t> {
             if self.variables.contains(owner) {
                 return Err(elsewhere);
             }
-            let body = self.types.get(owner).copied().flatten().ok_or(elsewhere)?;
+            let (own, certain) = self.named_type(owner, scope, n.start_byte());
+            let body = own.and_then(|t| t.body).ok_or(elsewhere)?;
             let key = (body, self.text(name));
             if !self.bindings.contains_key(&key) {
                 return Err(elsewhere);
             }
-            (key, true)
+            (key, certain)
         };
         let init = self.settled(key).ok_or(UnresolvedReason::DynamicValue)?;
         Ok((init, key.0, certain))
@@ -929,6 +981,9 @@ impl<'t> File<'t> {
             if let Some(v) = value {
                 text_param(&mut params, key, v, via, confidence);
             }
+        }
+        if m.other_hash {
+            params.insert(param("hash"), Resolved::unknown(UnresolvedReason::UnsupportedSyntax));
         }
         let confidence = if sized.is_some() {
             Confidence::Inferred

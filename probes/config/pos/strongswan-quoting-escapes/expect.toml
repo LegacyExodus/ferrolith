@@ -1,0 +1,8 @@
+facts = [
+  { algorithm = "aes-256", symbol = "proposals", name = "aes256gcm16", position = 1, line = 3 },
+  { algorithm = "hmac", symbol = "proposals", name = "prfsha384", position = 1, line = 3 },
+  { algorithm = "sha-384", symbol = "proposals", name = "prfsha384", position = 1, line = 3 },
+  { algorithm = "x25519", symbol = "proposals", name = "x25519", position = 1, line = 3 },
+  { algorithm = "aes-256", symbol = "esp_proposals", name = "aes256gcm16", position = 1, line = 7 },
+  { algorithm = "ml-kem-1024", symbol = "esp_proposals", name = "mlkem1024", position = 1, line = 7 },
+]

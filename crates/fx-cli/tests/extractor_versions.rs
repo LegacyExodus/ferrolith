@@ -222,11 +222,20 @@ const PINS: &[(&str, u32, &str)] = &[
         4,
         "ae6ab537c726e05ae6040ad1173ac3b4b5b766be6d47e75422ac98266e1ee429",
     ),
-    // B-07b: Java, through the JCA.
+    (
+        "config-ssh",
+        3,
+        "51c6e6f66d455e791745cee54a150441cb2fa328f7416f0421deea0954889a10",
+    ),
+    (
+        "config-strongswan",
+        2,
+        "b032009e12e290fd78dff2c02aee8adefcfccdd06a7021ed88e325c1e1c4cf67",
+    ),
     (
         "lang-java",
         2,
-        "ea429b329183bfdfde66c3e6585104a61b7432756420d3d79777a3ebe68f193e",
+        "89b934bbe8612fd2ccd8fd7b8359e1e817c8a32af6ea56236b042711f043cead",
     ),
     // B-07c: Python.
     (

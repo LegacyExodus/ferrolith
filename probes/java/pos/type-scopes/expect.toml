@@ -1,0 +1,12 @@
+# A type's name is in scope in the body, block or file that declares it (JLS
+# 6.3), and nowhere else: a nested or local class does not stand for an
+# imported one. A record's components belong to the record.
+facts = [
+  { line = 13, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "md5", role = "hash", name = "MD5", provider = "jca" },
+  { line = 18, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "unresolved-import", role = "hash", provider = "jca" },
+  { line = 22, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "unresolved-import", role = "hash", provider = "jca" },
+  { line = 26, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "sha-1", role = "hash", name = "SHA-1", provider = "jca" },
+  { line = 30, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "unresolved-import", role = "hash", provider = "jca" },
+  { line = 40, symbol = "MessageDigest.getInstance", confidence = "inferred", algorithm = "sha-256", role = "hash", name = "SHA-256", provider = "jca" },
+  { line = 49, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "sha-384", role = "hash", name = "SHA-384", provider = "jca" },
+]
