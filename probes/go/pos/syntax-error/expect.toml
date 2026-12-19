@@ -1,0 +1,5 @@
+# A syntax error: what was read is kept, at most inferred, and the file is listed.
+malformed = true
+facts = [
+  { line = 6, symbol = "crypto/md5.New", confidence = "inferred", algorithm = "md5", role = "hash", name = "md5.New", provider = "go-crypto" },
+]

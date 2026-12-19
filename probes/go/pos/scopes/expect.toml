@@ -1,0 +1,19 @@
+# Names by Go's scope rules: a local starts after its declaration, a block ends
+# it, := in an inner block declares again, and package level has no order.
+facts = [
+  { line = 11, symbol = "crypto/hmac.New", confidence = "proven", algorithm = "hmac", role = "mac", name = "hmac.New", unknown = ["hash"], provider = "go-crypto" },
+  { line = 20, symbol = "crypto/sha256.New", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256.New", provider = "go-crypto" },
+  { line = 26, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 1536, provider = "go-crypto" },
+  { line = 41, symbol = "crypto/sha256.New", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256.New", provider = "go-crypto" },
+  { line = 55, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 4096, provider = "go-crypto" },
+  { line = 57, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 1024, provider = "go-crypto" },
+  { line = 60, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 512, provider = "go-crypto" },
+  { line = 64, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 69, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 72, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 75, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 79, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 82, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 85, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 86, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 1536, provider = "go-crypto" },
+]

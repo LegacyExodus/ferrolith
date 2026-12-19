@@ -1,4 +1,4 @@
-//! Runs every probe in `probes/java/` and `probes/python/` (HARNESS §2).
+//! Runs every probe in `probes/{java,python,go}/` (HARNESS §2).
 //!
 //! A probe is a folder holding one source file and `expect.toml`, which
 //! lists the facts it must give, no more and no fewer, every field stated.
@@ -8,7 +8,7 @@ use fx_core::{
     Confidence, ExtractError, Extractor, Fact, FactSink, FileInput, Limits, ParamValue, PathClass, Payload, RelPath,
     Via,
 };
-use fx_lang_tree::{JavaSource, PythonSource};
+use fx_lang_tree::{GoSource, JavaSource, PythonSource};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -71,6 +71,11 @@ struct Want {
     setting: Option<String>,
     #[serde(default)]
     versions: Vec<String>,
+    #[serde(default)]
+    items: Vec<String>,
+    /// Of a `crypto-use` fact; a setting is always of TLS here.
+    #[serde(default)]
+    context: Option<String>,
 }
 
 fn run(reader: &dyn Extractor, rel: &str, raw: &[u8], limits: &Limits) -> Option<(Vec<Fact>, Option<ExtractError>)> {
@@ -105,6 +110,7 @@ fn want(f: &Fact) -> Want {
                 symbol: p.symbol.as_str().to_owned(),
                 setting: Some(p.setting.as_str().to_owned()),
                 versions: p.versions.iter().map(|v| v.as_str().to_owned()).collect(),
+                items: p.items.iter().map(|i| i.as_str().to_owned()).collect(),
                 ..base
             };
         }
@@ -147,6 +153,7 @@ fn want(f: &Fact) -> Want {
             .as_ref()
             .map(|p| p.as_str().to_owned())
             .unwrap_or_default(),
+        context: f.context.value.map(|c| c.as_str().to_owned()),
         ..base
     }
 }
@@ -184,7 +191,7 @@ fn source_file(dir: &Path) -> (String, Vec<u8>) {
 
 #[test]
 fn every_probe_gives_exactly_its_facts() {
-    let languages: [(&str, &dyn Extractor); 2] = [("java", &JavaSource), ("python", &PythonSource)];
+    let languages: [(&str, &dyn Extractor); 3] = [("java", &JavaSource), ("python", &PythonSource), ("go", &GoSource)];
     let mut wrong = Vec::new();
     for (reader, dir) in languages
         .iter()
@@ -236,6 +243,12 @@ fn budgets_stop_the_file() {
         &PythonSource,
         "a.py",
         format!("import hashlib\n{}", "hashlib.md5()\n".repeat(200)),
+    );
+    let go = "md5.New()\n".repeat(200);
+    stop(
+        &GoSource,
+        "a.go",
+        format!("package p\nimport \"crypto/md5\"\nfunc f() {{\n{go}}}\n"),
     );
 }
 

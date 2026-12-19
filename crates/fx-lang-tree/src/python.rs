@@ -6,12 +6,11 @@
 //! functions around it and the module's, never a class body's. Every node
 //! and every step of a lookup spends `max_nodes`.
 
-use crate::facts::{Call, Found, alg, known, long, offset, param, push, push_tls, text_param};
+use crate::facts::{Call, Found, alg, known, long, offset, param, push, push_tls, text_param, unknown, unresolved};
 use crate::jca;
 use crate::pyapi::{self, Arg, HashOf, Plain, What};
 use fx_core::{
-    Confidence, ExtractError, FactSink, LimitKind, ParamName, ParamValue, Resolved, Role, Setting, UnresolvedReason,
-    Via,
+    Confidence, ExtractError, FactSink, LimitKind, ParamValue, Resolved, Role, Setting, UnresolvedReason, Via,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -910,6 +909,7 @@ impl<'t> File<'t> {
             .or_else(|| self.by_attribute_name(node, f, scope))?;
         let call = Call {
             language: "python",
+            list: None,
             import: path.import.clone(),
             at: tail(f),
             provider,
@@ -1302,6 +1302,7 @@ impl<'t> File<'t> {
         };
         let mut call = Call {
             language: "python",
+            list: None,
             import: path.import.clone(),
             at: tail(n),
             provider: pyapi::STDLIB,
@@ -1332,6 +1333,7 @@ impl<'t> File<'t> {
         let at = tail(inner(limit.value));
         let call = Call {
             language: "python",
+            list: None,
             import: path.import,
             at: at.clone(),
             provider: pyapi::STDLIB,
@@ -1357,22 +1359,6 @@ fn start(id: Option<&str>, role: Option<Role>, path: &Path, call: &Call) -> Foun
     let name = pyapi::spelled(&path.text);
     text_param(&mut x.params, "name", name, path.via(), call.confidence);
     x
-}
-
-fn unresolved(why: UnresolvedReason, role: Resolved<Role>, at: Range<usize>) -> Found {
-    Found {
-        algorithm: Resolved::unknown(why),
-        role,
-        params: BTreeMap::new(),
-        at,
-        value: None,
-        size: None,
-        confidence: Confidence::Unresolved { reason: why },
-    }
-}
-
-fn unknown(params: &mut BTreeMap<ParamName, Resolved<ParamValue>>, key: &str, why: UnresolvedReason) {
-    params.insert(param(key), Resolved::unknown(why));
 }
 
 /// A name a star import may have brought.

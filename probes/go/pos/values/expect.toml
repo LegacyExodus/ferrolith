@@ -1,0 +1,23 @@
+# What a size may be: a number in any base, a constant of the file, one of another
+# file or package, something computed, several values of one call.
+facts = [
+  { line = 19, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 2048, provider = "go-crypto" },
+  { line = 20, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 2048, provider = "go-crypto" },
+  { line = 21, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 2048, provider = "go-crypto" },
+  { line = 22, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 3072, provider = "go-crypto" },
+  { line = 23, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 4096, provider = "go-crypto" },
+  { line = 24, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 2048, provider = "go-crypto" },
+  { line = 25, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 26, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 27, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 28, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 29, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 30, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 31, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 32, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 1024, provider = "go-crypto" },
+  { line = 34, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", key_bits = 1024, provider = "go-crypto" },
+  { line = 36, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+  { line = 38, symbol = "crypto/sha256.New", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256.New", provider = "go-crypto" },
+  { line = 39, symbol = "crypto/sha256.New224", confidence = "inferred", algorithm = "sha-224", role = "hash", name = "sha256.New224", provider = "go-crypto" },
+  { line = 42, symbol = "crypto/rsa.GenerateKey", confidence = "proven", algorithm = "rsa", name = "rsa.GenerateKey", unknown = ["key-bits"], provider = "go-crypto" },
+]

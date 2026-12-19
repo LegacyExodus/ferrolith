@@ -42,6 +42,7 @@ pub(crate) fn extract(bytes: &[u8], sink: &mut FactSink<'_>, max_nodes: u64) -> 
                 sink,
                 &Call {
                     language: "java",
+                    list: None,
                     import: site.import.clone(),
                     at: call_span(site.call),
                     provider: "jca",

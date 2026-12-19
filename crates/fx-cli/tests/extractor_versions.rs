@@ -234,6 +234,12 @@ const PINS: &[(&str, u32, &str)] = &[
         2,
         "573bf5c57f1b5529351460a7d74307f5076d92c9a4fa1f2fd58e9c501e489b39",
     ),
+    // B-07d: Go.
+    (
+        "lang-go",
+        2,
+        "401fc7c9915ac090e6113005fce60d06fcc64c76e2ba8d87466fa04cfd118167",
+    ),
 ];
 
 /// What `extractor` gives over the probes, and how many files it accepted.

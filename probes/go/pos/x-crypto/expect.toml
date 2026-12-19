@@ -1,0 +1,26 @@
+# golang.org/x/crypto: key derivations, where the hash is the last argument of
+# PBKDF2, BLAKE2 as a hash or a MAC, streams, NaCl, and XTS around a constructor.
+facts = [
+  { line = 27, symbol = "golang.org/x/crypto/pbkdf2.Key", confidence = "proven", algorithm = "pbkdf2", role = "kdf", name = "pbkdf2.Key", hash = "sha-256", provider = "go-x-crypto" },
+  { line = 28, symbol = "golang.org/x/crypto/hkdf.New", confidence = "proven", algorithm = "hkdf", role = "kdf", name = "hkdf.New", hash = "sha3-256", provider = "go-x-crypto" },
+  { line = 29, symbol = "golang.org/x/crypto/scrypt.Key", confidence = "proven", algorithm = "scrypt", role = "kdf", name = "scrypt.Key", provider = "go-x-crypto" },
+  { line = 30, symbol = "golang.org/x/crypto/bcrypt.GenerateFromPassword", confidence = "proven", algorithm = "bcrypt", role = "kdf", name = "bcrypt.GenerateFromPassword", provider = "go-x-crypto" },
+  { line = 31, symbol = "golang.org/x/crypto/argon2.Key", confidence = "proven", algorithm = "argon2i", role = "kdf", name = "argon2.Key", provider = "go-x-crypto" },
+  { line = 32, symbol = "golang.org/x/crypto/argon2.IDKey", confidence = "proven", algorithm = "argon2id", role = "kdf", name = "argon2.IDKey", provider = "go-x-crypto" },
+  { line = 33, symbol = "golang.org/x/crypto/blake2b.New256", confidence = "proven", algorithm = "blake2b", role = "hash", name = "blake2b.New256", provider = "go-x-crypto" },
+  { line = 34, symbol = "golang.org/x/crypto/blake2b.New", confidence = "proven", algorithm = "blake2b", role = "mac", name = "blake2b.New", provider = "go-x-crypto" },
+  { line = 35, symbol = "golang.org/x/crypto/blake2s.New128", confidence = "proven", algorithm = "blake2s", role = "mac", name = "blake2s.New128", provider = "go-x-crypto" },
+  { line = 36, symbol = "golang.org/x/crypto/md4.New", confidence = "proven", algorithm = "md4", role = "hash", name = "md4.New", provider = "go-x-crypto" },
+  { line = 37, symbol = "golang.org/x/crypto/ripemd160.New", confidence = "proven", algorithm = "ripemd-160", role = "hash", name = "ripemd160.New", provider = "go-x-crypto" },
+  { line = 38, symbol = "golang.org/x/crypto/sha3.NewLegacyKeccak256", confidence = "unresolved", role = "hash", reason = "unsupported-syntax", name = "sha3.NewLegacyKeccak256", provider = "go-x-crypto" },
+  { line = 39, symbol = "golang.org/x/crypto/chacha20poly1305.New", confidence = "proven", algorithm = "chacha20-poly1305", role = "symmetric-encryption", name = "chacha20poly1305.New", provider = "go-x-crypto" },
+  { line = 40, symbol = "golang.org/x/crypto/chacha20poly1305.NewX", confidence = "unresolved", role = "symmetric-encryption", reason = "unsupported-syntax", name = "chacha20poly1305.NewX", provider = "go-x-crypto" },
+  { line = 41, symbol = "golang.org/x/crypto/curve25519.X25519", confidence = "proven", algorithm = "x25519", role = "key-establishment", name = "curve25519.X25519", provider = "go-x-crypto" },
+  { line = 42, symbol = "golang.org/x/crypto/nacl/secretbox.Seal", confidence = "unresolved", role = "symmetric-encryption", reason = "unsupported-syntax", name = "secretbox.Seal", provider = "go-x-crypto" },
+  { line = 43, symbol = "golang.org/x/crypto/nacl/box.Seal", confidence = "proven", algorithm = "x25519", role = "key-establishment", name = "box.Seal", provider = "go-x-crypto" },
+  { line = 43, symbol = "golang.org/x/crypto/nacl/box.Seal", confidence = "unresolved", role = "symmetric-encryption", reason = "unsupported-syntax", name = "box.Seal", provider = "go-x-crypto" },
+  { line = 44, symbol = "golang.org/x/crypto/nacl/auth.Sum", confidence = "proven", algorithm = "hmac", role = "mac", name = "auth.Sum", hash = "sha-512", provider = "go-x-crypto" },
+  { line = 45, symbol = "golang.org/x/crypto/twofish.NewCipher", confidence = "unresolved", role = "symmetric-encryption", reason = "unsupported-syntax", name = "twofish.NewCipher", provider = "go-x-crypto" },
+  { line = 46, symbol = "golang.org/x/crypto/xts.NewCipher", confidence = "proven", algorithm = "aes", role = "symmetric-encryption", name = "aes.NewCipher", mode = "xts", provider = "go-x-crypto" },
+  { line = 47, symbol = "golang.org/x/crypto/xts.NewCipher", confidence = "unresolved", role = "symmetric-encryption", reason = "dynamic-value", mode = "xts", provider = "go-x-crypto" },
+]

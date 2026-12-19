@@ -3,6 +3,8 @@
 //!   `X.getInstance("name")` of `java.security` and `javax.crypto`.
 //! - **Python**: `hashlib`, `hmac`, `cryptography` (pyca), PyCryptodome, and
 //!   the TLS versions of `ssl`.
+//! - **Go**: `crypto/...`, `golang.org/x/crypto`, CIRCL, and what a
+//!   `tls.Config` offers.
 //!
 //! **What proves a Java call.** tree-sitter gives syntax, not types, but Java
 //! says enough in one file: an explicit `import javax.crypto.Cipher`, or the full
@@ -15,6 +17,10 @@
 //! **What proves a Python call.** An import, followed by Python's own scope
 //! rules from the name to the API's full path. A name with a second meaning,
 //! or one `import *` may bind again, is `inferred`.
+//!
+//! **What proves a Go call.** An import, followed by Go's scope rules from
+//! the name to the API. Go has no shadowing by another file, so only a value
+//! that another file may write is `inferred`.
 //!
 //! **What proves a name.** A string, or a constant of the same file whose
 //! binding is certain by the language's scope rules. A parameter, a call, or a
@@ -35,6 +41,8 @@
 #![warn(missing_docs)]
 
 mod facts;
+mod goapi;
+mod golang;
 mod java;
 mod jca;
 mod pyapi;
@@ -57,8 +65,12 @@ pub struct JavaSource;
 #[derive(Debug)]
 pub struct PythonSource;
 
+/// Go source.
+#[derive(Debug)]
+pub struct GoSource;
+
 /// Every extractor in this crate.
-pub static EXTRACTORS: &[&dyn Extractor] = &[&JavaSource, &PythonSource];
+pub static EXTRACTORS: &[&dyn Extractor] = &[&JavaSource, &PythonSource, &GoSource];
 
 /// Every JCA call spells `getInstance`, and its class is imported from, or
 /// written with, `java.security` or `javax.crypto`. Spaces are legal around
@@ -81,6 +93,20 @@ fn gate(bytes: &[u8]) -> bool {
 fn python_gate(bytes: &[u8]) -> bool {
     static GATE: OnceLock<AhoCorasick> = OnceLock::new();
     let words = ["hashlib", "hmac", "cryptography", "Crypto", "PROTOCOL_", "TLSVersion"];
+    GATE.get_or_init(|| AhoCorasick::new(words).expect("a valid gate"))
+        .is_match(bytes)
+}
+
+/// Every package read is imported by its path, in quotes.
+fn go_gate(bytes: &[u8]) -> bool {
+    static GATE: OnceLock<AhoCorasick> = OnceLock::new();
+    let words = [
+        "\"crypto/",
+        "\"crypto\"",
+        "`crypto",
+        "golang.org/x/crypto/",
+        "cloudflare/circl/",
+    ];
     GATE.get_or_init(|| AhoCorasick::new(words).expect("a valid gate"))
         .is_match(bytes)
 }
@@ -139,5 +165,26 @@ impl Extractor for PythonSource {
         let bytes = sink.file().bytes();
         check_size(bytes, limits)?;
         python::extract(bytes, sink, limits.max_nodes)
+    }
+}
+
+impl Extractor for GoSource {
+    fn id(&self) -> ExtractorId {
+        ExtractorId::new("lang-go").expect("a valid id")
+    }
+
+    fn version(&self) -> u32 {
+        // Counting starts at 2 (A-64).
+        2
+    }
+
+    fn accepts(&self, file: &FileInput<'_>) -> bool {
+        file.is_text() && has_extension(file, &["go"]) && go_gate(file.bytes())
+    }
+
+    fn extract(&self, sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), ExtractError> {
+        let bytes = sink.file().bytes();
+        check_size(bytes, limits)?;
+        golang::extract(bytes, sink, limits.max_nodes)
     }
 }

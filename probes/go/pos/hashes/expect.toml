@@ -1,0 +1,24 @@
+# The hashes of the standard library and their constructors; a hash built for an
+# HMAC or a key derivation is its parameter, not a digest.
+facts = [
+  { line = 17, symbol = "crypto/md5.New", confidence = "proven", algorithm = "md5", role = "hash", name = "md5.New", provider = "go-crypto" },
+  { line = 18, symbol = "crypto/sha1.Sum", confidence = "proven", algorithm = "sha-1", role = "hash", name = "sha1.Sum", provider = "go-crypto" },
+  { line = 19, symbol = "crypto/sha256.Sum256", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256.Sum256", provider = "go-crypto" },
+  { line = 20, symbol = "crypto/sha256.New224", confidence = "proven", algorithm = "sha-224", role = "hash", name = "sha256.New224", provider = "go-crypto" },
+  { line = 21, symbol = "crypto/sha512.New", confidence = "proven", algorithm = "sha-512", role = "hash", name = "sha512.New", provider = "go-crypto" },
+  { line = 22, symbol = "crypto/sha512.Sum384", confidence = "proven", algorithm = "sha-384", role = "hash", name = "sha512.Sum384", provider = "go-crypto" },
+  { line = 23, symbol = "crypto/sha512.New512_256", confidence = "proven", algorithm = "sha-512/256", role = "hash", name = "sha512.New512_256", provider = "go-crypto" },
+  { line = 24, symbol = "crypto/sha3.New256", confidence = "proven", algorithm = "sha3-256", role = "hash", name = "sha3.New256", provider = "go-crypto" },
+  { line = 25, symbol = "crypto/sha3.SumSHAKE128", confidence = "proven", algorithm = "shake128", role = "hash", name = "sha3.SumSHAKE128", provider = "go-crypto" },
+  { line = 26, symbol = "crypto/sha3.NewCSHAKE128", confidence = "unresolved", role = "hash", reason = "unsupported-syntax", name = "sha3.NewCSHAKE128", provider = "go-crypto" },
+  { line = 27, symbol = "crypto.SHA1.New", confidence = "proven", algorithm = "sha-1", role = "hash", name = "crypto.SHA1.New", provider = "go-crypto" },
+  { line = 29, symbol = "crypto/hmac.New", confidence = "proven", algorithm = "hmac", role = "mac", name = "hmac.New", hash = "sha-256", provider = "go-crypto" },
+  { line = 32, symbol = "crypto/hmac.New", confidence = "proven", algorithm = "hmac", role = "mac", name = "hmac.New", hash = "sha-384", provider = "go-crypto" },
+  { line = 33, symbol = "crypto/hmac.New", confidence = "proven", algorithm = "hmac", role = "mac", name = "hmac.New", unknown = ["hash"], provider = "go-crypto" },
+  { line = 33, symbol = "crypto/md5.New", confidence = "proven", algorithm = "md5", role = "hash", name = "md5.New", provider = "go-crypto" },
+  { line = 34, symbol = "crypto/hmac.New", confidence = "proven", algorithm = "hmac", role = "mac", name = "hmac.New", unknown = ["hash"], provider = "go-crypto" },
+  { line = 34, symbol = "crypto/rc4.NewCipher", confidence = "proven", algorithm = "rc4", role = "symmetric-encryption", name = "rc4.NewCipher", provider = "go-crypto" },
+  { line = 35, symbol = "crypto/hkdf.Key", confidence = "proven", algorithm = "hkdf", role = "kdf", name = "hkdf.Key", hash = "sha-512", provider = "go-crypto" },
+  { line = 36, symbol = "crypto/hkdf.Expand", confidence = "proven", algorithm = "hkdf", role = "kdf", name = "hkdf.Expand", hash = "sha3-512", provider = "go-crypto" },
+  { line = 37, symbol = "crypto/pbkdf2.Key", confidence = "proven", algorithm = "pbkdf2", role = "kdf", name = "pbkdf2.Key", hash = "sha-1", provider = "go-crypto" },
+]

@@ -1,0 +1,15 @@
+# What a tls.Config offers: version limits, groups as one list, TLS 1.2 suites by
+# name. In another type, or set on a value whose type is not known, inferred.
+facts = [
+  { line = 6, symbol = "crypto/tls.Config.CurvePreferences", confidence = "inferred", algorithm = "x25519mlkem768", role = "key-establishment", name = "tls.X25519MLKEM768", context = "tls", provider = "go-crypto" },
+  { line = 7, symbol = "crypto/tls.Config.CurvePreferences", confidence = "inferred", algorithm = "ecdh-p256", role = "key-establishment", name = "tls.CurveP256", context = "tls", provider = "go-crypto" },
+  { line = 12, symbol = "crypto/tls.Config.MinVersion", confidence = "proven", setting = "min-version", versions = ["tls1.2"] },
+  { line = 13, symbol = "crypto/tls.Config.MaxVersion", confidence = "proven", setting = "max-version", versions = ["tls1.3"] },
+  { line = 15, symbol = "crypto/tls.Config.CurvePreferences", confidence = "proven", algorithm = "x25519", role = "key-establishment", name = "tls.X25519", context = "tls", provider = "go-crypto" },
+  { line = 16, symbol = "crypto/tls.Config.CurvePreferences", confidence = "unresolved", role = "key-establishment", reason = "dynamic-value", name = "tls.CurveID(4587)", context = "tls", provider = "go-crypto" },
+  { line = 18, symbol = "crypto/tls.Config.CipherSuites", confidence = "proven", setting = "cipher-selector", items = ["TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", "TLS_RSA_WITH_RC4_128_SHA"] },
+  { line = 23, symbol = "crypto/tls.Config.CipherSuites", confidence = "inferred", setting = "cipher-selector", items = ["TLS_AES_128_GCM_SHA256"] },
+  { line = 24, symbol = "MinVersion", confidence = "inferred", setting = "min-version", versions = ["ssl3"] },
+  { line = 26, symbol = "MinVersion", confidence = "inferred", setting = "min-version", versions = ["tls1.0"] },
+  { line = 27, symbol = "crypto/tls.Config.CipherSuites", confidence = "inferred", setting = "cipher-selector", items = ["TLS_AES_256_GCM_SHA384"] },
+]

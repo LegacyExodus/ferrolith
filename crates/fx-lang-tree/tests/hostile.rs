@@ -1,10 +1,10 @@
-//! Hostile Java and Python (R12): every shape that nests or repeats, near the size
-//! limit, on a 1 MiB stack. A walk or a lookup that recursed on the depth of
+//! Hostile Java, Python and Go (R12): every shape that nests or repeats, near the
+//! size limit, on a 1 MiB stack. A walk or a lookup that recursed on the depth of
 //! the source would overflow it; the thread is named after the shape, so the
 //! abort names it. Each must end within [`MOST`], whatever the machine.
 
 use fx_core::{ExtractError, Extractor, FactSink, FileInput, LimitKind, Limits, PathClass, RelPath};
-use fx_lang_tree::{JavaSource, PythonSource};
+use fx_lang_tree::{GoSource, JavaSource, PythonSource};
 use std::time::{Duration, Instant};
 
 const LIMITS: Limits = Limits {
@@ -196,6 +196,140 @@ const PYTHON: &[Shape] = &[
     ("py-errors", |n| ") ".repeat(n)),
 ];
 
+fn func(body: &str) -> String {
+    format!("func f() {{\n{body}\n}}\n")
+}
+
+const GO: &[Shape] = &[
+    ("go-parens", |n| {
+        func(&format!("x := {}md5.New(){}", "(".repeat(n), ")".repeat(n)))
+    }),
+    ("go-parens-open", |n| func(&"(".repeat(n))),
+    ("go-blocks", |n| {
+        func(&format!("{}md5.New(){}", "{".repeat(n), "}".repeat(n)))
+    }),
+    ("go-blocks-open", |n| func(&"{".repeat(n))),
+    ("go-calls", |n| func(&"md5.New()\n".repeat(n))),
+    ("go-nested-calls", |n| {
+        func(&format!("{}nil{}", "md5.Sum(".repeat(n), ")".repeat(n)))
+    }),
+    ("go-nested-macs", |n| {
+        func(&format!("{}md5.New{}", "hmac.New(".repeat(n), ", k)".repeat(n)))
+    }),
+    ("go-nested-modes", |n| {
+        func(&format!("{}b{}", "cipher.NewGCM(".repeat(n), ")".repeat(n)))
+    }),
+    ("go-chain", |n| func(&format!("md5.New(){}", ".Reset()".repeat(n)))),
+    ("go-selectors", |n| func(&format!("md5{}()", ".New".repeat(n)))),
+    ("go-unary", |n| func(&format!("x := {}md5.New()", "!".repeat(n)))),
+    ("go-pointers", |n| func(&format!("x := {}md5.New()", "&".repeat(n)))),
+    ("go-plus", |n| {
+        func(&format!("rsa.GenerateKey(nil, {}1)", "1+".repeat(n)))
+    }),
+    ("go-functions", |n| {
+        func(&format!("{}md5.New(){}", "func() {".repeat(n), "}()".repeat(n)))
+    }),
+    ("go-ifs", |n| {
+        func(&format!("{}md5.New(){}", "if a := b; a {".repeat(n), "}".repeat(n)))
+    }),
+    ("go-else-ifs", |n| {
+        func(&format!("if a {{}}{}", " else if b := c; b { md5.New() }".repeat(n)))
+    }),
+    ("go-switches", |n| {
+        func(&format!(
+            "{}md5.New(){}",
+            "switch a := b.(type) { case int: ".repeat(n),
+            "}".repeat(n)
+        ))
+    }),
+    ("go-literals", |n| {
+        func(&format!("x := {}md5.New{}", "[]any{".repeat(n), "}".repeat(n)))
+    }),
+    ("go-types", |n| func(&format!("var x {}int", "[]".repeat(n)))),
+    ("go-indices", |n| {
+        func(&format!("{}md5.New(){}", "a[".repeat(n), "]".repeat(n)))
+    }),
+    ("go-aliases", |n| {
+        let chain: String = (0..n).map(|i| format!("a{} := a{i}\n", i + 1)).collect();
+        func(&format!(
+            "a0 := 1024\n{chain}rsa.GenerateKey(nil, a{n})\nrsa.GenerateKey(nil, a9)"
+        ))
+    }),
+    ("go-self-alias", |n| {
+        format!("var a = b\nvar b = a\n{}", func(&"rsa.GenerateKey(nil, a)\n".repeat(n)))
+    }),
+    ("go-one-name", |n| {
+        func(&"b, _ := aes.NewCipher(k); cipher.NewGCM(b)\n".repeat(n))
+    }),
+    ("go-writes", |n| {
+        func(&format!("a := 1024\n{}", "a = 1; rsa.GenerateKey(nil, a)\n".repeat(n)))
+    }),
+    ("go-deep-lookups", |n| {
+        func(&format!(
+            "a := 1024\n{}{}{}",
+            "{".repeat(n),
+            "rsa.GenerateKey(nil, a)\n".repeat(n),
+            "}".repeat(n)
+        ))
+    }),
+    ("go-many-names", |n| {
+        let names: String = (0..n).map(|i| format!("a{i}, ")).collect();
+        func(&format!("{names}md5 := 1\nmd5.New()"))
+    }),
+    ("go-many-values", |n| {
+        func(&format!("{}x = {}md5.New", "a, ".repeat(n), "sha1.New, ".repeat(n)))
+    }),
+    ("go-arguments", |n| {
+        func(&format!("hmac.New({}k)", "md5.New, ".repeat(n)))
+    }),
+    ("go-parameters", |n| {
+        let many: String = (0..n).map(|i| format!("a{i}, ")).collect();
+        format!("func f({many}md5 int) {{ md5.New() }}\n")
+    }),
+    ("go-groups", |n| {
+        func(&format!(
+            "c := tls.Config{{CurvePreferences: []tls.CurveID{{{}}}}}",
+            "tls.X25519, ".repeat(n)
+        ))
+    }),
+    ("go-suites", |n| {
+        func(&format!(
+            "x := []uint16{{{}}}",
+            "tls.TLS_RSA_WITH_RC4_128_SHA, ".repeat(n)
+        ))
+    }),
+    ("go-configs", |n| {
+        func(&"_ = tls.Config{MinVersion: tls.VersionTLS10}\n".repeat(n))
+    }),
+    ("go-nested-configs", |n| {
+        func(&format!(
+            "_ = {}1{}",
+            "tls.Config{MinVersion: ".repeat(n),
+            "}".repeat(n)
+        ))
+    }),
+    ("go-new", |n| func(&"_ = new(1)\n".repeat(n))),
+    ("go-nested-new", |n| {
+        func(&format!("_ = {}1{}", "new(".repeat(n), ")".repeat(n)))
+    }),
+    ("go-const-groups", |n| {
+        format!("const (\n a = 1\n{})\n", " b\n".repeat(n))
+    }),
+    ("go-long-constant", |n| {
+        func(&format!(
+            "a := 1{}\n{}",
+            "0".repeat(n * 8),
+            "rsa.GenerateKey(nil, a)\n".repeat(n)
+        ))
+    }),
+    ("go-generics-open", |n| format!("func f{}(){{}}", "[a ".repeat(n))),
+    ("go-labels", |n| func(&format!("{}md5.New()", "a: ".repeat(n)))),
+    ("go-strings-open", |n| func(&"\"".repeat(n))),
+    ("go-raw-open", |n| func(&"` ".repeat(n))),
+    ("go-comments-open", |n| func(&"/*".repeat(n))),
+    ("go-errors", |n| func(&") ".repeat(n))),
+];
+
 #[test]
 fn no_shape_overflows_or_hangs() {
     let java = "import java.security.MessageDigest; import java.security.KeyPairGenerator; // getInstance\n";
@@ -205,6 +339,13 @@ fn no_shape_overflows_or_hangs() {
 #[test]
 fn no_python_shape_overflows_or_hangs() {
     run(&PythonSource, "a.py", "import hashlib, hmac, ssl\n", PYTHON);
+}
+
+#[test]
+fn no_go_shape_overflows_or_hangs() {
+    let head = "package p\nimport (\n\"crypto/aes\"\n\"crypto/cipher\"\n\"crypto/hmac\"\n\"crypto/md5\"\n\
+                \"crypto/rsa\"\n\"crypto/sha1\"\n\"crypto/tls\"\n)\n";
+    run(&GoSource, "a.go", head, GO);
 }
 
 #[expect(clippy::print_stdout, reason = "the times, under --nocapture")]

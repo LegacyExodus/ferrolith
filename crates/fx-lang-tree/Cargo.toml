@@ -12,6 +12,7 @@ publish.workspace = true
 fx-core.workspace = true
 aho-corasick.workspace = true
 tree-sitter.workspace = true
+tree-sitter-go.workspace = true
 tree-sitter-java.workspace = true
 tree-sitter-python.workspace = true
 

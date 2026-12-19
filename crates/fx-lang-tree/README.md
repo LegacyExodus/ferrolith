@@ -4,6 +4,7 @@ Source languages read with tree-sitter ([ADR-0012](../../docs/adr/0012-source-pa
 
 - [Java](#java) (QUEUE B-07b): the Java Cryptography Architecture (JCA).
 - [Python](#python) (QUEUE B-07c): `hashlib`, `hmac`, `ssl`, `cryptography`, PyCryptodome.
+- [Go](#go) (QUEUE B-07d): `crypto/...`, `golang.org/x/crypto`, Cloudflare's CIRCL.
 
 A file is at most 1 MiB: tree-sitter's memory reaches 461 bytes per source byte on hostile input. A larger file is listed `too-large`. Budgets (R12): `max_bytes`, and `max_nodes` over the walk and every lookup. Nothing recurses on the depth of the source.
 
@@ -113,3 +114,57 @@ A string, an integer or an algorithm object may come through variables that are 
 - `cryptography`: PKCS#7 and #12, certificate builders, keys built from numbers, one-time passwords.
 - `PyJWT`, `python-jose`, `authlib`, PyNaCl, pyOpenSSL, Paramiko, `secrets` and `random`.
 - Constants of other files, attributes of `self`, return values.
+
+# Go
+
+## Files
+
+`.go`, holding an import path of `crypto`, `golang.org/x/crypto/` or `cloudflare/circl/`.
+
+## What is read
+
+| Library | Calls and values |
+|---|---|
+| `crypto/...`, Go 1.27.5 | Hashes, HMAC, HKDF, PBKDF2; block ciphers and their modes; RSA, DSA, ECDSA, ECDH, Ed25519; ML-KEM, ML-DSA, HPKE |
+| `crypto/tls` | `MinVersion`, `MaxVersion`, lists of `CurveID`, lists of `TLS_…` suites |
+| `golang.org/x/crypto` | Argon2, bcrypt, scrypt, HKDF, PBKDF2, BLAKE2, ChaCha20, Curve25519, NaCl, Poly1305, SHA-3, MD4, RIPEMD-160, Blowfish, XTS |
+| CIRCL | ML-KEM, ML-DSA, SLH-DSA, Ed25519, Ed448, X25519, X448, the TLS hybrids, HPKE suites, `schemes.ByName` |
+
+- **One use, one fact.** `aes.NewCipher` with `cipher.NewGCM` around it is one fact, AES in GCM, at the mode. The hash of an HMAC, a KDF or a signature is its `hash` parameter.
+- `sha256.New`, `crypto.SHA256` or `x509.SHA256WithRSA` passed on is a use, `inferred`. One that is compared, or the key of a map, is not.
+- `elliptic.P256()` alone gives two `candidate` facts, ECDSA and ECDH.
+- Go ignores the order of `CurvePreferences`, so none is stated.
+- Read but outside the registry, so unresolved with their name: XChaCha20-Poly1305, XSalsa20-Poly1305, Twofish, Kyber and Dilithium before the standards, the HPKE hybrids.
+
+## How sure
+
+| The name | Result |
+|---|---|
+| An import leads to the API, by Go's scope rules; a dot import too, since Go refuses a second declaration | `proven` |
+| Through a variable of the function with one value | `proven` |
+| Through `var` at package level, which another file may write, or `var x T` given its one value later | `inferred` |
+| A TLS field in a `tls.Config{…}` literal | `proven` |
+| A TLS field set on a variable or in another type, or a list outside its field | `inferred` |
+| The file has a syntax error, or the node budget ran out | at most `inferred`, and the file is listed |
+
+A variable written twice, or whose address is taken, a parameter, or a computed value: unresolved, `dynamic-value`. From another file or package: `unresolved-import`.
+
+Go 1.26's `new(value)` is not in the grammar. A file it breaks is parsed again with those calls under another name of the same length.
+
+## Evidence
+
+- **Probes:** `probes/go/`, 14 positive and 5 negative, every field of every fact stated.
+- **Corpus,** 2026-12-19: 5 repositories, 31,140 Go files, 2,003 facts. Go 1.27.4's own parser and type checker resolve the names for an independent oracle (workbench `tools/gosites`, `tools/oracle-go-b07d.py`). At 2,112 places: 0 of the engine's facts missing, 0 wrong, and the 331 hashes, curves and key sizes it can compare agree. 10 rows differ and are the oracle's: it loses a map whose type is in another package, and reports `algo.New()` at the constant.
+- **TLS and certificate signatures:** a plain text search finds the same 104 settings and 44 signature algorithms; the engine has one more, through a package variable.
+- **Findings,** by hand: all 33 in the production code of Grafana and GitLab Runner name the right algorithm, size or version.
+- **Parse failures,** tree-sitter-go 0.25.0: 6 files, all code templates that Go refuses too. `new(value)` broke 18 before it was read.
+- **Hostile input:** 43 shapes of 900 KB on a 1 MiB stack, the slowest 5.3 s (release).
+- **Speed,** median of 5 warm scans against the build without Go: Kubernetes 2.80 s, from 2.08 s; Boulder 1.08 s, from 0.55 s.
+- **Mutants:** 65 written by hand, 65 caught; 13 only after a second round of probes (workbench `tools/mutate-go-b07d.mjs`).
+
+## Not covered yet
+
+- `golang.org/x/crypto/ssh`, `openpgp`, `acme`, `ocsp`, BLS and the other curves of CIRCL.
+- `go-jose`, `golang-jwt`, `minio/sha256-simd`, BoringSSL and OpenSSL bindings.
+- `x509.CreateCertificate` and key parsing, `tls.Config` without a `MinVersion`, `math/rand`.
+- Constants of other files, fields of structs, return values.
