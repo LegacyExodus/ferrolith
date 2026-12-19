@@ -168,7 +168,7 @@ jobs:
           mkdir "$RUNNER_TEMP/own"
           git ls-files -z Cargo.toml Cargo.lock 'crates/*/Cargo.toml' 'crates/*/src/*' packs | xargs -0 cp --parents -t "$RUNNER_TEMP/own"
           "$RUNNER_TEMP/fx-$VERSION-x86_64-unknown-linux-musl/fx" scan "$RUNNER_TEMP/own" --out "$RUNNER_TEMP/report" --as-of "$(git log -1 --format=%cs)" --quiet
-          grep -q '"pkg:cargo/sha2@' "$RUNNER_TEMP/report/cbom.cdx.json" || { echo "the CBOM does not name sha2"; exit 1; }
+          grep -q '"library cargo sha2 ' "$RUNNER_TEMP/report/cbom.cdx.json" || { echo "the CBOM does not name sha2"; exit 1; }
           cp "$RUNNER_TEMP/report/cbom.cdx.json" "assets/fx-$VERSION.cbom.cdx.json"
       - name: Checksums
         run: |
