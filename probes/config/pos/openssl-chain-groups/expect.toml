@@ -1,0 +1,9 @@
+facts = [
+  { algorithm = "x25519mlkem768", symbol = "Groups", name = "X25519MLKEM768", position = 1, line = 10 },
+  { algorithm = "x25519", symbol = "Groups", name = "X25519", position = 2, line = 10 },
+  { reason = "unsupported-syntax", role = "key-establishment", symbol = "Groups", name = "MLKEM512X25519", position = 3, line = 10 },
+  { algorithm = "ecdh-p384", symbol = "Curves", name = "P-384", position = 1, line = 11 },
+  { reason = "config-indirection", role = "key-establishment", symbol = "Curves", name = "DEFAULT", line = 11 },
+  { algorithm = "ecdh-p256", symbol = "ECDHParameters", name = "secp256r1", position = 1, line = 12 },
+  { reason = "config-indirection", role = "key-establishment", symbol = "ECDHParameters", name = "Automatic", line = 13 },
+]

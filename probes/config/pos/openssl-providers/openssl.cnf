@@ -1,0 +1,31 @@
+nodejs_conf = nodejs_init
+
+[nodejs_init]
+providers = provider_sect
+alg_section = algorithm_sect
+
+[provider_sect]
+oqsprovider = oqs_sect
+default = default_sect
+1.custom = custom_sect
+legacy = legacy_sect
+dormant = dormant_sect
+
+[oqs_sect]
+activate = 1
+
+[default_sect]
+activate = yes
+
+[custom_sect]
+identity = fips-custom
+activate = true
+
+[legacy_sect]
+activate = 0
+
+[dormant_sect]
+# activate = 1
+
+[algorithm_sect]
+default_properties = provider=default

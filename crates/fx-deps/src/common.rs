@@ -439,6 +439,26 @@ pub(crate) fn is_pep440_version(s: &str) -> bool {
     i == b.len()
 }
 
+/// Whether `name` is an npm package name in shape: one segment, or
+/// `@scope/name`; no segment empty. (npm's other rules, lower case and
+/// URL-safe characters, are its registry's, not the lockfile's.)
+pub(crate) fn is_npm_name(name: &str) -> bool {
+    let mut parts = name.split('/');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(pkg), None, None) => !pkg.is_empty() && !pkg.starts_with('@'),
+        (Some(scope), Some(pkg), None) => scope.len() > 1 && scope.starts_with('@') && !pkg.is_empty(),
+        _ => false,
+    }
+}
+
+/// `name@rest` split at the first `@` after byte 0 (a scoped name starts
+/// with one): the name and what follows. `None` without a non-empty rest.
+pub(crate) fn split_at_version(spec: &str) -> Option<(&str, &str)> {
+    let at = spec.get(1..)?.find('@')? + 1;
+    let (name, rest) = (spec.get(..at)?, spec.get(at + 1..)?);
+    (!rest.is_empty()).then_some((name, rest))
+}
+
 /// A `dependency` fact. A name or version the contract refuses (empty, too
 /// long, whitespace or control characters) makes the file malformed at `at`.
 pub(crate) fn dependency(

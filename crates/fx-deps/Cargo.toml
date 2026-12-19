@@ -13,6 +13,7 @@ fx-core.workspace = true
 serde.workspace = true
 # raw_value adds no crate: it lets the npm parser borrow values with their positions.
 serde_json = { workspace = true, features = ["raw_value"] }
+saphyr-parser.workspace = true
 toml.workspace = true
 
 [dev-dependencies]

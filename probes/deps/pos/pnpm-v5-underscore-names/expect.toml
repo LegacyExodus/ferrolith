@@ -1,0 +1,6 @@
+# The #99 review: npm names and scopes may hold `_`, so a 5.x key is read
+# name first (one segment, two when scoped), then the version up to its peers.
+facts = [
+  { ecosystem = "npm", name = "@my_org/my_pkg", version = "1.2.3", line = 13 },
+  { ecosystem = "npm", name = "lodash_es", version = "4.17.21", line = 15 },
+]

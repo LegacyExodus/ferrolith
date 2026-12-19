@@ -97,6 +97,46 @@ fn reads_raw_bytes_and_tells_binary_from_text() {
         "extractors see the LF view"
     );
     assert!(rs.is_text() && !der.is_text());
+    // DER that covers its file is binary without a 0x00 in its first 8 KiB,
+    // so a CRLF in it is never rewritten (the #98 review). A text file
+    // that merely starts with `0` stays text.
+    let mut long = vec![0x30, 0x82, 0x27, 0x14];
+    long.extend(b"\r\n".repeat(5_002));
+    let mut plain = b"0\x82 is not DER".to_vec();
+    plain.extend(b"\r\n");
+    let t = Scratch::new("whole-der");
+    t.write("bundle.p7b", &long);
+    t.write("notes.txt", &plain);
+    t.write("short.der", &long[..long.len() - 1]);
+    // A ContentInfo (a SEQUENCE that opens with an OBJECT IDENTIFIER) is
+    // binary whatever its length says: streamed, cut short, or padded.
+    let oid = [0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02];
+    let body = [&oid[..], &b"\r\n".repeat(5_000)].concat();
+    t.write("cms-cut.p7m", &[&[0x30, 0x82, 0x7f, 0x14], &body[..]].concat());
+    t.write("cms-padded.p7m", &[&[0x30, 0x81, 0x90], &body[..]].concat());
+    t.write("cms-stream.p7m", &[&[0x30, 0x80], &body[..], &[0, 0, 0, 0]].concat());
+    t.write("cms-stream-cut.p7m", &[&[0x30, 0x80], &body[..]].concat());
+    // Windows-1252 text: `0€ ...`.
+    t.write("euro.txt", b"0\x80 due, 30\x80 paid\r\n");
+    let p = plan_of(&t, Config::default());
+    let text: Vec<_> = p
+        .jobs()
+        .map(|j| j.expect("readable"))
+        .map(|j| (j.path().as_str().to_owned(), j.is_text()))
+        .collect();
+    assert_eq!(
+        text,
+        [
+            ("bundle.p7b".to_owned(), false),
+            ("cms-cut.p7m".to_owned(), false),
+            ("cms-padded.p7m".to_owned(), false),
+            ("cms-stream-cut.p7m".to_owned(), false),
+            ("cms-stream.p7m".to_owned(), false),
+            ("euro.txt".to_owned(), true),
+            ("notes.txt".to_owned(), true),
+            ("short.der".to_owned(), true)
+        ]
+    );
     assert_eq!(rs.class(), PathClass::Prod);
     assert_eq!(go.class(), PathClass::Generated, "class from the header");
     assert!(!format!("{rs:?}").contains("rsa"), "Debug never prints bytes (R13)");
