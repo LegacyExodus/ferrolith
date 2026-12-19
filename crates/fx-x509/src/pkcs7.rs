@@ -442,9 +442,17 @@ mod tests {
         let mut info = SIGNED_DATA.to_vec();
         info.extend(ber(CONTEXT_0, &ber(SEQUENCE, &sd)));
         assert_eq!(certs_of(&ber(SEQUENCE, &info)), Ok(Some(vec![cert(7)])));
-        // A constructed tag 0 is not a tag.
+        // A constructed tag 0 is not a tag, even where any tag is read (the
+        // certificate set).
+        let mut sd = tlv(INTEGER, &[1]);
+        sd.extend(tlv(SET, &[]));
+        sd.extend(tlv(SEQUENCE, &tlv(OID, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01])));
+        let mut set = cert(5);
+        set.extend([0x20, 0x00]);
+        sd.extend(tlv(CONTEXT_0, &set));
+        sd.extend(tlv(SET, &[]));
         let mut zero = SIGNED_DATA.to_vec();
-        zero.extend([0x20, 0x00]);
+        zero.extend(tlv(CONTEXT_0, &tlv(SEQUENCE, &sd)));
         assert!(certs_of(&tlv(SEQUENCE, &zero)).is_err());
         // `06 81 09`: the same OID, its length in long form.
         let der = signed(Some(cert(3)), false, tlv);
@@ -455,7 +463,8 @@ mod tests {
         long[2..4].copy_from_slice(&n);
         assert!(starts_like_signed_data(&long));
         assert_eq!(certs_of(&long), Ok(Some(vec![cert(3)])));
-        // The read's own cost comes first.
+        // The read's own cost comes first, before a broken first byte.
         assert_eq!(read(&der, 0..der.len(), &mut 0), Err(Error::Spent(Spent)));
+        assert_eq!(read(&[0], 0..1, &mut 0), Err(Error::Spent(Spent)));
     }
 }
