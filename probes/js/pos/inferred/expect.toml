@@ -1,0 +1,8 @@
+# Not resolved, so inferred: a distinctive name on a parameter, a bare
+# distinctive call, a `subtle` member, a Node function on the WebCrypto global.
+facts = [
+  { line = 2, symbol = "createHash", confidence = "inferred", algorithm = "md5", role = "hash", name = "md5", provider = "node:crypto" },
+  { line = 5, symbol = "subtle.encrypt", confidence = "inferred", algorithm = "rsa", role = "asymmetric-encryption", name = "RSA-OAEP", padding = "oaep", provider = "webcrypto" },
+  { line = 7, symbol = "argon2Sync", confidence = "inferred", algorithm = "argon2id", role = "kdf", name = "argon2id", provider = "node:crypto" },
+  { line = 8, symbol = "generateKeyPairSync", confidence = "inferred", algorithm = "x25519", role = "key-establishment", name = "x25519", provider = "node:crypto" },
+]

@@ -1,0 +1,4 @@
+# ml-dsa.output_formats=priv-only: the 4,032-byte expandedKey.
+facts = [
+  { line = 1, format = "pkcs8", field = "private-key", algorithm = "ml-dsa-65", role = "digital-signature", inferred = true, encoding = "expanded" },
+]

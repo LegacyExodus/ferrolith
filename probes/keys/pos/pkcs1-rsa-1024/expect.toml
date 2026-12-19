@@ -1,0 +1,4 @@
+# openssl rsa -text: 1024-bit modulus.
+facts = [
+  { line = 1, format = "pkcs1", field = "private-key", algorithm = "rsa", role = "digital-signature", inferred = true, key_bits = 1024 },
+]

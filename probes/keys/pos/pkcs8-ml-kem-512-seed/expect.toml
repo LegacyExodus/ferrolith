@@ -1,0 +1,4 @@
+# ml-kem.output_formats=seed-only: [0] 64-byte seed.
+facts = [
+  { line = 1, format = "pkcs8", field = "private-key", algorithm = "ml-kem-512", role = "key-establishment", encoding = "seed" },
+]

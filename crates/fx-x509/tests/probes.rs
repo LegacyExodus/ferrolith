@@ -4,8 +4,9 @@
 //! `ferrolith-workbench/tools/gen-x509-probes-b.sh` with OpenSSL, and each
 //! expectation was written from `openssl x509 -text`, not from this crate.
 
+use fx_core::Extractor;
 use fx_core::{Confidence, ExtractError, Fact, FactSink, FileInput, ParamValue, PathClass, Payload, RelPath};
-use fx_x509::EXTRACTORS;
+use fx_x509::X509Cert;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -89,7 +90,10 @@ fn run(rel: &str, raw: &[u8]) -> Option<Result<Vec<Fact>, ExtractError>> {
     } else {
         FileInput::text(&path, PathClass::Prod, raw)
     };
-    let x = EXTRACTORS.iter().find(|x| x.accepts(&file))?;
+    let x = &X509Cert;
+    if !x.accepts(&file) {
+        return None;
+    }
     let mut sink = FactSink::new(&file);
     Some(x.extract(&mut sink, &LIMITS).and_then(|()| Ok(sink.finish()?)))
 }

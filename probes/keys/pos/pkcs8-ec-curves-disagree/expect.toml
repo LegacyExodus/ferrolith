@@ -1,0 +1,5 @@
+# The PKCS #8 AlgorithmIdentifier names secp384r1, the inner ECPrivateKey prime256v1 (the shape of pyca's ec-inconsistent-curve2.pem). OpenSSL takes the inner curve, pyca refuses it: the curve is ambiguous, and the file is listed.
+malformed = 0
+facts = [
+  { line = 1, format = "pkcs8", field = "private-key", reason = "ambiguous", name = "ec-curve" },
+]

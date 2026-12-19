@@ -1,0 +1,6 @@
+# Proc-Type 4,ENCRYPTED with DEK-Info AES-128-CBC: the size is inside the ciphertext; OpenSSL derives the key with MD5 (EVP_BytesToKey).
+facts = [
+  { line = 1, format = "pkcs1", field = "encryption", algorithm = "aes-128", role = "symmetric-encryption", mode = "cbc" },
+  { line = 1, format = "pkcs1", field = "encryption", algorithm = "md5", role = "hash" },
+  { line = 1, format = "pkcs1", field = "private-key", algorithm = "rsa", role = "digital-signature", inferred = true },
+]

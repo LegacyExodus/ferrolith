@@ -1,0 +1,6 @@
+# ssh-keygen -t ed25519 -Z chacha20-poly1305@openssh.com: an AEAD cipher, so a 16-byte tag follows the encrypted section (sshkey.c authlen); ssh-keygen -y reads it back.
+facts = [
+  { line = 1, format = "openssh", field = "encryption", algorithm = "chacha20-poly1305", role = "symmetric-encryption" },
+  { line = 1, format = "openssh", field = "encryption", algorithm = "bcrypt", role = "kdf" },
+  { line = 1, format = "openssh", field = "private-key", algorithm = "ed25519", role = "digital-signature" },
+]

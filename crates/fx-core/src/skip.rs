@@ -48,6 +48,10 @@ kebab_enum! {
         /// Text in an encoding the extractors do not read, such as UTF-16
         /// with a byte order mark (schema 1.2, audit GA-17).
         UnsupportedEncoding => "unsupported-encoding",
+        /// Read in full by a fallback parser, with less resolution (schema
+        /// 1.4, ADR-0012): tree-sitter for a JavaScript or TypeScript file
+        /// outside oxc's guard, or one oxc returns no tree for.
+        ParserFallback => "parser-fallback",
     }
 }
 
@@ -56,7 +60,7 @@ impl SkipReason {
     /// does not compile until its outcome is chosen.
     pub const fn outcome(self) -> Outcome {
         match self {
-            SkipReason::CaseCollision => Outcome::Scanned,
+            SkipReason::CaseCollision | SkipReason::ParserFallback => Outcome::Scanned,
             SkipReason::LimitExceeded | SkipReason::Malformed | SkipReason::ContractViolation => Outcome::Partial,
             SkipReason::Symlink
             | SkipReason::NotRegularFile
@@ -85,7 +89,8 @@ pub struct SkipRecord {
     pub outcome: Outcome,
     /// Why.
     pub reason: SkipReason,
-    /// The extractor that stopped, for `partial` records.
+    /// The extractor that wrote the record: the one that stopped, for
+    /// `partial` records; the one that fell back, for `parser-fallback`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extractor: Option<ExtractorId>,
 }
@@ -109,7 +114,8 @@ impl SkipRecord {
     }
 
     /// The path is 1 to 4096 characters, the outcome matches the reason, and
-    /// only `partial` records name an extractor.
+    /// exactly the records an extractor wrote name it: `partial` ones and
+    /// `parser-fallback` (which extractor fell back).
     pub fn check(&self) -> Result<(), ContractError> {
         crate::name::check_len(&self.path, crate::RelPath::MAX_CHARS, "SkipRecord.path")?;
         if self.outcome != self.reason.outcome() {
@@ -118,10 +124,11 @@ impl SkipRecord {
                 format!("{} has outcome {}", self.reason, self.reason.outcome()),
             ));
         }
-        if (self.outcome == Outcome::Partial) != self.extractor.is_some() {
+        let by_extractor = self.outcome == Outcome::Partial || self.reason == SkipReason::ParserFallback;
+        if by_extractor != self.extractor.is_some() {
             return Err(ContractError::new(
                 "SkipRecord",
-                "exactly the partial records name an extractor",
+                "exactly the partial and parser-fallback records name an extractor",
             ));
         }
         Ok(())

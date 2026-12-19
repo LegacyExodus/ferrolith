@@ -40,6 +40,7 @@ pub fn sequential(p: &Plan, extractors: &[&dyn Extractor], limits: &Limits) -> (
                         ExtractError::LimitExceeded(_) => SkipReason::LimitExceeded,
                         ExtractError::Malformed { .. } => SkipReason::Malformed,
                         ExtractError::Contract(_) => SkipReason::ContractViolation,
+                        ExtractError::Fallback => SkipReason::ParserFallback,
                     })
                 }
                 Err(_) => Some(SkipReason::ContractViolation),

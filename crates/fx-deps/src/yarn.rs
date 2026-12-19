@@ -35,7 +35,8 @@ impl Extractor for YarnLock {
 
     fn version(&self) -> u32 {
         // 3: the #99 review (an alias with no range, trimmed blanks).
-        3
+        // 4: schema 1.4; a range is not a name.
+        4
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {

@@ -1,0 +1,4 @@
+# openssl pkey -pubin -text: X25519.
+facts = [
+  { line = 1, format = "spki", field = "public-key", algorithm = "x25519", role = "key-establishment" },
+]

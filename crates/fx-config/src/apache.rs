@@ -109,7 +109,7 @@ impl Extractor for ApacheConf {
     }
 
     fn version(&self) -> u32 {
-        2
+        3
     }
 
     /// A text file named `*.conf`, `*.conf.in` or `.htaccess` in which a line

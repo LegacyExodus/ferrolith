@@ -1,0 +1,6 @@
+# openssl req -text: P-256 key, keyUsage digitalSignature requested (so the role is stated), ecdsa-with-SHA256 signed by its own key.
+facts = [
+  { line = 1, format = "pkcs10", field = "signature", algorithm = "ecdsa-p256", role = "digital-signature", own_key = true },
+  { line = 1, format = "pkcs10", field = "signature", algorithm = "sha-256", role = "hash" },
+  { line = 1, format = "pkcs10", field = "subject-public-key", algorithm = "ecdsa-p256", role = "digital-signature" },
+]
