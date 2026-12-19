@@ -1,0 +1,14 @@
+facts = [
+  { algorithm = "aes-256", symbol = "ike", name = "aes256", position = 1, line = 8 },
+  { algorithm = "hmac", symbol = "ike", name = "sha256", position = 1, line = 8 },
+  { algorithm = "sha-256", symbol = "ike", name = "sha256", position = 1, line = 8 },
+  { algorithm = "dh", symbol = "ike", name = "modp2048", position = 1, key_bits = 2048, line = 8 },
+  { algorithm = "ml-kem-768", symbol = "ike", name = "ke1_mlkem768", position = 1, line = 8 },
+  { algorithm = "chacha20-poly1305", symbol = "esp", name = "chacha20poly1305", position = 1, line = 9 },
+  { algorithm = "x25519", symbol = "esp", name = "x25519", position = 1, line = 9 },
+  { reason = "config-indirection", symbol = "esp", name = "default", position = 2, line = 9 },
+  { algorithm = "hmac", symbol = "ah", name = "sha384", position = 1, line = 10 },
+  { algorithm = "sha-384", symbol = "ah", name = "sha384", position = 1, line = 10 },
+  { algorithm = "ecdh-p384", symbol = "ah", name = "ecp384", position = 1, line = 10 },
+  { reason = "config-indirection", symbol = "include", name = "ipsec.d/*.conf", line = 12 },
+]

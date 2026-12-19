@@ -1,0 +1,16 @@
+facts = [
+  { reason = "unsupported-syntax", role = "key-establishment", symbol = "KexAlgorithms", name = "mlkem768x25519-sha256", position = 1, line = 3 },
+  { reason = "unsupported-syntax", role = "key-establishment", symbol = "KexAlgorithms", name = "sntrup761x25519-sha512", position = 2, line = 3 },
+  { algorithm = "x25519", symbol = "KexAlgorithms", name = "curve25519-sha256", position = 3, line = 3 },
+  { algorithm = "sha-256", symbol = "KexAlgorithms", name = "curve25519-sha256", position = 3, line = 3 },
+  { algorithm = "ecdh-p384", symbol = "KexAlgorithms", name = "ecdh-sha2-nistp384", position = 4, line = 3 },
+  { algorithm = "sha-384", symbol = "KexAlgorithms", name = "ecdh-sha2-nistp384", position = 4, line = 3 },
+  { algorithm = "dh", key_bits = 2048, symbol = "KexAlgorithms", name = "diffie-hellman-group14-sha256", position = 5, line = 3 },
+  { algorithm = "sha-256", symbol = "KexAlgorithms", name = "diffie-hellman-group14-sha256", position = 5, line = 3 },
+  { algorithm = "dh", key_bits = 4096, symbol = "KexAlgorithms", name = "diffie-hellman-group16-sha512", position = 6, line = 3 },
+  { algorithm = "sha-512", symbol = "KexAlgorithms", name = "diffie-hellman-group16-sha512", position = 6, line = 3 },
+  { algorithm = "dh", key_bits = 1024, symbol = "KexAlgorithms", name = "diffie-hellman-group1-sha1", position = 7, line = 3 },
+  { algorithm = "sha-1", symbol = "KexAlgorithms", name = "diffie-hellman-group1-sha1", position = 7, line = 3 },
+  { algorithm = "dh", symbol = "KexAlgorithms", name = "diffie-hellman-group-exchange-sha256", position = 8, line = 3 },
+  { algorithm = "sha-256", symbol = "KexAlgorithms", name = "diffie-hellman-group-exchange-sha256", position = 8, line = 3 },
+]
