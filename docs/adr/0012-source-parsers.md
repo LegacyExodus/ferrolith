@@ -43,13 +43,17 @@
 1. **JS/TS: `oxc_parser` with `oxc_semantic`, behind a guard.**
    - oxc parses a file only if all three hold:
      - **Size:** it is at most 256 KiB.
-     - **Openers:** it holds at most 8,000 bytes `(`, `[` or `{`, counted everywhere. Nesting can never exceed that count, so no input can hide it. (B-07 first used a depth scan, which closers in a comment fooled: the #96 review.) This bounds the quadratic parenthesis case: 8,000 nested parentheses cost about 0.2 s. Of 68,169 corpus JS/TS files up to 256 KiB, 4 hold more; of the 2,620 that name a crypto API, the most is 6,317.
-     - **Stack:** the parse runs on a thread whose stack is at least 1 MiB + *K* per source byte + *P* per opener. Release: *K* 1,536 and *P* 3,072, over twice the worst measured (661 per byte, open generics; 1,459 per level, open tuples). Debug: *K* 6,144, *P* 40 KiB. The stack, not a token count, bounds recursion, so a shape nobody thought of is covered as long as its cost is under these.
+     - **Openers:** it holds at most 8,000 bytes `(`, `[` or `{`, counted everywhere, comments and strings included. Nesting can never exceed that count, so no input can hide it (a depth scan was fooled by closers in a comment: the #96 review). This bounds the quadratic parenthesis case: 8,000 nested parentheses take about 0.2 s. Of 68,169 corpus JS/TS files up to 256 KiB, 4 hold more; of the 2,620 that name a crypto API, the most is 6,317.
+     - **Stack:** the parse runs on a thread whose stack is at least *B* + *K* per source byte + *P* per opener.
+       - *B*, a floor for what does not grow with the file: 4 MiB in release builds, 16 MiB in debug builds (the #94 review: *K* × size alone leaves a small file too little).
+       - *K*, for nesting without brackets (labels, open generics, unary chains): 1,536 in release, 6,144 in debug; 2.3 times the worst measured in release (661, open generics).
+       - *P*, for bracketed nesting: 3,072 in release, 40 KiB in debug; 2.1 times the worst measured per level in release (1,459, open TypeScript tuples, which the #94 review found in oxc's source).
+       - The stack, not a token count, bounds recursion, so a shape nobody thought of is covered as long as its cost is under these.
    - **The bound is checked, not assumed.**
-     - B-07's hostile test measures every shape's stack cost per byte on all three OSes, in both profiles, and fails if any is over *K* / 2.
-     - The shapes are the spike's 31, plus one per recursive production of `oxc_parser` at the pinned version, read from its source.
+     - B-07's hostile test runs every shape at the largest input the guard admits (256 KiB, or 8,000 openers for a bracketed shape) on **half** the stack the extractor asks for, on all three OSes, in both profiles. A shape that costs more than half of *K* per byte plus *P* per opener overflows there, and the test names it.
+     - The shapes are the spike's, one per recursive production of `oxc_parser` at the pinned version read from its source, and each bypass a review finds.
      - The fuzz target looks for more (Consequences).
-   - **The stack is a reservation.** Only the pages a parse touches are committed. Its worst case, *K* × file size, is charged against `--memory-budget` before the parse (ARCHITECTURE §6).
+   - **The stack is a reservation.** Only the pages a parse touches are committed. Its worst case, the whole reservation, is charged against `--memory-budget` before the parse (ARCHITECTURE §6).
    - `oxc_semantic` resolves scopes, bindings and aliases.
    - `.js` and `.cjs` files parse with `ParseOptions::allow_return_outside_function`.
 2. **Fallback, never silent loss.** A file outside the guard, or one oxc returns no tree for, goes to `tree-sitter-javascript` or `tree-sitter-typescript`.
@@ -80,16 +84,16 @@
   - A per-grammar parse-failure rate on the corpus is gated, so a new failure shows up.
 - **Memory:**
   - On the corpus, parsers stayed under 70 MB above the loaded files.
-  - **tree-sitter's hostile peak is up to 483 bytes per source byte** (Python brackets: 921 MiB for a 2 MB file). JS/TS reached at most 394 over the 31 shapes at 1 MiB.
+  - **tree-sitter's hostile peak is up to 483 bytes per source byte** (Python brackets: 921 MB for a 2 MB file, in decimal megabytes). JS/TS reached at most 394 over the 31 shapes at 1 MiB.
   - **Each parse is charged its worst case against `--memory-budget` before it starts:**
-    - oxc: *K* × size of stack, plus its arena;
+    - oxc: its stack reservation, plus its arena;
     - tree-sitter: 512 bytes × size.
   - **Large files run alone.** At the 4 MiB source cap, the tree-sitter charge (2 GiB) is the whole default budget, so such a file runs alone. Results never change (D9). A file whose charge is over the budget is listed `too-large`.
   - 13 prefilter hits in the corpus are over 1 MiB, all generated code, dist builds or tests.
 - **Not verified:**
   - spans, builds and stack cost per byte on Linux and macOS (B-07 measures them in CI);
-  - that no production of `oxc_parser` costs more than *K* / 2 per byte: 31 shapes were measured, and its source was not yet read;
-  - stack reservations of 384 MiB per parse at full parallelism, and the memory charge under `--memory-budget` (designed, not run);
+  - that no production of `oxc_parser` costs more than half the reservation beyond the shapes B-07 measures; the fuzz target looks for more;
+  - stack reservations of up to 411 MiB per parse at full parallelism, and the memory charge under `--memory-budget` (designed, not run);
   - `ParseOptions::allow_return_outside_function`: the spike used the defaults;
   - language features newer than the corpus;
   - parallel throughput;
