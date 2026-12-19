@@ -93,6 +93,7 @@ An ECDSA signature then carries the subject key's curve, `ecdsa-<curve>` for a r
 - `EC PARAMETERS` and `DH PARAMETERS` blocks: parameters, not keys.
 - Recall is measured on keys the extractor found; a key in a shape it does not accept at all (below) is counted by no oracle.
 - A bare PKCS #1 RSA public key in DER with e below 17 (e = 3) is not accepted: it is not told apart from DH parameters.
+- The converse: PKCS #3 DH parameters in DER whose generator is odd and at least 17 (large generators exist, as in RFC 5114) are read as an RSA public key of p's size. A `.der` file of such parameters is rare; not measured.
 - SM2 keys and OpenSSH's composite ML-DSA keys are unresolved: the registry has no id for them.
 - Strings joined by `concat()`, `join`, interpolation or `/* */` comments, and SSH key lines split across string literals, are listed `malformed`.
 - No key is checked against its own math (a modulus's factors, a point on its curve).

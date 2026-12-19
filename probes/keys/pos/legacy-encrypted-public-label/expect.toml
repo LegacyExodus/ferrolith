@@ -1,0 +1,7 @@
+# The #97 review: legacy PEM encryption under a public label still holds a
+# private key, so every fact sits on the BEGIN line, never on the body.
+facts = [
+  { line = 1, format = "spki", field = "encryption", algorithm = "aes-128", role = "symmetric-encryption", mode = "cbc" },
+  { line = 1, format = "spki", field = "encryption", algorithm = "md5", role = "hash" },
+  { line = 1, format = "spki", field = "private-key", reason = "encrypted", name = "private-key" },
+]

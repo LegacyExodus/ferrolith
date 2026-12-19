@@ -92,13 +92,7 @@ impl Extractor for X509Key {
         if file.is_text() {
             return pem::has_label(bytes, &key::LABELS) || ssh::has_public(bytes);
         }
-        let name = file
-            .path()
-            .as_str()
-            .rsplit('/')
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
+        let name = file_name(file);
         key::KEY_DER_NAMES.iter().any(|ext| name.ends_with(ext)) && key::starts_like_a_key(bytes)
     }
 
@@ -130,13 +124,7 @@ impl Extractor for X509Cert {
         if pkcs7::starts_like_signed_data(file.bytes()) {
             return true;
         }
-        let name = file
-            .path()
-            .as_str()
-            .rsplit('/')
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
+        let name = file_name(file);
         DER_NAMES.iter().any(|ext| name.ends_with(ext)) && starts_like_a_certificate(file.bytes())
     }
 
@@ -157,6 +145,10 @@ impl Extractor for X509Cert {
             // PEM is ASCII: the file's other bytes, in any encoding, never stop the reader.
             let (blocks, open) = pem::blocks_with(bytes, &pem::CERT_OR_BUNDLE);
             for b in blocks {
+                // Every block costs budget, so a file of broken blocks is bounded too.
+                budget = budget
+                    .checked_sub(1)
+                    .ok_or(ExtractError::LimitExceeded(LimitKind::Nodes))?;
                 let body = bytes.get(b.body.clone()).unwrap_or_default();
                 let Some(der) = pem::base64(body, max) else {
                     note(b.whole.start);
@@ -206,6 +198,16 @@ impl Extractor for X509Cert {
     }
 }
 
+/// The file's name, lowercased.
+fn file_name(file: &FileInput<'_>) -> String {
+    file.path()
+        .as_str()
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
 /// `Certificate ::= SEQUENCE { tbsCertificate SEQUENCE { [0] version or
 /// INTEGER serialNumber, …` (RFC 5280 §4.1). A key file named `.der`
 /// (PKCS#8 starts with an INTEGER, SubjectPublicKeyInfo with a SEQUENCE
@@ -237,11 +239,12 @@ pub(crate) fn starts_like_a_certificate(bytes: &[u8]) -> bool {
         Some(0x02) => {
             // Only bytes that show a request's Name refuse the file, so a
             // certificate cut short is still accepted, then listed.
+            // A Name of 128 bytes or more has a long length (#97 review).
             let request = bytes.get(first + 1).is_some_and(|&n| {
                 let next = first + 2 + usize::from(n);
                 n < 0x80
-                    && bytes.get(next) == Some(&der::SEQUENCE)
-                    && (bytes.get(next + 1) == Some(&0) || bytes.get(next + 2) == Some(&0x31))
+                    && (bytes.get(next..next + 2) == Some(&[der::SEQUENCE, 0][..])
+                        || header(next).is_some_and(|h| bytes.get(next + h) == Some(&0x31)))
             });
             !request
         }

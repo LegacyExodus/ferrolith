@@ -213,9 +213,16 @@ pub(crate) fn has_public(text: &[u8]) -> bool {
 /// Every public key line in `text` whose run decodes to a blob of its type
 /// with something after the type. The rest are not keys: documentation's
 /// `ssh-rsa AAAAB3NzaC1yc2E...` holds the type and nothing else.
-pub(crate) fn public_lines(text: &[u8], max: usize) -> Vec<Line> {
+pub(crate) fn public_lines(text: &[u8], max: usize, budget: &mut u64) -> Option<Vec<Line>> {
     let mut out = Vec::new();
+    let mut spent = false;
     scan(text, |k, end, named| {
+        // Every candidate costs budget before it is decoded (#97 review).
+        let Some(left) = budget.checked_sub(1) else {
+            spent = true;
+            return false;
+        };
+        *budget = left;
         let run = text.get(k + named.len()..end).unwrap_or_default();
         let run = run.trim_ascii_start();
         if let Some(blob) = crate::pem::base64(run, max) {
@@ -230,7 +237,7 @@ pub(crate) fn public_lines(text: &[u8], max: usize) -> Vec<Line> {
         }
         true
     });
-    out
+    (!spent).then_some(out)
 }
 
 /// What an `openssh-key-v1` private key file says in the clear.
@@ -390,7 +397,7 @@ mod tests {
             format!("key: \"{l}\"\n"),
             format!("authorized = [\"{l}\"]\n"),
         ] {
-            let found = public_lines(text.as_bytes(), 1 << 20);
+            let found = public_lines(text.as_bytes(), 1 << 20, &mut 100).expect("budget");
             assert_eq!(found.len(), 1, "{text}");
             assert_eq!(text.get(found[0].at.clone()), Some(l.as_str()), "{text}");
             assert!(has_public(text.as_bytes()));
@@ -405,7 +412,7 @@ mod tests {
             line("ssh-rsa", &ed),
             format!("myssh-ed25519 {}", &l["ssh-ed25519 ".len()..]),
         ] {
-            assert!(public_lines(text.as_bytes(), 1 << 20).is_empty(), "{text}");
+            assert_eq!(public_lines(text.as_bytes(), 1 << 20, &mut 100), Some(vec![]), "{text}");
         }
     }
 

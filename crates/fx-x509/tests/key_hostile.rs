@@ -143,3 +143,24 @@ fn a_broken_inner_key_keeps_its_use() {
     let (facts, stopped) = run("key.pem", &pem("PRIVATE KEY", &der), false);
     assert_eq!((facts, stopped), (1, Some(ExtractError::Malformed { at: 0 })));
 }
+
+/// The #97 review: every PEM block costs budget, read or not, so broken or
+/// encrypted blocks cannot run past `max_nodes`; and every public key line
+/// costs budget before it is decoded.
+#[test]
+fn every_block_and_candidate_line_spends_the_budget() {
+    let iv = "0011223344556677".repeat(2);
+    let encrypted = format!(
+        "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,{iv}\n\nAAAA\n-----END RSA PRIVATE KEY-----\n"
+    );
+    let (facts, stopped) = run("one.pem", encrypted.as_bytes(), false);
+    assert_eq!((facts, stopped), (3, None));
+    let (_, stopped) = run("many.pem", encrypted.repeat(20_000).as_bytes(), false);
+    assert_eq!(stopped, Some(ExtractError::LimitExceeded(LimitKind::Nodes)));
+    let broken = "-----BEGIN PRIVATE KEY-----\n!\n-----END PRIVATE KEY-----\n".repeat(20_000);
+    let (_, stopped) = run("broken.pem", broken.as_bytes(), false);
+    assert_eq!(stopped, Some(ExtractError::LimitExceeded(LimitKind::Nodes)));
+    let stubs = "ssh-rsa AAAAB3NzaC1yc2E=\n".repeat(20_000);
+    let (_, stopped) = run("stubs.md", stubs.as_bytes(), false);
+    assert_eq!(stopped, Some(ExtractError::LimitExceeded(LimitKind::Nodes)));
+}
