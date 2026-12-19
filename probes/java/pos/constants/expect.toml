@@ -1,0 +1,16 @@
+# Names read through constants of the file: final and never-written private
+# fields, locals, an interface's, another type's, pieces joined with +. A
+# local hides a field only after its declaration. In a class that extends
+# another, an outer constant may be hidden by an inherited one: inferred.
+facts = [
+  { line = 13, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "unsupported-syntax", role = "hash", name = "MD2", provider = "jca" },
+  { line = 21, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "sha-224", role = "hash", name = "SHA-224", provider = "jca" },
+  { line = 14, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "sha-224", role = "hash", name = "SHA-224", provider = "jca" },
+  { line = 15, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "sha-512", role = "hash", name = "SHA-512", provider = "jca" },
+  { line = 16, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "sha-256", role = "hash", name = "SHA-256", provider = "jca" },
+  { line = 17, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "sha-1", role = "hash", name = "SHA", provider = "jca" },
+  { line = 19, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "sha-384", role = "hash", name = "SHA-384", provider = "jca" },
+  { line = 25, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "md5", role = "hash", name = "MD5", provider = "jca" },
+  { line = 27, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "sha3-256", role = "hash", name = "SHA3-256", provider = "jca" },
+  { line = 32, symbol = "MessageDigest.getInstance", confidence = "inferred", algorithm = "md5", role = "hash", name = "MD5", provider = "jca" },
+]

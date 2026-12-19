@@ -1,0 +1,17 @@
+# Never guessed: parameters, calls, written fields, fields another file can
+# write, constants of other files, escapes, loop and pattern variables, and
+# names outside the registry, which the fact keeps.
+facts = [
+  { line = 15, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 16, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 17, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 18, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 19, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 20, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "unresolved-import", role = "hash", provider = "jca" },
+  { line = 21, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 22, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "unsupported-syntax", role = "hash", provider = "jca" },
+  { line = 23, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "unresolved-import", role = "hash", provider = "jca" },
+  { line = 24, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 25, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 26, symbol = "Cipher.getInstance", confidence = "unresolved", reason = "unsupported-syntax", name = "Camellia/CBC/PKCS5Padding", provider = "jca" },
+]

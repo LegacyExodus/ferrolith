@@ -1,0 +1,22 @@
+[package]
+name = "fx-lang-tree"
+description = "Ferrolith source extractor on tree-sitter: Java's JCA (ADR-0012 decision 3)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+fx-core.workspace = true
+aho-corasick.workspace = true
+tree-sitter.workspace = true
+tree-sitter-java.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,5 @@
+# A variable called like the class hides it where it is in scope (JLS 6.4.2):
+# the calls of such a file are inferred.
+facts = [
+  { line = 5, symbol = "Cipher.getInstance", confidence = "inferred", algorithm = "rc4", role = "symmetric-encryption", name = "RC4", provider = "jca" },
+]

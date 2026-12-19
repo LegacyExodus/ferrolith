@@ -1,0 +1,18 @@
+# The other engine classes: agreement, KEM, KDF, password-based names, keys
+# and domain parameters.
+facts = [
+  { line = 11, symbol = "KeyAgreement.getInstance", confidence = "proven", algorithm = "ecdh", role = "key-establishment", name = "ECDH", unknown = ["curve"], provider = "jca" },
+  { line = 12, symbol = "KeyAgreement.getInstance", confidence = "proven", algorithm = "x25519", role = "key-establishment", name = "X25519", provider = "jca" },
+  { line = 13, symbol = "KEM.getInstance", confidence = "proven", algorithm = "ml-kem-1024", role = "key-establishment", name = "ML-KEM-1024", provider = "jca" },
+  { line = 14, symbol = "KDF.getInstance", confidence = "proven", algorithm = "hkdf", role = "kdf", name = "HKDF-SHA256", hash = "sha-256", provider = "jca" },
+  { line = 15, symbol = "SecretKeyFactory.getInstance", confidence = "proven", algorithm = "pbkdf2", role = "kdf", name = "PBKDF2WithHmacSHA1", hash = "sha-1", provider = "jca" },
+  { line = 16, symbol = "SecretKeyFactory.getInstance", confidence = "proven", algorithm = "des", role = "symmetric-encryption", name = "PBEWithMD5AndDES", mode = "cbc", hash = "md5", provider = "jca" },
+  { line = 17, symbol = "SecretKeyFactory.getInstance", confidence = "proven", algorithm = "des", role = "symmetric-encryption", name = "DES", provider = "jca" },
+  { line = 18, symbol = "KeyFactory.getInstance", confidence = "proven", algorithm = "rsa", name = "RSA", unknown = ["key-bits"], provider = "jca" },
+  { line = 19, symbol = "KeyFactory.getInstance", confidence = "candidate", algorithm = "ecdsa", role = "digital-signature", name = "EC", unknown = ["curve"], provider = "jca" },
+  { line = 19, symbol = "KeyFactory.getInstance", confidence = "candidate", algorithm = "ecdh", role = "key-establishment", name = "EC", unknown = ["curve"], provider = "jca" },
+  { line = 20, symbol = "Signature.getInstance", confidence = "proven", algorithm = "ecdsa", role = "digital-signature", name = "SHA384withECDSA", hash = "sha-384", unknown = ["curve"], provider = "jca" },
+  { line = 21, symbol = "Signature.getInstance", confidence = "proven", algorithm = "rsa", role = "digital-signature", name = "RSASSA-PSS", padding = "pss", unknown = ["key-bits"], provider = "jca" },
+  { line = 22, symbol = "Signature.getInstance", confidence = "proven", algorithm = "ed25519", role = "digital-signature", name = "Ed25519", provider = "jca" },
+  { line = 23, symbol = "AlgorithmParameterGenerator.getInstance", confidence = "proven", algorithm = "dh", role = "key-establishment", name = "DH", key_bits = 2048, provider = "jca" },
+]

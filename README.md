@@ -21,7 +21,7 @@ Last updated 2026-12-13. Every PR that changes what the engine can do, or where 
 
 | Part | Crate | On `main` | Run on real repositories |
 |---|---|---|---|
-| The shared contract: ids, facts, findings, schemas | `fx-core` | Yes, schema 1.3 | Does not apply |
+| The shared contract: ids, facts, findings, schemas | `fx-core` | Yes, schema 1.4 | Does not apply |
 | Windows file IDs from the folder listing: the one audited `unsafe` call ([ADR-0011](docs/adr/0011-one-audited-unsafe-call.md), A-65) | `fx-winfs` | Yes | Through `fx-intake`, in the A-65 Node.js run |
 | Intake: walk, path classes, budgets, skip ledger | `fx-intake` | Yes | Yes: the 26-repository corpus, a local run ([fx-pipeline README](crates/fx-pipeline/README.md#measurements-2026-12-04)). Test-fixture folders such as `vectors/` and `test-ca/` are classed as production (Q-E36) |
 | Pipeline: workers, sorted runs, merge; the same bytes for any thread count | `fx-pipeline` | Yes | Yes: with the lockfile extractors (A-06), then with every merged extractor (A-32 and A-38) |
@@ -35,6 +35,7 @@ Last updated 2026-12-13. Every PR that changes what the engine can do, or where 
 | Keys (SPKI, PKCS #1, PKCS #8 and encrypted PKCS #8, SEC 1, OpenSSL DSA, OpenSSH), certification requests, and ML-DSA and ML-KEM private-key encodings (B-01b) | `fx-x509` (`x509-key`) | Yes | Yes: 50 probes, and 3,916 keys and requests in the 26-repository corpus, where OpenSSL 3.5.9 and `ssh-keygen` agree with all 3,729 they can compare, 0 disagreements ([fx-x509 README](crates/fx-x509/README.md#keys-and-requests-x509-key)) |
 | The `fx` command: `scan` with a manifest, report and inputs digests and a policy exit code; `verify`, `explain`, `rules`, `packs`, `schema`; JSON output for agents | `fx-cli` | Yes | Yes: a local run on Node.js's 57,248 files, 5.4 s warm at 16 threads (twice the time before A-57; A-62), the same report digest on three runs ([fx-cli README](crates/fx-cli/README.md)) |
 | JS/TS source: `node:crypto` and WebCrypto calls, on oxc behind the ADR-0012 guard with a tree-sitter fallback (B-07, beta) | `fx-lang-js` | Yes | Partly: 14 probes, a 56-shape hostile suite on Windows, Node.js scanned with 0 contract violations; findings not yet checked by hand ([fx-lang-js README](crates/fx-lang-js/README.md)) |
+| Java source: the JCA's `getInstance` calls and key sizes, on tree-sitter (B-07b, beta) | `fx-lang-tree` | Yes | Yes: Keycloak, Spring Boot and strongSwan, 17,618 Java files; an independent oracle finds the same 196 calls; findings not yet checked by hand ([fx-lang-tree README](crates/fx-lang-tree/README.md)) |
 | MCP | — | Not built (A-14) | No |
 
 **The road from here:**

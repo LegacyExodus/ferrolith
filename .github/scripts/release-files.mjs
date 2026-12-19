@@ -29,6 +29,7 @@ const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // tag of the version in Cargo.lock; a new version must be checked again.
 const KEPT = [
   { name: /^oxc_/, version: "0.162.0", file: "oxc.txt" },
+  { name: /^tree-sitter-java$/, version: "0.23.5", file: "tree-sitter-java.txt" },
   { name: /^tree-sitter-typescript$/, version: "0.23.2", file: "tree-sitter-typescript.txt" },
 ];
 

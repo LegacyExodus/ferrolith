@@ -99,6 +99,7 @@ fn the_report_digest_is_the_same_at_one_and_four_threads() {
             ("x509-cert", 5),
             ("x509-key", 5),
             ("lang-js", 3),
+            ("lang-java", 2),
         ]
     );
     assert_ne!(

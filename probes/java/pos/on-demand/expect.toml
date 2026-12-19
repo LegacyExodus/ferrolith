@@ -1,0 +1,6 @@
+# A package import is inferred: a class of the file's own package would win.
+# So is a static import: an inherited method would win.
+facts = [
+  { line = 6, symbol = "Cipher.getInstance", confidence = "inferred", algorithm = "blowfish", role = "symmetric-encryption", name = "Blowfish/CBC/PKCS5Padding", mode = "cbc", provider = "jca" },
+  { line = 7, symbol = "MessageDigest.getInstance", confidence = "inferred", algorithm = "md5", role = "hash", name = "MD5", provider = "jca" },
+]

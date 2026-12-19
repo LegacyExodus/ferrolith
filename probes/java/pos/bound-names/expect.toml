@@ -1,0 +1,17 @@
+# Every way Java binds a name hides a field of that name: lambda parameters,
+# patterns in switch, instanceof and records, loops, catch, resources. A
+# pattern's scope depends on the control flow (JLS 6.3.1); it is taken to last
+# to the end of its block, so a later use is unresolved, never guessed.
+facts = [
+  { line = 9, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 10, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 11, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 13, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 17, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 20, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 23, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 25, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 27, symbol = "MessageDigest.getInstance", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "jca" },
+  { line = 14, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "sha-1", role = "hash", name = "SHA-1", provider = "jca" },
+  { line = 31, symbol = "MessageDigest.getInstance", confidence = "proven", algorithm = "md5", role = "hash", name = "MD5", provider = "jca" },
+]

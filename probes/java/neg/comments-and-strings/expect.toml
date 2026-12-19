@@ -1,0 +1,2 @@
+# Calls in comments and strings are text.
+facts = []

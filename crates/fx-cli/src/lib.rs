@@ -70,6 +70,7 @@ pub fn extractors() -> Vec<&'static dyn Extractor> {
         .chain(fx_config::EXTRACTORS)
         .chain(fx_x509::EXTRACTORS)
         .chain(fx_lang_js::EXTRACTORS)
+        .chain(fx_lang_tree::EXTRACTORS)
         .copied()
         .collect()
 }
