@@ -75,7 +75,7 @@ struct Want {
 
 fn run(rel: &str, raw: &[u8]) -> Option<(Vec<Fact>, Option<ExtractError>)> {
     let path = RelPath::new(rel).expect("a valid probe path");
-    let binary = raw[..raw.len().min(8192)].contains(&0);
+    let binary = !fx_intake::is_text(raw);
     let file = if binary {
         FileInput::binary(&path, PathClass::Prod, raw)
     } else {
@@ -226,7 +226,7 @@ fn private_key_facts_never_cover_the_key() {
 fn crlf_copies_give_identical_facts() {
     for dir in probe_dirs() {
         let (rel, raw) = probe_file(&dir);
-        if raw[..raw.len().min(8192)].contains(&0) {
+        if !fx_intake::is_text(&raw) {
             continue;
         }
         let Some(base) = run(&rel, &raw) else { continue };

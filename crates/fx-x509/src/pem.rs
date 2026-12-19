@@ -106,9 +106,17 @@ fn marker(text: &[u8], at: usize) -> Option<Marker<'_>> {
 }
 
 /// Whether `text` has a certificate BEGIN marker: one pass, no allocation.
+#[cfg(test)]
 pub(crate) fn has_certificate(text: &[u8]) -> bool {
     has_label(text, &LABELS)
 }
+
+/// The labels of a PKCS #7 or CMS message (RFC 7468 §§ 8, 9), whose
+/// `SignedData` may carry certificates (`pkcs7.rs`).
+pub(crate) const BUNDLE_LABELS: [&str; 2] = ["PKCS7", "CMS"];
+
+/// Certificate and bundle labels: what `x509-cert` reads.
+pub(crate) const CERT_OR_BUNDLE: [&str; 5] = [LABELS[0], LABELS[1], LABELS[2], BUNDLE_LABELS[0], BUNDLE_LABELS[1]];
 
 /// Whether `text` has a BEGIN marker with one of `labels`.
 pub(crate) fn has_label(text: &[u8], labels: &[&str]) -> bool {
@@ -126,6 +134,7 @@ pub(crate) fn has_label(text: &[u8], labels: &[&str]) -> bool {
 /// Every certificate block of `text`, in order, and the first BEGIN that
 /// opened no block: one with no END after it, another BEGIN before its END,
 /// or an END with another label.
+#[cfg(test)]
 pub(crate) fn blocks(text: &[u8]) -> (Vec<Block>, Option<usize>) {
     blocks_with(text, &LABELS)
 }

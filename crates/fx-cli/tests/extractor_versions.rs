@@ -186,7 +186,12 @@ const PINS: &[(&str, u32, &str)] = &[
         3,
         "bb12b084ee135d48c332e882880cd664e82c31b14834b664c7d95f59a17097ec",
     ),
-    // B-04b: pnpm and yarn lockfiles; 4 is schema 1.4.
+    // B-01c: certificates inside PKCS #7 and CMS bundles.
+    (
+        "x509-cert",
+        5,
+        "2624d100b7e598a15075f7f64f8d474e68b343c87b6f9d5e1deff6b0d3b0c989",
+    ),
     (
         "deps-pnpm",
         2,

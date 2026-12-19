@@ -1,0 +1,7 @@
+# openssl cms -sign -outform PEM: a CMS label (RFC 7468 §9) with the signer's certificate only.
+facts = [
+  { kind = "certificate", line = 1, format = "pem", not_before = "2024-01-01T00:00:00Z", not_after = "2029-01-01T00:00:00Z", ca = false, self_issued = false, version = 3, self_signed = false },
+  { kind = "use", line = 1, field = "subject-public-key", algorithm = "rsa", role = "digital-signature", key_bits = 3072 },
+  { kind = "use", line = 1, field = "signature", algorithm = "ecdsa", role = "digital-signature" },
+  { kind = "use", line = 1, field = "signature", algorithm = "sha-256", role = "hash" },
+]
