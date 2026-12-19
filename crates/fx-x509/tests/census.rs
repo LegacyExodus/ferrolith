@@ -10,8 +10,9 @@
 //! independent reader (`ferrolith-workbench/tools/census-x509-b.mjs`, Node's
 //! own X509Certificate) reads the same tree and compares.
 
+use fx_core::Extractor;
 use fx_core::{FactSink, FileInput, Limits, ParamValue, PathClass, Payload, RelPath};
-use fx_x509::EXTRACTORS;
+use fx_x509::X509Cert;
 use std::path::Path;
 
 const LIMITS: Limits = Limits {
@@ -47,7 +48,7 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
         } else {
             FileInput::text(&rel_path, PathClass::Prod, &raw)
         };
-        for x in EXTRACTORS.iter().filter(|x| x.accepts(&file)) {
+        for x in [&X509Cert].into_iter().filter(|x| x.accepts(&file)) {
             let mut sink = FactSink::new(&file);
             if let Err(e) = x.extract(&mut sink, &LIMITS) {
                 out.push(format!("{rel}\tSTOPPED\t{e}"));

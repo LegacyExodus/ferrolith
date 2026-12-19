@@ -53,7 +53,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 ///
 /// An additive change (a new optional field or a new enum value) bumps the
 /// minor number. Anything else bumps the major number (ADR-0007).
-pub const SCHEMA_VERSION: &str = "1.3";
+pub const SCHEMA_VERSION: &str = "1.4";
 
 /// The `schema_version` field. It always writes [`SCHEMA_VERSION`].
 ///

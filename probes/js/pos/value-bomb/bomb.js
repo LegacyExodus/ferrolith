@@ -1,0 +1,18 @@
+const a0={a:1,b:1,c:1,d:1};
+const a1={a:a0,b:a0,c:a0,d:a0};
+const a2={a:a1,b:a1,c:a1,d:a1};
+const a3={a:a2,b:a2,c:a2,d:a2};
+const a4={a:a3,b:a3,c:a3,d:a3};
+const a5={a:a4,b:a4,c:a4,d:a4};
+const a6={a:a5,b:a5,c:a5,d:a5};
+const a7={a:a6,b:a6,c:a6,d:a6};
+const a8={a:a7,b:a7,c:a7,d:a7};
+const a9={a:a8,b:a8,c:a8,d:a8};
+const a10={a:a9,b:a9,c:a9,d:a9};
+const a11={a:a10,b:a10,c:a10,d:a10};
+const a12={a:a11,b:a11,c:a11,d:a11};
+const a13={a:a12,b:a12,c:a12,d:a12};
+const a14={a:a13,b:a13,c:a13,d:a13};
+const a15={a:a14,b:a14,c:a14,d:a14};
+const a16={a:a15,b:a15,c:a15,d:a15};
+crypto.subtle.digest(a16);

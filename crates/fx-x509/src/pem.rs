@@ -16,10 +16,16 @@
 //! code often holds a certificate inside a string, so these count as
 //! whitespace too:
 //! - the escapes `\n` and `\r`, and `\` before a line break (a continuation);
-//! - a seam between string literals: a quote, blanks, an optional `+` or
-//!   `,`, blanks, an optional prefix of one or two of `b`, `r`, `u` (Python),
-//!   and a quote (`"…" +` then `"…"` in JS, Go and Java; `"…" "…"` in
-//!   Python and C; `"…",` then `"…"` in a C array; `b"…"` in Python).
+//! - a seam between string literals: a quote, a gap, an optional `+`, `,`
+//!   or `.`, a gap, an optional prefix of one or two of `b`, `r`, `u`
+//!   (Python), and a quote (`"…" +` then `"…"` in JS, Go and Java; `"…" "…"`
+//!   in Python and C; `"…",` then `"…"` in a C array; `b"…"` in Python;
+//!   `"…" .` in Perl and PHP). A gap is blanks, `//` comments to the end of
+//!   their line (Go's `+ // trufflehog:ignore`) and `\` line continuations
+//!   (C's `"…"\` then `"…"`);
+//! - a comment leader at the start of a line: `*` (C and JSDoc blocks), `#`,
+//!   or `//` followed by a blank. A base64 line may begin with `//`, never
+//!   with `// `.
 //!
 //! JSON's `\/` is `/`. Anything else that is not base64 makes the block
 //! undecodable; the strict DER read after it catches a seam that joined the
@@ -40,6 +46,8 @@ pub(crate) const LABELS: [&str; 3] = ["CERTIFICATE", "X509 CERTIFICATE", "TRUSTE
 pub(crate) struct Block {
     pub(crate) whole: Range<usize>,
     pub(crate) body: Range<usize>,
+    /// The label, as written in the BEGIN marker.
+    pub(crate) label: Range<usize>,
 }
 
 const DASHES: &[u8] = b"-----";
@@ -99,10 +107,15 @@ fn marker(text: &[u8], at: usize) -> Option<Marker<'_>> {
 
 /// Whether `text` has a certificate BEGIN marker: one pass, no allocation.
 pub(crate) fn has_certificate(text: &[u8]) -> bool {
+    has_label(text, &LABELS)
+}
+
+/// Whether `text` has a BEGIN marker with one of `labels`.
+pub(crate) fn has_label(text: &[u8], labels: &[&str]) -> bool {
     let mut from = 0;
     while let Some(i) = text.get(from..).and_then(|t| find(t, b"-----BEGIN ")) {
         let at = from + i;
-        if marker(text, at).is_some_and(|m| LABELS.iter().any(|l| l.as_bytes() == m.label)) {
+        if marker(text, at).is_some_and(|m| labels.iter().any(|l| l.as_bytes() == m.label)) {
             return true;
         }
         from = at + 1;
@@ -114,6 +127,11 @@ pub(crate) fn has_certificate(text: &[u8]) -> bool {
 /// opened no block: one with no END after it, another BEGIN before its END,
 /// or an END with another label.
 pub(crate) fn blocks(text: &[u8]) -> (Vec<Block>, Option<usize>) {
+    blocks_with(text, &LABELS)
+}
+
+/// As [`blocks`], for the blocks with one of `labels`.
+pub(crate) fn blocks_with(text: &[u8], labels: &[&str]) -> (Vec<Block>, Option<usize>) {
     let mut out = Vec::new();
     let mut stray: Option<usize> = None;
     let mut open: Option<(usize, &[u8], usize)> = None;
@@ -129,14 +147,17 @@ pub(crate) fn blocks(text: &[u8]) -> (Vec<Block>, Option<usize>) {
             if let Some((o, _, _)) = opened {
                 stray.get_or_insert(o);
             }
-            if LABELS.iter().any(|l| l.as_bytes() == m.label) {
+            if labels.iter().any(|l| l.as_bytes() == m.label) {
                 open = Some((at, m.label, m.end));
             }
         } else if let Some((o, label, body)) = opened {
             if label == m.label {
+                // The label sits after `-----BEGIN `.
+                let start = o + 11;
                 out.push(Block {
                     whole: o..m.end,
                     body: body..at,
+                    label: start..start + label.len(),
                 });
             } else {
                 stray.get_or_insert(o);
@@ -150,6 +171,43 @@ pub(crate) fn blocks(text: &[u8]) -> (Vec<Block>, Option<usize>) {
         stray.get_or_insert(o);
     }
     (out, stray)
+}
+
+/// Past blanks, `//` comments to the end of their line, and `\` line
+/// continuations, from `i`.
+fn gap(b: &[u8], mut i: usize) -> usize {
+    loop {
+        let from = i;
+        while matches!(b.get(i), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+            i += 1;
+        }
+        if b.get(i..i + 2) == Some(b"//") {
+            while !matches!(b.get(i), None | Some(b'\n')) {
+                i += 1;
+            }
+        }
+        if b.get(i) == Some(&b'\\') && matches!(b.get(i + 1), Some(b'\n' | b'\r')) {
+            i += 1;
+        }
+        if i == from {
+            return i;
+        }
+    }
+}
+
+/// Past a comment leader at the start of the line at `i`, if it has one:
+/// blanks, then `*` (not `*/`), `#`, or `//` and a blank.
+fn after_leader(b: &[u8], i: usize) -> usize {
+    let mut j = i;
+    while matches!(b.get(j), Some(b' ' | b'\t')) {
+        j += 1;
+    }
+    match (b.get(j), b.get(j + 1)) {
+        (Some(b'*'), Some(b'/')) => i,
+        (Some(b'*' | b'#'), _) => j + 1,
+        (Some(b'/'), Some(b'/')) if matches!(b.get(j + 2), Some(b' ' | b'\t')) => j + 2,
+        _ => i,
+    }
 }
 
 /// Decodes base64 (RFC 4648 §4) with whitespace and `\n` or `\r` escapes
@@ -174,7 +232,11 @@ pub(crate) fn base64(text: &[u8], max: usize) -> Option<Vec<u8>> {
                 padding += 1;
                 continue;
             }
-            b' ' | b'\t' | b'\r' | b'\n' => continue,
+            b'\n' => {
+                i = after_leader(b, i);
+                continue;
+            }
+            b' ' | b'\t' | b'\r' => continue,
             b'\\' => match b.get(i) {
                 // A CR's LF, if any, is whitespace.
                 Some(b'n' | b'r' | b'\n' | b'\r') => {
@@ -189,16 +251,9 @@ pub(crate) fn base64(text: &[u8], max: usize) -> Option<Vec<u8>> {
             },
             // A seam between string literals (see the module comment).
             b'"' | b'\'' | b'`' => {
-                let blank = |j: &mut usize| {
-                    while matches!(b.get(*j), Some(b' ' | b'\t' | b'\r' | b'\n')) {
-                        *j += 1;
-                    }
-                };
-                let mut j = i;
-                blank(&mut j);
-                if matches!(b.get(j), Some(b'+' | b',')) {
-                    j += 1;
-                    blank(&mut j);
+                let mut j = gap(b, i);
+                if matches!(b.get(j), Some(b'+' | b',' | b'.')) {
+                    j = gap(b, j + 1);
                 }
                 for _ in 0..2 {
                     if matches!(b.get(j), Some(b'b' | b'B' | b'r' | b'R' | b'u' | b'U')) {
@@ -309,10 +364,24 @@ mod tests {
             ("TW\\\nFu", "a backslash continuation"),
             ("TW\\\r\nFu", "a backslash continuation, CRLF"),
             ("TW\\\rFu", "a backslash continuation, CR"),
+            ("TW\" + // a linter's note\n\t`Fu", "Go: a comment after the plus"),
+            ("TW\" // note\n + \"Fu", "a comment before the plus"),
+            ("TW\" .\n    \"Fu", "Perl and PHP: a dot"),
+            ("TW\"\\\n\"Fu", "C: a continuation between literals"),
+            ("TW\n * Fu", "a C or JSDoc comment"),
+            ("TW\n *\tFu", "a C comment, tab"),
+            ("TW\n# Fu", "a shell or Python comment"),
+            ("TW\n  // Fu", "a line comment"),
         ] {
             assert_eq!(base64(text, 10), man, "{why}");
         }
         assert_eq!(base64("T\\/\\/\\/", 10), Some(vec![0x4f, 0xff, 0xff]), "JSON's \\/");
+        // A base64 line may begin with `//`: not a comment without a blank.
+        assert_eq!(
+            base64("AAAA\n//8A", 10),
+            Some(vec![0, 0, 0, 0xff, 0xff, 0]),
+            "// then base64"
+        );
         for (text, why) in [
             ("TW\" brb\"Fu", "three prefix letters"),
             ("TW\" x\"Fu", "another letter"),
@@ -322,6 +391,10 @@ mod tests {
             ("TW\\ Fu", "an escaped blank"),
             ("TWFu\"", "a quote that closes nothing"),
             ("TW\\", "a backslash at the end"),
+            ("TW\" .. \"Fu", "two dots"),
+            ("TWF\n */", "a comment's end is no leader"),
+            ("TW\nFu * ", "a star inside a line"),
+            ("TW\n ** Fu", "two stars"),
         ] {
             assert_eq!(base64(text, 10), None, "{why}");
         }

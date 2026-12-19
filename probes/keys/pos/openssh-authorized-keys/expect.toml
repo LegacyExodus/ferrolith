@@ -1,0 +1,6 @@
+# ssh-keygen -l: RSA 3072, ECDSA 384, ED25519; an options prefix on line 3. Comments are never covered.
+facts = [
+  { line = 2, format = "openssh", field = "public-key", algorithm = "rsa", role = "digital-signature", key_bits = 3072 },
+  { line = 3, format = "openssh", field = "public-key", algorithm = "ecdsa-p384", role = "digital-signature" },
+  { line = 4, format = "openssh", field = "public-key", algorithm = "ed25519", role = "digital-signature" },
+]

@@ -1,0 +1,4 @@
+# openssl pkey -text: ED25519.
+facts = [
+  { line = 1, format = "pkcs8", field = "private-key", algorithm = "ed25519", role = "digital-signature", inferred = true },
+]

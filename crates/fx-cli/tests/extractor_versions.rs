@@ -43,11 +43,6 @@ const PINS: &[(&str, u32, &str)] = &[
         "99aafd6d2206fc46ebc2058f85f6eef56ed7b3addf49f796b0cebd16c16a91f5",
     ),
     (
-        "config-ssh",
-        2,
-        "0173c3b11fd3dacf672dd9c4bf4ae538145e87b61a5715ecc2780d44dae2e66f",
-    ),
-    (
         "deps-cargo",
         2,
         "3e3a5d3c20f3bed61571a6d4712dbbce048a4eec1b549a9a1d49bd64c2b26f72",
@@ -91,6 +86,110 @@ const PINS: &[(&str, u32, &str)] = &[
         "x509-cert",
         2,
         "2407495826792c4ac774e17097cfe7f7bcd0c1a7e131d6b7ef1c78bed9c88508",
+    ),
+    // B-07: schema 1.4 changes every record's `schema_version`.
+    (
+        "config-apache",
+        3,
+        "1a55bdcf39d97080061fdb7f2e79ae37dcd9bbf5dcc47254faf2afbbc8364895",
+    ),
+    (
+        "config-haproxy",
+        3,
+        "fb9d0f576743f0cc270fe07ee875a272b7fbfafd837bf93d66a7e571b3ac2e56",
+    ),
+    (
+        "config-nginx",
+        3,
+        "d58d0e8f20101569c04815a030d46928eef8494978b69cd1869bcf4cf615e792",
+    ),
+    (
+        "deps-cargo",
+        3,
+        "8e04904faf430b8184505701e4ea8c7cab8974c0978ab8345026e8c864347b62",
+    ),
+    (
+        "deps-go",
+        3,
+        "dd0d117b88b42456ae223b86ba090f63dc13ea7094bbe3008d2a3aad031747ba",
+    ),
+    (
+        "deps-npm",
+        3,
+        "03629f1a030708536ade58ff557de5b39e48a8d7718a81d083b092a7db473be3",
+    ),
+    (
+        "deps-pipfile",
+        3,
+        "8a6903f65951a55ab894322c9a3c5831c2c07257cc78b1b43f48a89ef00ef4fb",
+    ),
+    (
+        "deps-poetry",
+        3,
+        "1a711c0b4251915167d78c51b7bc2f59132ab975593237e23f2c08022c6c238b",
+    ),
+    (
+        "deps-pylock",
+        3,
+        "4ddda452044f53757a1283c23aa2fe5bae3c17373395311ad312b09a580f985a",
+    ),
+    (
+        "deps-requirements",
+        3,
+        "f6626262d4d1f05a5bbad0ecfa1137e341248b7cf9f75f7c994a3dadd62bbef2",
+    ),
+    (
+        "deps-uv",
+        3,
+        "866be5e8228c06739d4500162165dde26c085d30d9090ec12bd54505b3d22723",
+    ),
+    (
+        "lang-js",
+        2,
+        "26f48078fff9c3d1c1a6613f29ba59efd8d26e9767f174616facb3c04f98f539",
+    ),
+    (
+        "lang-js",
+        3,
+        "6156125fc289b66915a6bc362fc168354e7d7967863303be5c7ae3b8e22f37fe",
+    ),
+    (
+        "x509-cert",
+        3,
+        "25a84414c5eecddd520b260f8222d610ef5d7cd5061afff8d2f92370e123b3e8",
+    ),
+    // B-01b: a certification request named `.der` is no longer read as a
+    // broken certificate (`probes/keys/pos/csr-rsa-der`). The digest is v3's:
+    // the probe that v3 listed `malformed` came with the change.
+    (
+        "x509-cert",
+        4,
+        "25a84414c5eecddd520b260f8222d610ef5d7cd5061afff8d2f92370e123b3e8",
+    ),
+    (
+        "x509-key",
+        2,
+        "bd3940c92093b701b444f31ba8ee9e567229c0e0abbc4d442658855d188e75ec",
+    ),
+    (
+        "x509-key",
+        3,
+        "4d05cc62b3c14bc55ddd8fe4b6570bfbc4fdc480402da10f3dfd68f927e2c67c",
+    ),
+    (
+        "x509-key",
+        4,
+        "6f371b557457f9757d57491bb51f28b0ec60ce2d10ccc509ea9c5696f8641dcd",
+    ),
+    (
+        "config-openssl",
+        3,
+        "bb12b084ee135d48c332e882880cd664e82c31b14834b664c7d95f59a17097ec",
+    ),
+    (
+        "config-ssh",
+        3,
+        "51c6e6f66d455e791745cee54a150441cb2fa328f7416f0421deea0954889a10",
     ),
 ];
 

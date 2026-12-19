@@ -1,0 +1,4 @@
+# The pkcs8-rsa-2048 key under an "RSA PRIVATE KEY" label (the shape of Kubernetes' mycertvalid.key and pyca's wrong-pem-delimiter-rsa.pem). Go's crypto/tls (tls.X509KeyPair) tries PKCS #1, PKCS #8 and SEC 1 whatever the label: the key is read as what it holds.
+facts = [
+  { line = 1, format = "pkcs8", field = "private-key", algorithm = "rsa", role = "digital-signature", inferred = true, key_bits = 2048 },
+]

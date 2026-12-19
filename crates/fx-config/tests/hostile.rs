@@ -850,7 +850,13 @@ fn ssh_budgets_bom_quotes_dedup_and_list_edits() {
         ssh(b"Ciphers 'aes256-ctr\n", &LIMITS),
         Err(ExtractError::Malformed { at: 8 })
     );
-    assert_eq!(ssh(b"Ciphers \xff\n", &LIMITS), Err(ExtractError::Malformed { at: 8 }));
+    // Non-UTF-8 byte in a cipher element is listed unsupported-syntax rather than aborting the file (#103 review).
+    let non_utf8 = ssh(b"Ciphers \xff\n", &LIMITS).expect("non-UTF-8 element listed");
+    assert_eq!(non_utf8.len(), 1);
+    assert_eq!(
+        unresolved_of(&non_utf8[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
 
     // Case-sensitive deduplication and case-sensitive wire algorithm names.
     let dedup = ssh(b"Ciphers aes256-ctr,aes256-ctr,AES256-CTR\n", &LIMITS).expect("dedup");
@@ -924,6 +930,83 @@ fn ssh_budgets_bom_quotes_dedup_and_list_edits() {
         .collect();
     assert_eq!(acceptors.len(), 1);
     assert_eq!(acceptors[0].as_str(), "config-ssh");
+}
+
+#[test]
+fn ssh_review_fixes_quoted_keywords_latin1_and_unknown_keywords() {
+    // 1. Quoted keywords (`misc.c:511-521`, `strdelim_internal`): leading and mid-keyword quotes.
+    let q1 = ssh(b"\"Ciphers\" 3des-cbc\n", &LIMITS).expect("quoted keyword");
+    assert_eq!(q1.len(), 1);
+    assert_eq!(algo_of(&q1[0]), Some("3des"));
+
+    let q2 = ssh(b"Ci\"phers\" 3des-cbc\n", &LIMITS).expect("mid-quoted keyword");
+    assert_eq!(q2.len(), 1);
+    assert_eq!(algo_of(&q2[0]), Some("3des"));
+
+    // After a closing quote, `strdelim_internal` skips whitespace only, not `=` (`ssh -G` rejects `"Ciphers"=3des-cbc`).
+    let q3 = ssh(b"\"Ciphers\"=3des-cbc\n", &LIMITS).expect("quoted keyword with equals");
+    assert_eq!(q3.len(), 1);
+    assert_eq!(
+        unresolved_of(&q3[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+
+    // Unreadable keywords (empty quotes, unclosed quote, leading `=`) are listed, never silent.
+    for bad_kw in [
+        &b"\"\" 3des-cbc\n"[..],
+        &b"\"Ciphers 3des-cbc\n"[..],
+        &b"=3des-cbc\n"[..],
+    ] {
+        let f = ssh(bad_kw, &LIMITS).expect("listed unreadable keyword");
+        assert_eq!(f.len(), 1, "{:?}", std::str::from_utf8(bad_kw));
+        assert_eq!(
+            unresolved_of(&f[0]),
+            Some(fx_core::UnresolvedReason::UnsupportedSyntax),
+            "{:?}",
+            std::str::from_utf8(bad_kw)
+        );
+    }
+
+    // 2. Latin-1 bytes in comments or non-algorithm directives must not drop valid directives.
+    let latin1 = b"# Andr\xe9's host\nCiphers 3des-cbc\nUser jos\xe9\n";
+    let l1 = ssh(latin1, &LIMITS).expect("latin1 in comments and User");
+    assert_eq!(l1.len(), 1);
+    assert_eq!(algo_of(&l1[0]), Some("3des"));
+
+    let latin1_in_val = ssh(b"Ciphers aes128-ctr,bad\xe9\n", &LIMITS).expect("latin1 in list element");
+    assert_eq!(latin1_in_val.len(), 2);
+    assert!(latin1_in_val.iter().any(|f| algo_of(f) == Some("aes-128")));
+    assert!(
+        latin1_in_val
+            .iter()
+            .any(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
+
+    // 3. Unknown / vendor-patched keywords (e.g. Debian `gssapi.patch` `GSSAPIKexAlgorithms`) are listed, never silent.
+    let gss = ssh(
+        b"GSSAPIKexAlgorithms gss-group1-sha1-,gss-group14-sha1-\nPort 22\n",
+        &LIMITS,
+    )
+    .expect("unknown keyword listed");
+    assert_eq!(gss.len(), 1);
+    assert_eq!(
+        unresolved_of(&gss[0]),
+        Some(fx_core::UnresolvedReason::UnsupportedSyntax)
+    );
+    let fx_core::Payload::CryptoUse(ref cu) = gss[0].payload else {
+        panic!("expected crypto-use");
+    };
+    assert_eq!(cu.symbol.as_ref().map(|s| s.as_str()), Some("GSSAPIKexAlgorithms"));
+
+    // 4. Extra words after the first argument on a crypto directive are listed, never silently dropped.
+    let extra = ssh(b"Ciphers aes128-ctr, 3des-cbc\n", &LIMITS).expect("extra word listed");
+    assert_eq!(extra.len(), 2);
+    assert!(extra.iter().any(|f| algo_of(f) == Some("aes-128")));
+    assert!(
+        extra
+            .iter()
+            .any(|f| unresolved_of(f) == Some(fx_core::UnresolvedReason::UnsupportedSyntax))
+    );
 }
 
 proptest! {

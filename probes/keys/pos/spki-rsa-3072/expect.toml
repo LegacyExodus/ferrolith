@@ -1,0 +1,4 @@
+# openssl pkey -pubin -text: 3072 bits.
+facts = [
+  { line = 1, format = "spki", field = "public-key", algorithm = "rsa", role = "digital-signature", inferred = true, key_bits = 3072 },
+]

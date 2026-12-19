@@ -1,0 +1,4 @@
+# asn1parse: ML-DSA-44, OpenSSL's default encoding (seed and expanded key).
+facts = [
+  { line = 1, format = "pkcs8", field = "private-key", algorithm = "ml-dsa-44", role = "digital-signature", inferred = true, encoding = "both" },
+]

@@ -25,9 +25,16 @@
 //!     RFC 4253 §6.6, RFC 5656 §6.2, RFC 8332 §3, RFC 8709 §4.
 //!   - Fingerprint digests: `digest-openssl.c:58-65` (`ssh_digest_alg_by_name`).
 
-use crate::common::{Draft, Use, limited_text, offset};
+//! - Non-upstream vendor extensions such as `GSSAPIKexAlgorithms` (added by
+//!   Debian/Ubuntu `debian/patches/gssapi.patch` and Fedora `openssh` for
+//!   RFC 4462 GSSAPI key exchange; `sshd_config(5)` on `manpages.debian.org`,
+//!   checked 2026-12-19) are not in upstream OpenSSH `servconf.h`/`readconf.c`
+//!   and are listed as `unsupported-syntax` rather than ignored.
+
+use crate::common::{Draft, Use, offset};
 use fx_core::{
-    ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, Role, UnresolvedReason, UsageContext,
+    ExtractError, Extractor, ExtractorId, FactSink, FileInput, LimitKind, Limits, Role, Symbol, UnresolvedReason,
+    UsageContext,
 };
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -250,7 +257,8 @@ impl Extractor for SshConf {
 
     fn version(&self) -> u32 {
         // 2: pinned from B-02c (A-64 counting starts at 2).
-        2
+        // 3: schema 1.4; quoted keywords, raw-byte Latin-1 safety, unknown keywords listed (#103 review).
+        3
     }
 
     fn accepts(&self, file: &FileInput<'_>) -> bool {
@@ -258,9 +266,12 @@ impl Extractor for SshConf {
     }
 
     fn extract(&self, sink: &mut FactSink<'_>, limits: &Limits) -> Result<(), ExtractError> {
-        let text = limited_text(sink.file().bytes(), limits)?;
+        let bytes = sink.file().bytes();
+        if u64::try_from(bytes.len()).map_or(true, |n| n > limits.max_bytes) {
+            return Err(ExtractError::LimitExceeded(LimitKind::Bytes));
+        }
         let mut budget = limits.max_nodes;
-        extract_text(text, sink, &mut budget)
+        extract_bytes(bytes, sink, &mut budget)
     }
 }
 
@@ -318,16 +329,21 @@ impl ListKind {
     }
 }
 
-/// One parsed argument token from `argv_split`.
+/// One parsed argument token from `argv_split`, kept as raw bytes so Latin-1
+/// bytes in comments or unrelated directives never abort the file.
 struct Arg<'a> {
-    text: Cow<'a, str>,
+    bytes: Cow<'a, [u8]>,
     range: Range<usize>,
-    /// True when `text` is a verbatim slice of the source at `range` (no quotes
+    /// True when `bytes` is a verbatim slice of the source at `range` (no quotes
     /// or escapes removed), so sub-ranges map directly to file offsets.
     verbatim: bool,
 }
 
 impl<'a> Arg<'a> {
+    fn as_str(&self) -> Option<&str> {
+        std::str::from_utf8(self.bytes.as_ref()).ok()
+    }
+
     fn inner(&self, sub: &Range<usize>) -> Range<usize> {
         if self.verbatim {
             (self.range.start + sub.start)..(self.range.start + sub.end)
@@ -337,6 +353,17 @@ impl<'a> Arg<'a> {
     }
 }
 
+/// Result of splitting the leading keyword per OpenSSH `strdelim_internal(s, 1)`.
+#[derive(Debug, PartialEq, Eq)]
+enum Keyword<'a> {
+    Parsed {
+        name: Cow<'a, [u8]>,
+        range: Range<usize>,
+        rest: usize,
+    },
+    Unreadable,
+}
+
 fn spend(budget: &mut u64) -> Result<(), ExtractError> {
     *budget = budget
         .checked_sub(1)
@@ -344,9 +371,30 @@ fn spend(budget: &mut u64) -> Result<(), ExtractError> {
     Ok(())
 }
 
-fn extract_text(text: &str, sink: &mut FactSink<'_>, budget: &mut u64) -> Result<(), ExtractError> {
-    let bytes = text.as_bytes();
-    let mut pos = if text.starts_with('\u{feff}') { 3 } else { 0 };
+/// Returns `s` when it is valid UTF-8 and accepted as a `Symbol`, otherwise `"unknown"`.
+fn safe_symbol(bytes: &[u8]) -> &str {
+    std::str::from_utf8(bytes)
+        .ok()
+        .filter(|s| Symbol::new(*s).is_ok())
+        .unwrap_or("unknown")
+}
+
+/// Lists any unexpected extra argument words on single-argument crypto directives.
+fn list_extra_args(
+    sink: &mut FactSink<'_>,
+    d: &Draft<'_>,
+    extras: &[Arg<'_>],
+    budget: &mut u64,
+) -> Result<(), ExtractError> {
+    for extra in extras {
+        spend(budget)?;
+        d.listed(sink, &extra.range, UnresolvedReason::UnsupportedSyntax, extra.as_str())?;
+    }
+    Ok(())
+}
+
+fn extract_bytes(bytes: &[u8], sink: &mut FactSink<'_>, budget: &mut u64) -> Result<(), ExtractError> {
+    let mut pos = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) { 3 } else { 0 };
     while pos < bytes.len() {
         let line_start = pos;
         let line_end = bytes[pos..]
@@ -375,73 +423,98 @@ fn extract_text(text: &str, sink: &mut FactSink<'_>, budget: &mut u64) -> Result
 
         spend(budget)?;
 
-        let line = &text[start..end];
-        let Some((keyword, kw_range, rest_offset)) = split_keyword(line, start) else {
-            continue;
+        let line = &bytes[start..end];
+        let (kw_bytes, kw_range, rest_offset) = match split_keyword(line, start) {
+            Keyword::Parsed { name, range, rest } => (name, range, rest),
+            Keyword::Unreadable => {
+                let directive_range = start..end;
+                let d = Draft::new_in(UsageContext::Ssh, "openssh", "unknown", directive_range.clone());
+                d.listed(sink, &directive_range, UnresolvedReason::UnsupportedSyntax, None)?;
+                continue;
+            }
         };
         let directive_range = kw_range.start..end;
-        let rest = &text[rest_offset..end];
-        let lower = keyword.to_ascii_lowercase();
+        let rest = &bytes[rest_offset..end];
+        let kw_utf8 = std::str::from_utf8(kw_bytes.as_ref()).ok();
+        let lower = kw_utf8.map(str::to_ascii_lowercase);
+        let sym = safe_symbol(kw_bytes.as_ref());
 
-        let list_kind = match lower.as_str() {
-            "kexalgorithms" => Some(ListKind::Kex),
-            "ciphers" => Some(ListKind::Cipher),
-            "macs" => Some(ListKind::Mac),
-            "hostkeyalgorithms"
-            | "pubkeyacceptedalgorithms"
-            | "pubkeyacceptedkeytypes"
-            | "casignaturealgorithms"
-            | "hostbasedacceptedalgorithms"
-            | "hostbasedacceptedkeytypes"
-            | "hostbasedkeytypes" => Some(ListKind::Pubkey),
+        let list_kind = match lower.as_deref() {
+            Some("kexalgorithms") => Some(ListKind::Kex),
+            Some("ciphers") => Some(ListKind::Cipher),
+            Some("macs") => Some(ListKind::Mac),
+            Some(
+                "hostkeyalgorithms"
+                | "pubkeyacceptedalgorithms"
+                | "pubkeyacceptedkeytypes"
+                | "casignaturealgorithms"
+                | "hostbasedacceptedalgorithms"
+                | "hostbasedacceptedkeytypes"
+                | "hostbasedkeytypes",
+            ) => Some(ListKind::Pubkey),
             _ => None,
         };
 
         if let Some(kind) = list_kind {
-            let d = Draft::new_in(UsageContext::Ssh, "openssh", keyword, directive_range.clone());
+            let d = Draft::new_in(UsageContext::Ssh, "openssh", sym, directive_range.clone());
             let args = argv_split(rest, rest_offset)?;
             let Some(arg) = args.first() else {
                 d.listed(sink, &directive_range, UnresolvedReason::UnsupportedSyntax, None)?;
                 continue;
             };
             emit_list(sink, &d, kind, arg, budget)?;
+            list_extra_args(sink, &d, &args[1..], budget)?;
             continue;
         }
 
-        match lower.as_str() {
-            "fingerprinthash" => {
-                let d = Draft::new_in(UsageContext::Ssh, "openssh", keyword, directive_range.clone());
+        match lower.as_deref() {
+            Some("fingerprinthash") => {
+                let d = Draft::new_in(UsageContext::Ssh, "openssh", sym, directive_range.clone());
                 let args = argv_split(rest, rest_offset)?;
                 match args.first() {
-                    Some(arg) => match fingerprint_hash(&arg.text) {
-                        Some(id) => d.used_single(sink, &arg.range, id, Role::Hash, &arg.text)?,
-                        None => d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, Some(&arg.text))?,
+                    Some(arg) => match arg.as_str().and_then(fingerprint_hash) {
+                        Some(id) => {
+                            d.used_single(sink, &arg.range, id, Role::Hash, arg.as_str().unwrap_or_default())?
+                        }
+                        None => d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, arg.as_str())?,
                     },
                     None => d.listed(sink, &directive_range, UnresolvedReason::UnsupportedSyntax, None)?,
                 }
-            }
-            "requiredrsasize" | "cipher" => {
-                let d = Draft::new_in(UsageContext::Ssh, "openssh", keyword, directive_range.clone());
-                let args = argv_split(rest, rest_offset)?;
-                match args.first() {
-                    Some(arg) => d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, Some(&arg.text))?,
-                    None => d.listed(sink, &directive_range, UnresolvedReason::UnsupportedSyntax, None)?,
+                if args.len() > 1 {
+                    list_extra_args(sink, &d, &args[1..], budget)?;
                 }
             }
-            "include" => {
-                let d = Draft::new_in(UsageContext::Ssh, "openssh", keyword, directive_range.clone());
+            Some("requiredrsasize" | "cipher") => {
+                let d = Draft::new_in(UsageContext::Ssh, "openssh", sym, directive_range.clone());
+                let args = argv_split(rest, rest_offset)?;
+                match args.first() {
+                    Some(arg) => d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, arg.as_str())?,
+                    None => d.listed(sink, &directive_range, UnresolvedReason::UnsupportedSyntax, None)?,
+                }
+                if args.len() > 1 {
+                    list_extra_args(sink, &d, &args[1..], budget)?;
+                }
+            }
+            Some("include") => {
+                let d = Draft::new_in(UsageContext::Ssh, "openssh", sym, directive_range.clone());
                 let args = argv_split(rest, rest_offset)?;
                 if args.is_empty() {
                     d.listed(sink, &directive_range, UnresolvedReason::ConfigIndirection, None)?;
                 } else {
                     for arg in &args {
                         spend(budget)?;
-                        d.listed(sink, &arg.range, UnresolvedReason::ConfigIndirection, Some(&arg.text))?;
+                        d.listed(sink, &arg.range, UnresolvedReason::ConfigIndirection, arg.as_str())?;
                     }
                 }
             }
+            Some(k) if NOT_ALGORITHMS.binary_search(&k).is_ok() => {
+                // Known non-algorithm OpenSSH keyword (`servconf.h`, `readconf.c`).
+            }
             _ => {
-                // Non-algorithm OpenSSH keyword (or unknown non-crypto keyword).
+                // Unknown or vendor-patched keyword (e.g. Debian `GSSAPIKexAlgorithms`):
+                // list as `unsupported-syntax`, never drop in silence (QUEUE B-02).
+                let d = Draft::new_in(UsageContext::Ssh, "openssh", sym, directive_range.clone());
+                d.listed(sink, &directive_range, UnresolvedReason::UnsupportedSyntax, kw_utf8)?;
             }
         }
     }
@@ -451,44 +524,78 @@ fn extract_text(text: &str, sink: &mut FactSink<'_>, budget: &mut u64) -> Result
 /// Splits the leading keyword and optional `=` separator per OpenSSH's
 /// `strdelim_internal(s, 1)` (`misc.c:498-536`).
 ///
-/// Returns `(keyword, keyword_range, rest_offset)`.
-fn split_keyword(line: &str, base: usize) -> Option<(&str, Range<usize>, usize)> {
-    let bytes = line.as_bytes();
+/// Handles both unquoted keywords (`Ciphers=…`, `Ciphers …`) and quoted
+/// keywords (`"Ciphers" …`, `Ci"phers" …`). After a closing `"`, OpenSSH
+/// skips whitespace only (not `=`, `misc.c:518`). Empty quotes, unclosed
+/// quotes, and a leading `=` return [`Keyword::Unreadable`] so the caller
+/// lists the line rather than dropping it silently.
+fn split_keyword(line: &[u8], base: usize) -> Keyword<'_> {
     let mut i = 0;
-    while i < bytes.len() && !matches!(bytes[i], b' ' | b'\t' | b'\r' | b'\n' | b'=' | b'"') {
+    while i < line.len() && !matches!(line[i], b' ' | b'\t' | b'\r' | b'\n' | b'=' | b'"') {
         i += 1;
     }
-    if i == 0 {
-        return None;
+    if i < line.len() && line[i] == b'"' {
+        let Some(rel_close) = line[i + 1..].iter().position(|&b| b == b'"') else {
+            return Keyword::Unreadable;
+        };
+        let close = i + 1 + rel_close;
+        let name = if i == 0 {
+            Cow::Borrowed(&line[1..close])
+        } else {
+            let mut v = Vec::with_capacity(close - 1);
+            v.extend_from_slice(&line[..i]);
+            v.extend_from_slice(&line[i + 1..close]);
+            Cow::Owned(v)
+        };
+        if name.is_empty() {
+            return Keyword::Unreadable;
+        }
+        let range = base..(base + close + 1);
+        let mut after = close + 1;
+        while after < line.len() && matches!(line[after], b' ' | b'\t' | b'\r') {
+            after += 1;
+        }
+        return Keyword::Parsed {
+            name,
+            range,
+            rest: base + after,
+        };
     }
-    let keyword = &line[..i];
-    let kw_range = base..(base + i);
+    if i == 0 {
+        return Keyword::Unreadable;
+    }
+    let name = Cow::Borrowed(&line[..i]);
+    let range = base..(base + i);
     // OpenSSH `strdelim_internal` allows at most one `=` between keyword and value.
     let mut saw_eq = false;
-    if i < bytes.len() && bytes[i] == b'=' {
+    if i < line.len() && line[i] == b'=' {
         saw_eq = true;
         i += 1;
     }
-    while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\r') {
+    while i < line.len() && matches!(line[i], b' ' | b'\t' | b'\r') {
         i += 1;
     }
-    if !saw_eq && i < bytes.len() && bytes[i] == b'=' {
+    if !saw_eq && i < line.len() && line[i] == b'=' {
         i += 1;
-        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\r') {
+        while i < line.len() && matches!(line[i], b' ' | b'\t' | b'\r') {
             i += 1;
         }
     }
-    Some((keyword, kw_range, base + i))
+    Keyword::Parsed {
+        name,
+        range,
+        rest: base + i,
+    }
 }
 
 /// Tokenizes arguments per OpenSSH's `argv_split(s, ..., terminate_on_comment = 1)`
-/// (`misc.c:2170-2236`).
+/// (`misc.c:2170-2236`), operating on raw bytes so non-UTF-8 bytes never abort
+/// the file.
 ///
 /// Supports `'...'` and `"..."` quotes, `\'`, `\"`, `\\`, and unquoted `\ `
 /// escapes, and stops at an unquoted `#` at the start of a token. An unclosed
 /// quote returns `ExtractError::Malformed`.
-fn argv_split(s: &str, base: usize) -> Result<Vec<Arg<'_>>, ExtractError> {
-    let bytes = s.as_bytes();
+fn argv_split(bytes: &[u8], base: usize) -> Result<Vec<Arg<'_>>, ExtractError> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
@@ -501,7 +608,7 @@ fn argv_split(s: &str, base: usize) -> Result<Vec<Arg<'_>>, ExtractError> {
         let start = i;
         let mut quote: u8 = 0;
         let mut escaped_or_quoted = false;
-        let mut buf: Option<String> = None;
+        let mut buf: Option<Vec<u8>> = None;
 
         while i < bytes.len() {
             let b = bytes[i];
@@ -510,12 +617,12 @@ fn argv_split(s: &str, base: usize) -> Result<Vec<Arg<'_>>, ExtractError> {
                 && (matches!(bytes[i + 1], b'\'' | b'"' | b'\\') || (quote == 0 && bytes[i + 1] == b' '))
             {
                 if buf.is_none() {
-                    buf = Some(s[start..i].to_owned());
+                    buf = Some(bytes[start..i].to_vec());
                 }
                 escaped_or_quoted = true;
                 i += 1;
                 if let Some(ref mut owned) = buf {
-                    owned.push(bytes[i] as char);
+                    owned.push(bytes[i]);
                 }
                 i += 1;
                 continue;
@@ -525,7 +632,7 @@ fn argv_split(s: &str, base: usize) -> Result<Vec<Arg<'_>>, ExtractError> {
             }
             if quote == 0 && matches!(b, b'"' | b'\'') {
                 if buf.is_none() {
-                    buf = Some(s[start..i].to_owned());
+                    buf = Some(bytes[start..i].to_vec());
                 }
                 escaped_or_quoted = true;
                 quote = b;
@@ -538,20 +645,9 @@ fn argv_split(s: &str, base: usize) -> Result<Vec<Arg<'_>>, ExtractError> {
                 continue;
             }
             if let Some(ref mut owned) = buf {
-                // Advance one UTF-8 char cleanly.
-                let ch = s[i..]
-                    .chars()
-                    .next()
-                    .ok_or(ExtractError::Malformed { at: offset(base + i) })?;
-                owned.push(ch);
-                i += ch.len_utf8();
-            } else {
-                let ch = s[i..]
-                    .chars()
-                    .next()
-                    .ok_or(ExtractError::Malformed { at: offset(base + i) })?;
-                i += ch.len_utf8();
+                owned.push(b);
             }
+            i += 1;
         }
         if quote != 0 {
             return Err(ExtractError::Malformed {
@@ -559,12 +655,12 @@ fn argv_split(s: &str, base: usize) -> Result<Vec<Arg<'_>>, ExtractError> {
             });
         }
         let range = (base + start)..(base + i);
-        let text = match buf {
+        let tok = match buf {
             Some(owned) => Cow::Owned(owned),
-            None => Cow::Borrowed(&s[start..i]),
+            None => Cow::Borrowed(&bytes[start..i]),
         };
         out.push(Arg {
-            text,
+            bytes: tok,
             range,
             verbatim: !escaped_or_quoted,
         });
@@ -581,35 +677,38 @@ fn emit_list(
     arg: &Arg<'_>,
     budget: &mut u64,
 ) -> Result<(), ExtractError> {
-    let raw = arg.text.as_ref();
+    let raw = arg.bytes.as_ref();
     if raw.is_empty() {
         return d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, None);
     }
     let role = kind.role();
-    let first = raw.as_bytes()[0];
+    let first = raw[0];
     match first {
         b'-' => {
             // `-list` removes algorithms from the build default (`kex-names.c:266-273`).
             // Never emit removed algorithms as used; record the list as config-indirection
             // because the remaining set depends on the build's default list.
             if raw.len() == 1 {
-                return d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, Some(raw));
+                return d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, arg.as_str());
             }
-            d.member_in_role(
-                sink,
-                &arg.range,
-                role,
-                UnresolvedReason::ConfigIndirection,
-                raw,
-                None,
-                None,
-            )
+            match arg.as_str() {
+                Some(s) => d.member_in_role(
+                    sink,
+                    &arg.range,
+                    role,
+                    UnresolvedReason::ConfigIndirection,
+                    s,
+                    None,
+                    None,
+                ),
+                None => d.listed(sink, &arg.range, UnresolvedReason::ConfigIndirection, None),
+            }
         }
         b'+' => {
             // `+list` appends to the build default (`kex-names.c:258-265`):
             // defaults precede every named item, so named items have unresolved positions.
             if raw.len() == 1 {
-                return d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, Some(raw));
+                return d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, arg.as_str());
             }
             let prefix_range = arg.inner(&(0..1));
             d.member_in_role(
@@ -628,7 +727,7 @@ fn emit_list(
             // `^list` prepends to the build default (`kex-names.c:274-281`):
             // named items come first at known positions, followed by build defaults.
             if raw.len() == 1 {
-                return d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, Some(raw));
+                return d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, arg.as_str());
             }
             let next_pos = emit_elements(sink, d, kind, arg, 1, Some(0), budget)?;
             let prefix_range = arg.inner(&(0..1));
@@ -645,14 +744,14 @@ fn emit_list(
         _ => {
             let emitted = emit_elements(sink, d, kind, arg, 0, Some(0), budget)?;
             if emitted == Some(0) {
-                d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, Some(raw))?;
+                d.listed(sink, &arg.range, UnresolvedReason::UnsupportedSyntax, arg.as_str())?;
             }
             Ok(())
         }
     }
 }
 
-/// Emits each comma-separated element in `arg.text[start..]`.
+/// Emits each comma-separated element in `arg.bytes[start..]`.
 /// Returns the last assigned position (or `None` once positions become unknown).
 fn emit_elements(
     sink: &mut FactSink<'_>,
@@ -663,10 +762,9 @@ fn emit_elements(
     mut place: Option<u64>,
     budget: &mut u64,
 ) -> Result<Option<u64>, ExtractError> {
-    let raw = arg.text.as_ref();
-    let bytes = raw.as_bytes();
+    let bytes = arg.bytes.as_ref();
     let role = kind.role();
-    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut seen: BTreeSet<&[u8]> = BTreeSet::new();
     let mut seg_start = start;
     let mut any = false;
 
@@ -674,20 +772,25 @@ fn emit_elements(
         if i < bytes.len() && bytes[i] != b',' {
             continue;
         }
-        let elem = &raw[seg_start..i];
+        let elem_bytes = &bytes[seg_start..i];
         let elem_range = arg.inner(&(seg_start..i));
         seg_start = i + 1;
-        if elem.is_empty() {
+        if elem_bytes.is_empty() {
             continue;
         }
         spend(budget)?;
         // OpenSSH deduplicates case-sensitively (`kex_names_cat`, `kex-names.c:219-221`).
-        if !seen.insert(elem) {
+        if !seen.insert(elem_bytes) {
             continue;
         }
         any = true;
         let pos = place.map(|p| p.saturating_add(1));
         place = pos;
+
+        let Ok(elem) = std::str::from_utf8(elem_bytes) else {
+            d.listed(sink, &elem_range, UnresolvedReason::UnsupportedSyntax, None)?;
+            continue;
+        };
 
         // Negated entries are invalid in explicit / `+` / `^` lists (`kex-names.c:298`).
         if elem.starts_with('!') {
@@ -934,35 +1037,55 @@ mod tests {
     }
 
     #[test]
-    fn split_keyword_handles_whitespace_and_single_equals() {
-        assert_eq!(split_keyword("Ciphers aes256-ctr", 0), Some(("Ciphers", 0..7, 8)));
-        assert_eq!(split_keyword("Ciphers=aes256-ctr", 10), Some(("Ciphers", 10..17, 18)));
-        assert_eq!(split_keyword("Ciphers = aes256-ctr", 0), Some(("Ciphers", 0..7, 10)));
-        assert_eq!(split_keyword("Ciphers==aes256-ctr", 0), Some(("Ciphers", 0..7, 8)));
-        assert_eq!(split_keyword("Ciphers", 0), Some(("Ciphers", 0..7, 7)));
+    fn split_keyword_handles_whitespace_equals_and_quotes() {
+        fn p(name: &[u8], range: Range<usize>, rest: usize) -> Keyword<'_> {
+            Keyword::Parsed {
+                name: Cow::Borrowed(name),
+                range,
+                rest,
+            }
+        }
+        assert_eq!(split_keyword(b"Ciphers aes256-ctr", 0), p(b"Ciphers", 0..7, 8));
+        assert_eq!(split_keyword(b"Ciphers=aes256-ctr", 10), p(b"Ciphers", 10..17, 18));
+        assert_eq!(split_keyword(b"Ciphers = aes256-ctr", 0), p(b"Ciphers", 0..7, 10));
+        assert_eq!(split_keyword(b"Ciphers==aes256-ctr", 0), p(b"Ciphers", 0..7, 8));
+        assert_eq!(split_keyword(b"Ciphers", 0), p(b"Ciphers", 0..7, 7));
+        assert_eq!(split_keyword(b"\"Ciphers\" 3des-cbc", 0), p(b"Ciphers", 0..9, 10));
+        assert_eq!(split_keyword(b"\"Ciphers\"=3des-cbc", 0), p(b"Ciphers", 0..9, 9));
+        assert_eq!(
+            split_keyword(b"Ci\"phers\" 3des-cbc", 0),
+            Keyword::Parsed {
+                name: Cow::Owned(b"Ciphers".to_vec()),
+                range: 0..9,
+                rest: 10,
+            }
+        );
+        assert_eq!(split_keyword(b"\"\" 3des-cbc", 0), Keyword::Unreadable);
+        assert_eq!(split_keyword(b"\"Ciphers 3des-cbc", 0), Keyword::Unreadable);
+        assert_eq!(split_keyword(b"=3des-cbc", 0), Keyword::Unreadable);
     }
 
     #[test]
     fn argv_split_handles_quotes_escapes_and_inline_comments() {
-        let a = argv_split("\"aes256-gcm@openssh.com,aes256-ctr\" # comment", 10).unwrap();
+        let a = argv_split(b"\"aes256-gcm@openssh.com,aes256-ctr\" # comment", 10).unwrap();
         assert_eq!(a.len(), 1);
-        assert_eq!(a[0].text, "aes256-gcm@openssh.com,aes256-ctr");
+        assert_eq!(a[0].as_str(), Some("aes256-gcm@openssh.com,aes256-ctr"));
         assert_eq!(a[0].range, 10..45);
         assert!(!a[0].verbatim);
 
-        let b = argv_split("foo\\ bar 'baz\\'qux' # ignored", 0).unwrap();
+        let b = argv_split(b"foo\\ bar 'baz\\'qux' # ignored", 0).unwrap();
         assert_eq!(b.len(), 2);
-        assert_eq!(b[0].text, "foo bar");
-        assert_eq!(b[1].text, "baz'qux");
+        assert_eq!(b[0].as_str(), Some("foo bar"));
+        assert_eq!(b[1].as_str(), Some("baz'qux"));
 
         // `#` inside a token is not a comment (`misc.c:2183`).
-        let c = argv_split("foo#bar # real comment", 0).unwrap();
+        let c = argv_split(b"foo#bar # real comment", 0).unwrap();
         assert_eq!(c.len(), 1);
-        assert_eq!(c[0].text, "foo#bar");
+        assert_eq!(c[0].as_str(), Some("foo#bar"));
         assert!(c[0].verbatim);
 
         assert!(matches!(
-            argv_split("\"unclosed", 5),
+            argv_split(b"\"unclosed", 5),
             Err(ExtractError::Malformed { at: 5 })
         ));
     }

@@ -101,7 +101,7 @@ node ferrolith-workbench/tools/census-config-b02b.mjs <tree> <file> --target-rep
 node ferrolith-workbench/tools/census-config-b02c.mjs <tree> <file>
 ```
 
-**Mutation runs:** 97 of 97 mutants caught for nginx/Apache/HAProxy (`mutate-config-b.mjs`); 5 of 5 caught for generic `ecdh` groups (`mutate-a50.mjs`); 6 of 6 caught for RFC 9150 integrity-only TLS 1.3 suites (`mutate-a61.mjs`); 30 of 30 caught for `config-openssl` and `sigalgs` (`mutate-config-b02b.mjs`); 20 of 20 caught for `config-ssh` (`mutate-config-b02c.mjs`).
+**Mutation runs:** 97 of 97 mutants caught for nginx/Apache/HAProxy (`mutate-config-b.mjs`); 5 of 5 caught for generic `ecdh` groups (`mutate-a50.mjs`); 6 of 6 caught for RFC 9150 integrity-only TLS 1.3 suites (`mutate-a61.mjs`); 30 of 30 caught for `config-openssl` and `sigalgs` (`mutate-config-b02b.mjs`); 25 of 25 caught for `config-ssh` (`mutate-config-b02c.mjs`).
 
 ## Not verified
 
@@ -114,5 +114,7 @@ node ferrolith-workbench/tools/census-config-b02c.mjs <tree> <file>
 ## Not read yet
 
 - strongSwan (B-02d), RFC 10042 SSH hybrid registry ids (B-02f).
-- `SignatureAlgorithms` in nginx `ssl_conf_command` / Apache `SSLOpenSSLConfCmd` (currently listed under `config-nginx`/`config-apache` v2; parsed into facts in `config-openssl`).
+- Template variants of OpenSSH config files such as `sshd_config.j2` and `sshd_config.erb`.
+- Non-upstream vendor SSH keywords such as `GSSAPIKexAlgorithms` (Debian/Ubuntu `debian/patches/gssapi.patch`, RFC 4462; listed as `unsupported-syntax`).
+- `SignatureAlgorithms` in nginx `ssl_conf_command` / Apache `SSLOpenSSLConfCmd` (currently listed under `config-nginx`/`config-apache`; parsed into facts in `config-openssl`).
 - Which settings win: a server block overriding `http`, `ssl_prefer_server_ciphers`, Apache's per-directory `SSLCipherSuite`. Every occurrence is a fact at its place; the linking stage decides.

@@ -1,0 +1,11 @@
+# Listed, never guessed: a parameter, a template with a substitution, a name
+# outside the registry, a key that decides (`sign(null)`, a digest-only
+# `createSign`, `diffieHellman`).
+facts = [
+  { line = 3, symbol = "createHash", confidence = "unresolved", reason = "dynamic-value", role = "hash", provider = "node:crypto" },
+  { line = 4, symbol = "createCipheriv", confidence = "unresolved", reason = "dynamic-value", role = "symmetric-encryption", provider = "node:crypto" },
+  { line = 5, symbol = "createHash", confidence = "unresolved", reason = "unsupported-syntax", role = "hash", name = "whirlpool", provider = "node:crypto" },
+  { line = 6, symbol = "sign", confidence = "unresolved", reason = "dynamic-value", role = "digital-signature", provider = "node:crypto" },
+  { line = 7, symbol = "createSign", confidence = "unresolved", reason = "dynamic-value", role = "digital-signature", name = "sha256", hash = "sha-256", provider = "node:crypto" },
+  { line = 8, symbol = "diffieHellman", confidence = "unresolved", reason = "dynamic-value", role = "key-establishment", provider = "node:crypto" },
+]

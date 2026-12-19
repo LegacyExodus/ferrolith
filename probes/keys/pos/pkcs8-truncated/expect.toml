@@ -1,0 +1,3 @@
+# A PKCS #8 block cut to its first lines: no fact, listed malformed at its BEGIN line.
+malformed = 0
+facts = []
