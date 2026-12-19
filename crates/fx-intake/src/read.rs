@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn text_that_starts_like_short_der_stays_text() {
         // '1' is 0x31: the length of a 51-byte file, but a digit follows.
-        assert!(is_text("01".repeat(26)[..51].as_bytes()));
+        assert!(is_text(&"01".repeat(26).as_bytes()[..51]));
         // A control character, in a file of another length.
         assert!(is_text(b"01\x02 a note, and more of it"));
         assert!(is_text(b"0"));
