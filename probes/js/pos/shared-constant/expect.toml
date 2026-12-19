@@ -1,0 +1,6 @@
+# One constant object passed to two calls: a fact at each call's argument
+# (the use site), never two facts on the declaration's span.
+facts = [
+  { line = 3, symbol = "subtle.sign", confidence = "proven", algorithm = "hmac", role = "mac", name = "HMAC", hash = "sha-256", provider = "webcrypto" },
+  { line = 4, symbol = "subtle.sign", confidence = "proven", algorithm = "hmac", role = "mac", name = "HMAC", hash = "sha-256", provider = "webcrypto" },
+]

@@ -55,7 +55,8 @@ proptest! {
     fn skip_records_match_the_schema(seed in any::<u64>()) {
         let mut rng = Rng::new(seed);
         let reason = *rng.pick(SkipReason::ALL);
-        let extractor = (reason.outcome() == Outcome::Partial).then(|| ExtractorId::new("x509").expect("id"));
+        let by_extractor = reason.outcome() == Outcome::Partial || reason == SkipReason::ParserFallback;
+        let extractor = by_extractor.then(|| ExtractorId::new("x509").expect("id"));
         let path = rng.pick(&["src/a.ts", "café/�.pem", "a b/c
 d"]).to_string();
         let record = SkipRecord::new(path, reason, extractor).map_err(|e| TestCaseError::fail(e.to_string()))?;
@@ -296,7 +297,8 @@ fn bad_facts_are_refused_by_both_the_schema_and_fx_core() {
 
 /// Each skip reason has one outcome, and only fx-core knows which (the
 /// schema cannot). Pinned for every reason, so none moves between skipped,
-/// partial and scanned unnoticed; `unsupported-encoding` is new in 1.2.
+/// partial and scanned unnoticed; `unsupported-encoding` is new in 1.2,
+/// `parser-fallback` in 1.4.
 #[test]
 fn every_skip_reason_has_its_outcome() {
     use Outcome::{Partial, Scanned, Skipped};
@@ -315,6 +317,7 @@ fn every_skip_reason_has_its_outcome() {
         ("malformed", Partial),
         ("contract-violation", Partial),
         ("unsupported-encoding", Skipped),
+        ("parser-fallback", Scanned),
     ];
     let got: Vec<(&str, Outcome)> = SkipReason::ALL.iter().map(|r| (r.as_str(), r.outcome())).collect();
     assert_eq!(got, want);
@@ -914,6 +917,10 @@ fn bad_skip_records_are_refused() {
             v["outcome"] = json!("scanned")
         }),
         ("extractor on a skipped record", |v| v["extractor"] = json!("x509")),
+        ("parser-fallback naming no extractor", |v| {
+            v["reason"] = json!("parser-fallback");
+            v["outcome"] = json!("scanned");
+        }),
     ];
     for (name, mutate) in only_rust {
         let mut bad = good.clone();
@@ -923,6 +930,9 @@ fn bad_skip_records_are_refused() {
             "fx-core accepted: {name}"
         );
     }
+    // A fallback names the extractor that fell back (B-07).
+    let id = ExtractorId::new("lang-js").expect("id");
+    assert!(SkipRecord::new("a.js", SkipReason::ParserFallback, Some(id)).is_ok());
 }
 
 /// Every version this build reads: each minor of its own major, up to its own.

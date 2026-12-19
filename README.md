@@ -34,7 +34,8 @@ Last updated 2026-12-13. Every PR that changes what the engine can do, or where 
 | Certificates in PEM and DER: one `certificate` fact each and one `crypto-use` per algorithm (B-01a) | `fx-x509` | Yes | Yes: a recall census against Node and OpenSSL (1,599 of 1,602 certificates agree, 0 disagreements), and 2,416 certificates in the 26-repository corpus, where an OpenSSL check agrees with all 3,178 verdicts it can judge ([fx-x509 README](crates/fx-x509/README.md#measurements)) |
 | Keys (SPKI, PKCS #1, PKCS #8 and encrypted PKCS #8, SEC 1, OpenSSL DSA, OpenSSH), certification requests, and ML-DSA and ML-KEM private-key encodings (B-01b) | `fx-x509` (`x509-key`) | Yes | Yes: 50 probes, and 3,916 keys and requests in the 26-repository corpus, where OpenSSL 3.5.9 and `ssh-keygen` agree with all 3,729 they can compare, 0 disagreements ([fx-x509 README](crates/fx-x509/README.md#keys-and-requests-x509-key)) |
 | The `fx` command: `scan` with a manifest, report and inputs digests and a policy exit code; `verify`, `explain`, `rules`, `packs`, `schema`; JSON output for agents | `fx-cli` | Yes | Yes: a local run on Node.js's 57,248 files, 5.4 s warm at 16 threads (twice the time before A-57; A-62), the same report digest on three runs ([fx-cli README](crates/fx-cli/README.md)) |
-| CBOM and SARIF; MCP; JS/TS code | — | Not built (A-09, A-14, B-07) | No |
+| JS/TS source: `node:crypto` and WebCrypto calls, on oxc behind the ADR-0012 guard with a tree-sitter fallback (B-07, beta) | `fx-lang-js` | Yes | Partly: 14 probes, a 56-shape hostile suite on Windows, Node.js scanned with 0 contract violations; findings not yet checked by hand ([fx-lang-js README](crates/fx-lang-js/README.md)) |
+| MCP | — | Not built (A-14) | No |
 
 **The road from here:**
 1. **A-39:** intake classes test-fixture folders as tests (Q-E36), so the production count means production.

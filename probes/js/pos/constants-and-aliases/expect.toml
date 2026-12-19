@@ -1,0 +1,7 @@
+# A `const` value and `const` aliases of the module and of a function are
+# followed; a global (`CIPHER`) and a binding written again (`mode`) are not.
+facts = [
+  { line = 5, symbol = "createHash", confidence = "proven", algorithm = "sha-1", role = "hash", name = "sha1", provider = "node:crypto" },
+  { line = 6, symbol = "createCipheriv", confidence = "unresolved", reason = "dynamic-value", role = "symmetric-encryption", provider = "node:crypto" },
+  { line = 9, symbol = "createCipheriv", confidence = "unresolved", reason = "dynamic-value", role = "symmetric-encryption", provider = "node:crypto" },
+]
