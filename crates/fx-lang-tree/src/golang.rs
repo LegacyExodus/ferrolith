@@ -97,9 +97,11 @@ fn parse(parser: &mut Parser, src: &str) -> Tree {
         return tree;
     }
     let mut text = String::with_capacity(src.len());
+    // Steps to find where types end: brackets in brackets stay linear.
+    let mut steps = src.len().saturating_mul(4);
     for part in src.split_inclusive("new(") {
         match part.strip_suffix("new(") {
-            Some(before) if takes_value(src.get(text.len() + part.len()..).unwrap_or("")) => {
+            Some(before) if takes_value(src.get(text.len() + part.len()..).unwrap_or(""), &mut steps) => {
                 text.push_str(before);
                 text.push_str("neW(");
             }
@@ -110,18 +112,71 @@ fn parse(parser: &mut Parser, src: &str) -> Tree {
     if again.root_node().has_error() { tree } else { again }
 }
 
-/// Whether `new(` before `rest` is given a value. `T`, `pkg.T` and `*p` may be
-/// either: the grammar takes `T` as a value too, and `*p` as a type.
-fn takes_value(rest: &str) -> bool {
+/// Whether `new(` before `rest` is given a value, such as `[]byte("a")` or
+/// `*p + 1`, and not a type. `T` and `pkg.T` may be either: the grammar takes
+/// them as values too.
+fn takes_value(rest: &str, steps: &mut usize) -> bool {
+    let composite = ["[", "*", "map[", "chan", "<-", "func", "struct", "interface", "("];
     let rest = rest.trim_start();
-    let composite = ["[", "*", "map[", "chan ", "<-chan ", "func(", "struct", "interface"];
     if !composite.iter().any(|t| rest.starts_with(t)) {
         return true;
     }
-    // `[]string{"a"}`, and not `[]string` or `[]struct{}`.
-    rest.split_once(['{', ')']).is_some_and(|(head, _)| {
-        rest[head.len()..].starts_with('{') && !["struct", "interface"].iter().any(|w| head.trim_end().ends_with(w))
-    })
+    after_type(rest, steps).is_none_or(|after| !after.trim_start().starts_with([')', ',']))
+}
+
+/// What follows the type `s` starts with, or `None` when it starts with none.
+/// In a loop: a type in a type is always the last part of it, or in brackets.
+fn after_type<'s>(mut s: &'s str, steps: &mut usize) -> Option<&'s str> {
+    loop {
+        s = s.trim_start();
+        let word = s.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(s.len());
+        let (name, rest) = s.split_at(word);
+        s = match name {
+            "" if s.starts_with('*') => &s[1..],
+            "" if s.starts_with("<-") => &s[2..],
+            // `[]T`, `[4]T`; `(T)`.
+            "" if s.starts_with('[') => after_brackets(s, steps)?,
+            "" if s.starts_with('(') => return after_brackets(s, steps),
+            "" => return None,
+            "map" => after_brackets(rest, steps)?,
+            "chan" => rest.trim_start().strip_prefix("<-").unwrap_or(rest),
+            "struct" | "interface" => return after_brackets(rest, steps),
+            "func" => {
+                let after = after_brackets(rest, steps)?;
+                // Its result, if it has one.
+                match after.trim_start().chars().next() {
+                    Some(c) if c.is_alphabetic() || matches!(c, '_' | '*' | '[' | '(' | '<') => after,
+                    Some(_) | None => return Some(after),
+                }
+            }
+            // `pkg.T`, `T[int]`.
+            _ if rest.starts_with('.') => &rest[1..],
+            _ if rest.starts_with('[') => return after_brackets(rest, steps),
+            _ => return Some(rest),
+        };
+    }
+}
+
+/// What follows the pair of brackets `s` starts with. Brackets in a struct's
+/// tags and comments count too: then the file is read as if not rewritten.
+fn after_brackets<'s>(s: &'s str, steps: &mut usize) -> Option<&'s str> {
+    let s = s.trim_start();
+    let mut open = 0usize;
+    for (i, b) in s.bytes().enumerate() {
+        *steps = steps.checked_sub(1)?;
+        match b {
+            b'(' | b'[' | b'{' => open += 1,
+            b')' | b']' | b'}' => {
+                open = open.checked_sub(1)?;
+                if open == 0 {
+                    return s.get(i + 1..);
+                }
+            }
+            _ if open == 0 => return None,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// What a declaration binds a name to.
@@ -234,8 +289,10 @@ struct List<'t> {
     of: Node<'t>,
     element: Node<'t>,
     scope: usize,
-    /// It is the value of the field that takes such a list.
-    set: bool,
+    /// The field it is the value of, if one named as `tls.Config`'s, and the
+    /// literal that field is in.
+    key: Option<&'t str>,
+    of_field: Option<Node<'t>>,
 }
 
 struct File<'t> {
@@ -608,7 +665,8 @@ impl<'t> File<'t> {
                 if !matches!(element.kind(), "qualified_type" | "type_identifier") {
                     return;
                 }
-                // `CurvePreferences: []tls.CurveID{…}`: an element of its own.
+                // `CurvePreferences: []tls.CurveID{…}`: an element of its own,
+                // then the body of the literal, then the literal.
                 let key = nth_above(above, 1)
                     .filter(|n| n.kind() == "keyed_element")
                     .and_then(|n| n.child_by_field_name("key"))
@@ -618,7 +676,8 @@ impl<'t> File<'t> {
                     of,
                     element,
                     scope,
-                    set: matches!(key, "CurvePreferences" | "CipherSuites"),
+                    key: Some(key).filter(|k| matches!(*k, "CurvePreferences" | "CipherSuites")),
+                    of_field: nth_above(above, 3).filter(|n| n.kind() == "composite_literal"),
                 });
             }
             _ => {}
@@ -932,11 +991,13 @@ impl<'t> File<'t> {
             What::Mode(mode) => vec![self.mode(mode, self.argument(node, 0), scope, &call)],
             What::Xts => vec![self.xts(self.argument(node, 0), scope, &call)],
             What::Blake(id, key) => {
-                let role = match self.argument(node, key) {
-                    Ok(n) if inner(n).kind() == "nil" => Role::Hash,
-                    Ok(_) | Err(_) => Role::Mac,
+                let mut x = start(Some(id), None, &path, &call);
+                x.role = match self.argument(node, key).and_then(|n| self.is_empty(n, scope)) {
+                    Ok((true, sure)) => known(Role::Hash, Via::Import, self.within(&call, sure)),
+                    Ok((false, sure)) => known(Role::Mac, Via::Import, self.within(&call, sure)),
+                    Err(why) => Resolved::unknown(why),
                 };
-                vec![start(Some(id), Some(role), &path, &call)]
+                vec![x]
             }
             What::Ecdsa(at) => vec![on_curve("ecdsa", Role::DigitalSignature, &curve(at), &path, &call)],
             What::EcKey(at) => either(&curve(at), &path, &call),
@@ -972,8 +1033,8 @@ impl<'t> File<'t> {
         let options = p
             .options
             .and_then(|at| self.argument(node, at).ok())
-            .and_then(|n| self.follow(pointed(n), scope).ok())
-            .map(|(n, s, ..)| (pointed(n), s))
+            .and_then(|n| self.follow(self.pointed(n, scope), scope).ok())
+            .map(|(n, s, ..)| (self.pointed(n, s), s))
             .filter(|(n, _)| n.kind() == "composite_literal");
         if let Some((n, _)) = options {
             self.part.borrow_mut().insert(n.id());
@@ -987,7 +1048,7 @@ impl<'t> File<'t> {
                     .and_then(|v| self.digest(v, s)),
                 None => Err(UnresolvedReason::DynamicValue),
             }),
-            HashOf::Nothing | HashOf::Fixed(_) => None,
+            HashOf::Nothing | HashOf::Fixed(_) | HashOf::Other => None,
         };
         if let Some(d) = digest {
             self.hash(&mut x, d, call);
@@ -1012,6 +1073,47 @@ impl<'t> File<'t> {
             }
             Ok(Digest { id: None, .. }) => unknown(&mut x.params, "hash", UnresolvedReason::UnsupportedSyntax),
             Err(why) => unknown(&mut x.params, "hash", why),
+        }
+    }
+
+    /// Whether a slice of bytes is empty, and whether that is sure: `nil`,
+    /// `[]byte{}`, `[]byte("key")`, or a variable that holds one.
+    fn is_empty(&self, n: Node<'t>, scope: usize) -> Result<(bool, bool), UnresolvedReason> {
+        let (n, scope, sure, _) = self.follow(n, scope)?;
+        let dynamic = UnresolvedReason::DynamicValue;
+        match n.kind() {
+            "nil" => Ok((true, sure)),
+            "composite_literal" => {
+                let body = n.child_by_field_name("body").ok_or(dynamic)?;
+                let mut c = body.walk();
+                let empty = body.named_children(&mut c).all(|x| x.kind() == "comment");
+                Ok((empty, sure))
+            }
+            "type_conversion_expression" => {
+                let (n, s, certain, _) = self.follow(n.child_by_field_name("operand").ok_or(dynamic)?, scope)?;
+                if n.kind() == "nil" {
+                    return Ok((true, sure && certain));
+                }
+                let text = self.string(n, s)?;
+                Ok((text.value.is_empty(), sure && certain && text.sure))
+            }
+            _ => Err(self.no_value(n, scope)),
+        }
+    }
+
+    /// `&x`, or Go 1.26's `new(x)`: the expression pointed to.
+    fn pointed(&self, n: Node<'t>, scope: usize) -> Node<'t> {
+        let n = inner(n);
+        if is_address(n) {
+            return n.child_by_field_name("operand").map_or(n, inner);
+        }
+        let is_new = n.kind() == "call_expression"
+            && function(n).is_some_and(|f| {
+                f.kind() == "identifier" && self.text(f) == "new" && matches!(self.meaning(f, scope), Meaning::Missing)
+            });
+        match self.argument(n, 0) {
+            Ok(x) if is_new => inner(x),
+            Ok(_) | Err(_) => n,
         }
     }
 
@@ -1215,6 +1317,23 @@ impl<'t> File<'t> {
         push(sink, &call, x)
     }
 
+    /// Whether the literal `of` is a `tls.Config`: a field of that name in
+    /// another type may be passed on, or not.
+    fn is_config(&self, of: Option<Node<'t>>, scope: usize) -> bool {
+        of.and_then(|l| self.type_path(l.child_by_field_name("type")?, scope))
+            .is_some_and(|p| p.text == "crypto/tls.Config")
+    }
+
+    /// The symbol of a list: the field of `tls.Config` it is for, the field of
+    /// another type, or what it holds.
+    fn list_symbol(&self, l: &List<'t>, set: bool, held: &str) -> String {
+        match l.key {
+            Some(key) if set => format!("crypto/tls.Config.{key}"),
+            Some(key) => key.to_owned(),
+            None => held.to_owned(),
+        }
+    }
+
     fn version_limit(&self, sink: &mut FactSink<'_>, limit: &VersionLimit<'t>) -> Result<(), ExtractError> {
         let Some(path) = self.path(limit.value, limit.scope, MAX_DEPTH) else {
             return Ok(());
@@ -1222,11 +1341,7 @@ impl<'t> File<'t> {
         let Some(version) = goapi::tls_version(&path.text) else {
             return Ok(());
         };
-        // A field of another type passes it on, or not.
-        let config = limit
-            .of
-            .and_then(|l| self.type_path(l.child_by_field_name("type")?, limit.scope))
-            .is_some_and(|p| p.text == "crypto/tls.Config");
+        let config = self.is_config(limit.of, limit.scope);
         let at = tail(inner(limit.value));
         let mut call = self.call_of(&path, at.clone());
         call.confidence = self.rate(path.sure && config);
@@ -1274,8 +1389,9 @@ impl<'t> File<'t> {
         };
         let at = l.of.byte_range();
         let mut call = self.call_of(first, at.clone());
-        call.confidence = self.rate(l.set && whole && suites.iter().all(|p| p.sure));
-        "crypto/tls.Config.CipherSuites".clone_into(&mut call.symbol);
+        let set = l.key.is_some() && self.is_config(l.of_field, l.scope);
+        call.confidence = self.rate(set && whole && suites.iter().all(|p| p.sure));
+        call.symbol = self.list_symbol(l, set, &first.text);
         let names: Vec<_> = suites
             .iter()
             .filter_map(|p| p.text.strip_prefix("crypto/tls."))
@@ -1291,15 +1407,18 @@ impl<'t> File<'t> {
         path: Option<Path>,
     ) -> Result<(), ExtractError> {
         let id = path.as_ref().and_then(|p| goapi::tls_group(&p.text));
+        let set = l.key.is_some() && self.is_config(l.of_field, l.scope);
+        let held = path.as_ref().map_or("crypto/tls.CurveID", |p| &p.text);
+        let symbol = self.list_symbol(l, set, held);
         let call = Call {
             language: "go",
             // What the groups of one list have in common.
             list: Some(l.of.byte_range()),
-            confidence: self.rate(l.set && path.as_ref().is_none_or(|p| p.sure)),
+            confidence: self.rate(set && path.as_ref().is_none_or(|p| p.sure)),
             import: path.map(|p| p.import),
             at: tail(e),
             provider: goapi::provider("crypto/tls"),
-            symbol: "crypto/tls.Config.CurvePreferences".to_owned(),
+            symbol,
         };
         let role = known(Role::KeyEstablishment, Via::Import, call.confidence);
         let mut x = unresolved(UnresolvedReason::DynamicValue, role, call.at.clone());
@@ -1333,8 +1452,11 @@ fn described(p: &Plain, path: &Path, call: &Call) -> Found {
     let mut x = start(p.id, p.role, path, call);
     let hash = match p.hash {
         HashOf::Fixed(h) => Some(h),
-        HashOf::Nothing | HashOf::Given(_) | HashOf::Options => None,
+        HashOf::Nothing | HashOf::Given(_) | HashOf::Options | HashOf::Other => None,
     };
+    if matches!(p.hash, HashOf::Other) {
+        unknown(&mut x.params, "hash", UnresolvedReason::UnsupportedSyntax);
+    }
     for (key, value) in [("mode", p.mode), ("padding", p.padding), ("hash", hash)] {
         if let Some(v) = value {
             text_param(&mut x.params, key, v, path.via(), call.confidence);
@@ -1460,15 +1582,6 @@ fn is_address(n: Node<'_>) -> bool {
     n.kind() == "unary_expression" && n.child(0).is_some_and(|o| o.kind() == "&")
 }
 
-/// `&x`: the expression pointed to.
-fn pointed(n: Node<'_>) -> Node<'_> {
-    let n = inner(n);
-    match n.child_by_field_name("operand") {
-        Some(x) if is_address(n) => inner(x),
-        _ => n,
-    }
-}
-
 /// The expression of an element of a literal.
 fn element(n: Node<'_>) -> Node<'_> {
     if n.kind() != "literal_element" {
@@ -1500,5 +1613,19 @@ fn tail(n: Node<'_>) -> Range<usize> {
     match n.child_by_field_name("field") {
         Some(f) if long(n) => f.byte_range(),
         _ => n.byte_range(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::takes_value;
+
+    #[test]
+    fn the_search_for_the_end_of_a_type_is_bounded() {
+        let takes = |rest, mut steps| takes_value(rest, &mut steps);
+        assert!(!takes("[1 << 3]int)", 8));
+        // Out of steps: taken for a value, and the file is read as written.
+        assert!(takes("[1 << 3]int)", 7));
+        assert!(takes("[1 << 3", 100));
     }
 }

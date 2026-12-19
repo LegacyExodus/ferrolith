@@ -1,0 +1,21 @@
+# Go 1.26's new(value): every kind of value, beside types, must leave the file
+# whole. Its options are the call's, as with &. BLAKE2 is a MAC with a key and
+# a hash without one; a key from elsewhere leaves the role open. MD2 has no id
+# and is not passed over.
+facts = [
+  { line = 20, symbol = "crypto/md5.New", confidence = "proven", algorithm = "md5", role = "hash", name = "md5.New", provider = "go-crypto" },
+  { line = 33, symbol = "crypto/sha256.New", confidence = "proven", algorithm = "sha-256", role = "hash", name = "sha256.New", provider = "go-crypto" },
+  { line = 37, symbol = "crypto/rsa.DecryptOAEP", confidence = "proven", algorithm = "rsa", role = "asymmetric-encryption", hash = "sha-256", name = "rsa.DecryptOAEP", padding = "oaep", provider = "go-crypto" },
+  { line = 38, symbol = "crypto/rsa.SignPSS", confidence = "proven", algorithm = "rsa", role = "digital-signature", hash = "sha-256", name = "rsa.SignPSS", padding = "pss", provider = "go-crypto" },
+  { line = 39, symbol = "crypto/rsa.OAEPOptions", confidence = "proven", algorithm = "rsa", role = "asymmetric-encryption", hash = "sha-384", name = "rsa.OAEPOptions", padding = "oaep", provider = "go-crypto" },
+  { line = 43, symbol = "golang.org/x/crypto/blake2b.New256", confidence = "proven", algorithm = "blake2b", role = "hash", name = "blake2b.New256", provider = "go-x-crypto" },
+  { line = 44, symbol = "golang.org/x/crypto/blake2b.New256", confidence = "proven", algorithm = "blake2b", role = "hash", name = "blake2b.New256", provider = "go-x-crypto" },
+  { line = 45, symbol = "golang.org/x/crypto/blake2b.New256", confidence = "proven", algorithm = "blake2b", role = "hash", name = "blake2b.New256", provider = "go-x-crypto" },
+  { line = 46, symbol = "golang.org/x/crypto/blake2b.New512", confidence = "proven", algorithm = "blake2b", role = "mac", name = "blake2b.New512", provider = "go-x-crypto" },
+  { line = 47, symbol = "golang.org/x/crypto/blake2b.New512", confidence = "proven", algorithm = "blake2b", role = "mac", name = "blake2b.New512", provider = "go-x-crypto" },
+  { line = 48, symbol = "golang.org/x/crypto/blake2b.New384", confidence = "proven", algorithm = "blake2b", name = "blake2b.New384", provider = "go-x-crypto" },
+  { line = 50, symbol = "golang.org/x/crypto/blake2b.New256", confidence = "proven", algorithm = "blake2b", role = "hash", name = "blake2b.New256", provider = "go-x-crypto" },
+  { line = 51, symbol = "golang.org/x/crypto/blake2s.New256", confidence = "proven", algorithm = "blake2s", name = "blake2s.New256", provider = "go-x-crypto" },
+  { line = 55, symbol = "crypto/x509.MD2WithRSA", confidence = "inferred", algorithm = "rsa", role = "digital-signature", name = "x509.MD2WithRSA", padding = "pkcs1-v1_5", unknown = ["hash"], provider = "go-crypto" },
+  { line = 56, symbol = "crypto/x509.MD5WithRSA", confidence = "inferred", algorithm = "rsa", role = "digital-signature", hash = "md5", name = "x509.MD5WithRSA", padding = "pkcs1-v1_5", provider = "go-crypto" },
+]

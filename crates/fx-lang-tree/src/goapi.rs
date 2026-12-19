@@ -18,6 +18,8 @@ pub(crate) enum HashOf {
     Given(usize),
     /// The `Hash` field of the call's options.
     Options,
+    /// Fixed by the name, and not in the registry.
+    Other,
 }
 
 /// An API that fixes its algorithm.
@@ -46,7 +48,7 @@ pub(crate) enum What {
     Mode(&'static str),
     /// `xts.NewCipher(aes.NewCipher, key)`: around a constructor.
     Xts,
-    /// BLAKE2: a hash, or a MAC when the key in this place is not `nil`.
+    /// BLAKE2: a hash, or a MAC when the key in this place is not empty.
     Blake(&'static str, usize),
     /// `ecdsa.GenerateKey(curve, rand)`.
     Ecdsa(usize),
@@ -298,7 +300,9 @@ fn extended(package: &str, name: &str) -> Option<What> {
         ("blake2b", "New256" | "New384" | "New512") => What::Blake("blake2b", 0),
         ("blake2b", "New" | "NewXOF") => What::Blake("blake2b", 1),
         ("blake2b", "Sum256" | "Sum384" | "Sum512") => is("blake2b", Some(Role::Hash)),
-        ("blake2s", "New128" | "New256") => What::Blake("blake2s", 0),
+        ("blake2s", "New256") => What::Blake("blake2s", 0),
+        // It refuses to go without a key.
+        ("blake2s", "New128") => is("blake2s", Some(Role::Mac)),
         ("blake2s", "NewXOF") => What::Blake("blake2s", 1),
         ("blake2s", "Sum256") => is("blake2s", Some(Role::Hash)),
         ("chacha20", "NewUnauthenticatedCipher") => is("chacha20", CIPHER),
@@ -470,7 +474,7 @@ fn certificate_signature(path: &str) -> Option<Plain> {
     Some(Plain {
         padding,
         // MD2 has no id.
-        hash: crypto_hash(hash).flatten().map_or(HashOf::Nothing, HashOf::Fixed),
+        hash: crypto_hash(hash).flatten().map_or(HashOf::Other, HashOf::Fixed),
         ..plain(Some(family), SIGN)
     })
 }
@@ -527,7 +531,8 @@ pub(crate) fn hpke(path: &str) -> Option<Plain> {
         "KEM_P521_HKDF_SHA512" => part(Some("ecdh-p521"), Role::KeyEstablishment),
         "KEM_X25519_HKDF_SHA256" => part(Some("x25519"), Role::KeyEstablishment),
         "KEM_X448_HKDF_SHA512" => part(Some("x448"), Role::KeyEstablishment),
-        "KEM_X25519_KYBER768_DRAFT00" | "KEM_XWING" => part(None, Role::KeyEstablishment),
+        "KEM_X25519_KYBER768_DRAFT00" => part(Some("x25519kyber768draft00"), Role::KeyEstablishment),
+        "KEM_XWING" => part(None, Role::KeyEstablishment),
         "KDF_HKDF_SHA256" | "KDF_HKDF_SHA384" | "KDF_HKDF_SHA512" => Plain {
             hash: match name {
                 "KDF_HKDF_SHA256" => HashOf::Fixed("sha-256"),
@@ -597,6 +602,7 @@ mod tests {
         }
         match p.hash {
             HashOf::Nothing => {}
+            HashOf::Other => out += ":?",
             HashOf::Fixed(id) => out += &format!(":{id}"),
             HashOf::Given(n) => out += &format!(":hash@{n}"),
             HashOf::Options => out += ":hash@options",
@@ -713,7 +719,7 @@ mod tests {
             argon2 Key=argon2i:kdf IDKey=argon2id:kdf
             bcrypt GenerateFromPassword,CompareHashAndPassword=bcrypt:kdf Cost=none
             blake2b New256,New384,New512=blake2b:key@0 New,NewXOF=blake2b:key@1 Sum256,Sum384,Sum512=blake2b:hash
-            blake2s New128,New256=blake2s:key@0 NewXOF=blake2s:key@1 Sum256=blake2s:hash
+            blake2s New128=blake2s:mac New256=blake2s:key@0 NewXOF=blake2s:key@1 Sum256=blake2s:hash
             blowfish NewCipher,NewSaltedCipher=block:blowfish
             cast5 NewCipher=block:-
             twofish NewCipher=block:-
@@ -783,7 +789,7 @@ mod tests {
             "
             hpke KEM_P256_HKDF_SHA256=ecdh-p256:agree KEM_P384_HKDF_SHA384=ecdh-p384:agree
             hpke KEM_P521_HKDF_SHA512=ecdh-p521:agree KEM_X25519_HKDF_SHA256=x25519:agree
-            hpke KEM_X448_HKDF_SHA512=x448:agree KEM_X25519_KYBER768_DRAFT00,KEM_XWING=-:agree
+            hpke KEM_X448_HKDF_SHA512=x448:agree KEM_X25519_KYBER768_DRAFT00=x25519kyber768draft00:agree KEM_XWING=-:agree
             hpke KDF_HKDF_SHA256=hkdf:kdf:sha-256 KDF_HKDF_SHA384=hkdf:kdf:sha-384 KDF_HKDF_SHA512=hkdf:kdf:sha-512
             hpke AEAD_AES128GCM=aes-128:cipher:gcm AEAD_AES256GCM=aes-256:cipher:gcm
             hpke AEAD_ChaCha20Poly1305=chacha20-poly1305:cipher
@@ -812,7 +818,7 @@ mod tests {
             "crypto/",
             "
             x509 SHA1WithRSA=rsa:sign:pkcs1-v1_5:sha-1 SHA256WithRSAPSS=rsa:sign:pss:sha-256
-            x509 MD2WithRSA=rsa:sign:pkcs1-v1_5 MD5WithRSA=rsa:sign:pkcs1-v1_5:md5 DSAWithSHA1=dsa:sign:sha-1
+            x509 MD2WithRSA=rsa:sign:pkcs1-v1_5:? MD5WithRSA=rsa:sign:pkcs1-v1_5:md5 DSAWithSHA1=dsa:sign:sha-1
             x509 DSAWithSHA256=dsa:sign:sha-256 ECDSAWithSHA512=ecdsa:sign:sha-512 PureEd25519=ed25519:sign
             x509 MLDSA44=ml-dsa-44:sign MLDSA65=ml-dsa-65:sign MLDSA87=ml-dsa-87:sign
             x509 UnknownSignatureAlgorithm,RSA,NewCertPool=none

@@ -1,0 +1,13 @@
+# A setting is tls.Config's, and proven, only inside a tls.Config. The same
+# field of another type may be passed on or not; a list in a variable is known
+# by what it holds.
+facts = [
+  { line = 13, symbol = "CurvePreferences", confidence = "inferred", algorithm = "x25519", role = "key-establishment", name = "tls.X25519", context = "tls", provider = "go-crypto" },
+  { line = 14, symbol = "CipherSuites", confidence = "inferred", setting = "cipher-selector", items = ["TLS_RSA_WITH_RC4_128_SHA"] },
+  { line = 15, symbol = "MinVersion", confidence = "inferred", setting = "min-version", versions = ["tls1.0"] },
+  { line = 19, symbol = "crypto/tls.Config.CurvePreferences", confidence = "proven", algorithm = "ecdh-p256", role = "key-establishment", name = "tls.CurveP256", context = "tls", provider = "go-crypto" },
+  { line = 20, symbol = "crypto/tls.Config.CipherSuites", confidence = "proven", setting = "cipher-selector", items = ["TLS_RSA_WITH_AES_128_CBC_SHA"] },
+  { line = 21, symbol = "crypto/tls.Config.MinVersion", confidence = "proven", setting = "min-version", versions = ["tls1.2"] },
+  { line = 25, symbol = "crypto/tls.Config.CurvePreferences", confidence = "proven", algorithm = "ecdh-p384", role = "key-establishment", name = "tls.CurveP384", context = "tls", provider = "go-crypto" },
+  { line = 28, symbol = "crypto/tls.CurveP521", confidence = "inferred", algorithm = "ecdh-p521", role = "key-establishment", name = "tls.CurveP521", context = "tls", provider = "go-crypto" },
+]

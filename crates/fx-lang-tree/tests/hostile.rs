@@ -308,6 +308,8 @@ const GO: &[Shape] = &[
             "}".repeat(n)
         ))
     }),
+    ("go-new-brackets", |n| func(&"_ = new([".repeat(n))),
+    ("go-new-types", |n| func(&format!("_ = new({}int)", "[]*".repeat(n)))),
     ("go-new", |n| func(&"_ = new(1)\n".repeat(n))),
     ("go-nested-new", |n| {
         func(&format!("_ = {}1{}", "new(".repeat(n), ")".repeat(n)))

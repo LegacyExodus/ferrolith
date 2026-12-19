@@ -8,7 +8,7 @@ facts = [
   { line = 31, symbol = "golang.org/x/crypto/argon2.Key", confidence = "proven", algorithm = "argon2i", role = "kdf", name = "argon2.Key", provider = "go-x-crypto" },
   { line = 32, symbol = "golang.org/x/crypto/argon2.IDKey", confidence = "proven", algorithm = "argon2id", role = "kdf", name = "argon2.IDKey", provider = "go-x-crypto" },
   { line = 33, symbol = "golang.org/x/crypto/blake2b.New256", confidence = "proven", algorithm = "blake2b", role = "hash", name = "blake2b.New256", provider = "go-x-crypto" },
-  { line = 34, symbol = "golang.org/x/crypto/blake2b.New", confidence = "proven", algorithm = "blake2b", role = "mac", name = "blake2b.New", provider = "go-x-crypto" },
+  { line = 34, symbol = "golang.org/x/crypto/blake2b.New", confidence = "proven", algorithm = "blake2b", name = "blake2b.New", provider = "go-x-crypto" },
   { line = 35, symbol = "golang.org/x/crypto/blake2s.New128", confidence = "proven", algorithm = "blake2s", role = "mac", name = "blake2s.New128", provider = "go-x-crypto" },
   { line = 36, symbol = "golang.org/x/crypto/md4.New", confidence = "proven", algorithm = "md4", role = "hash", name = "md4.New", provider = "go-x-crypto" },
   { line = 37, symbol = "golang.org/x/crypto/ripemd160.New", confidence = "proven", algorithm = "ripemd-160", role = "hash", name = "ripemd160.New", provider = "go-x-crypto" },
