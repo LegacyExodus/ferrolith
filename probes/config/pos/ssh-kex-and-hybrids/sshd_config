@@ -1,0 +1,3 @@
+# OpenSSH KexAlgorithms: DH fixed groups, group-exchange, ECDH, X25519,
+# and unresolved hybrids (RFC 10042 waits on QUEUE B-02f; sntrup761 is non-NIST).
+KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256,ecdh-sha2-nistp384,diffie-hellman-group14-sha256,diffie-hellman-group16-sha512,diffie-hellman-group1-sha1,diffie-hellman-group-exchange-sha256

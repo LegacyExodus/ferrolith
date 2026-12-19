@@ -1,0 +1,7 @@
+facts = [
+  { reason = "unsupported-syntax", symbol = "leftauth", name = "rsa-sha1", line = 2 },
+  { reason = "unsupported-syntax", symbol = "leftauth2", name = "eap-tls:rsa-2048-sha256", line = 4 },
+  { reason = "unsupported-syntax", symbol = "authby", name = "rsasig-sha256", line = 6 },
+  { reason = "unsupported-syntax", symbol = "ike", line = 7 },
+  { reason = "unsupported-syntax", symbol = "esp", name = "default", position = 1, line = 8 },
+]

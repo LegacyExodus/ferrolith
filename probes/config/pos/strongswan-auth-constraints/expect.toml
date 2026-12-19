@@ -1,0 +1,5 @@
+facts = [
+  { reason = "unsupported-syntax", symbol = "auth", name = "rsa-2048-sha1", line = 4 },
+  { reason = "unsupported-syntax", symbol = "auth", name = "rsa/pss-sha512", line = 7 },
+  { reason = "unsupported-syntax", symbol = "auth", name = "eap-tls:ecdsa-384-sha384", line = 10 },
+]

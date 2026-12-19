@@ -1,0 +1,13 @@
+facts = [
+  { reason = "config-indirection", symbol = "Include", name = "/etc/ssh/sshd_config.d/*.conf", line = 2 },
+  { reason = "config-indirection", role = "key-establishment", symbol = "KexAlgorithms", name = "default", position = 1, line = 3 },
+  { algorithm = "dh", key_bits = 2048, symbol = "KexAlgorithms", name = "diffie-hellman-group14-sha1", line = 3 },
+  { algorithm = "sha-1", symbol = "KexAlgorithms", name = "diffie-hellman-group14-sha1", line = 3 },
+  { algorithm = "aes-256", symbol = "Ciphers", name = "aes256-gcm@openssh.com", position = 1, line = 4 },
+  { algorithm = "aes-256", symbol = "Ciphers", name = "aes256-ctr", position = 2, line = 4 },
+  { reason = "config-indirection", role = "symmetric-encryption", symbol = "Ciphers", name = "default", position = 3, line = 4 },
+  { reason = "config-indirection", role = "mac", symbol = "MACs", name = "-hmac-sha1*,hmac-md5*", line = 5 },
+  { reason = "config-indirection", role = "digital-signature", symbol = "PubkeyAcceptedAlgorithms", name = "ecdsa-sha2-*", position = 1, line = 7 },
+  { algorithm = "rsa", symbol = "PubkeyAcceptedAlgorithms", name = "rsa-sha2-512", line = 7 },
+  { algorithm = "sha-512", symbol = "PubkeyAcceptedAlgorithms", name = "rsa-sha2-512", line = 7 },
+]
