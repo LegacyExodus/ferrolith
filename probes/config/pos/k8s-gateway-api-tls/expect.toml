@@ -1,0 +1,31 @@
+[[facts]]
+setting = "min-version"
+values = ["tls1.2"]
+symbol = "example.io/min-tls-version"
+line = 14
+
+[[facts]]
+algorithm = "aes-256"
+symbol = "example.io/cipher-suites"
+name = "TLS_AES_256_GCM_SHA384"
+position = 1
+line = 15
+
+[[facts]]
+algorithm = "sha-384"
+symbol = "example.io/cipher-suites"
+name = "TLS_AES_256_GCM_SHA384"
+position = 1
+line = 15
+
+[[facts]]
+reason = "unsupported-syntax"
+symbol = "example.io/custom-tls-flag"
+name = "enabled"
+line = 16
+
+[[facts]]
+setting = "min-version"
+values = ["tls1.3"]
+symbol = "example.io/min-tls-version"
+line = 24

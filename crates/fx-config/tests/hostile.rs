@@ -1318,6 +1318,62 @@ proptest! {
         let first = spring_ssl("application.yml", &raw, &LIMITS);
         prop_assert_eq!(spring_ssl("application.yml", &raw, &LIMITS), first);
     }
+
+    #[test]
+    fn kubernetes_yaml_arbitrary_bytes_never_panic(raw in proptest::collection::vec(any::<u8>(), 0..512)) {
+        let first = kubernetes("manifest.yaml", &raw, &LIMITS);
+        prop_assert_eq!(kubernetes("manifest.yaml", &raw, &LIMITS), first);
+    }
+}
+
+fn kubernetes(rel: &str, raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {
+    let path = RelPath::new(rel).expect("a valid path");
+    let file = FileInput::text(&path, PathClass::Prod, raw);
+    let mut sink = FactSink::new(&file);
+    let out = fx_config::KubernetesTlsConf
+        .extract(&mut sink, limits)
+        .and_then(|()| sink.finish().map_err(ExtractError::from));
+    checked(rel, out)
+}
+
+#[test]
+fn kubernetes_hostile_yaml_budgets_and_helm_listing() {
+    for bad in [
+        &b"apiVersion: v1\nkind: ConfigMap\ndata: &a\n  ssl-protocols: TLSv1.2\n"[..],
+        &b"apiVersion: v1\nkind: ConfigMap\ndata: *a\n"[..],
+        &b"apiVersion: v1\nkind: ConfigMap\ndata:\n  ssl-protocols: !!str TLSv1.2\n"[..],
+        &b"apiVersion: v1\nkind: ConfigMap\ndata:\n  ssl-protocols: TLSv1.2\n  ssl-protocols: TLSv1.3\n"[..],
+    ] {
+        assert!(
+            matches!(kubernetes("cm.yaml", bad, &LIMITS), Err(ExtractError::Malformed { .. })),
+            "hostile K8s YAML must be rejected"
+        );
+    }
+    let deep = format!("{}{}", "[".repeat(100), "]".repeat(100));
+    assert_eq!(
+        kubernetes("deep.yaml", deep.as_bytes(), &LIMITS),
+        Err(ExtractError::LimitExceeded(LimitKind::Depth))
+    );
+    let raw = b"apiVersion: v1\nkind: ConfigMap\ndata:\n  ssl-ecdh-curve: \"X25519:secp256r1:secp384r1\"\n";
+    assert_eq!(
+        kubernetes(
+            "cm.yaml",
+            raw,
+            &Limits {
+                max_bytes: 10,
+                ..LIMITS
+            }
+        ),
+        Err(ExtractError::LimitExceeded(LimitKind::Bytes))
+    );
+    assert_eq!(
+        kubernetes("cm.yaml", raw, &Limits { max_nodes: 5, ..LIMITS }),
+        Err(ExtractError::LimitExceeded(LimitKind::Nodes))
+    );
+    // Helm template with invalid YAML syntax is listed, never fails as malformed.
+    let helm = b"{{- if .Values.enabled }}\napiVersion: v1\nkind: ConfigMap\ndata:\n  ssl-protocols: {{ .Values.p }}\n{{- end }}\n";
+    let hf = kubernetes("templates/cm.yaml", helm, &LIMITS).expect("helm listed");
+    assert_eq!(hf.len(), 1);
 }
 
 fn spring_ssl(rel: &str, raw: &[u8], limits: &Limits) -> Result<Vec<Fact>, ExtractError> {

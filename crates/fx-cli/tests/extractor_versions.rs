@@ -266,6 +266,12 @@ const PINS: &[(&str, u32, &str)] = &[
         2,
         "7e8468877d5c03cf8e0fb9cdf80f5155cc4117b1a41657c1bd6d935443c9927a",
     ),
+    // B-03c: Kubernetes TLS.
+    (
+        "config-kubernetes",
+        2,
+        "c905449292d5f5c452d8490946398fe138547717804c1d3a93a227688596f3f2",
+    ),
 ];
 
 /// What `extractor` gives over the probes, and how many files it accepted.

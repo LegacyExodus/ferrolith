@@ -1,0 +1,24 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: prod-gw
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        options:
+          example.io/min-tls-version: "VersionTLS12"
+          example.io/cipher-suites: "TLS_AES_256_GCM_SHA384"
+          example.io/custom-tls-flag: "enabled"
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: backend-tls
+spec:
+  options:
+    example.io/min-tls-version: "TLSv1.3"

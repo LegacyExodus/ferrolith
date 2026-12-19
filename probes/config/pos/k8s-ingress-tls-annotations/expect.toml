@@ -1,0 +1,31 @@
+[[facts]]
+setting = "versions"
+values = ["tls1.3"]
+symbol = "nginx.ingress.kubernetes.io/ssl-protocols"
+line = 6
+
+[[facts]]
+setting = "cipher-selector"
+values = ["HIGH", "!aNULL"]
+symbol = "nginx.ingress.kubernetes.io/ssl-ciphers"
+line = 7
+
+[[facts]]
+algorithm = "x25519"
+symbol = "nginx.ingress.kubernetes.io/ssl-ecdh-curve"
+name = "X25519"
+position = 1
+line = 8
+
+[[facts]]
+algorithm = "ecdh-p384"
+symbol = "nginx.ingress.kubernetes.io/ssl-ecdh-curve"
+name = "secp384r1"
+position = 2
+line = 8
+
+[[facts]]
+reason = "config-indirection"
+symbol = "spec.tls"
+name = "app-tls-secret"
+line = 11

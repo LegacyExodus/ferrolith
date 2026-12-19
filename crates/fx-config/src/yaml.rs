@@ -57,7 +57,6 @@ pub(crate) enum Kind<'a> {
 }
 
 impl<'a> Node<'a> {
-    #[cfg(test)]
     pub(crate) fn is_null(&self) -> bool {
         matches!(&self.kind, Kind::Scalar(s) if s.null)
     }
@@ -69,7 +68,6 @@ impl<'a> Node<'a> {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn get(&self, key: &str) -> Option<&Node<'a>> {
         self.as_map()?
             .iter()

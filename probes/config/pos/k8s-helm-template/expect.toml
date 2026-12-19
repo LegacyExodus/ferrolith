@@ -1,0 +1,5 @@
+[[facts]]
+reason = "config-indirection"
+symbol = "helm-template"
+name = "helm"
+line = 1

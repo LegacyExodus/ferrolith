@@ -1,0 +1,32 @@
+[[facts]]
+setting = "versions"
+values = ["tls1.2", "tls1.3"]
+symbol = "ssl-protocols"
+line = 7
+
+[[facts]]
+setting = "cipher-selector"
+values = ["ECDHE-ECDSA-AES256-GCM-SHA384", "ECDHE-RSA-AES256-GCM-SHA384"]
+symbol = "ssl-ciphers"
+line = 8
+
+[[facts]]
+algorithm = "x25519mlkem768"
+symbol = "ssl-ecdh-curve"
+name = "X25519MLKEM768"
+position = 1
+line = 9
+
+[[facts]]
+algorithm = "x25519"
+symbol = "ssl-ecdh-curve"
+name = "X25519"
+position = 2
+line = 9
+
+[[facts]]
+algorithm = "ecdh-p256"
+symbol = "ssl-ecdh-curve"
+name = "prime256v1"
+position = 3
+line = 9
