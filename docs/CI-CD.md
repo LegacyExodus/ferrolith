@@ -13,7 +13,7 @@ GitHub Actions. Every gate in [HARNESS.md](HARNESS.md) has a job here. Action ve
 | `weekly.yml` | Schedule (weekly) | `mutants` (`cargo-mutants` **[K]**), `deps-outdated` report |
 | `codeql.yml` | PR, schedule | CodeQL for Rust **[K: confirm language support]** and Actions. **Paid on private repos [K]:** enabled when the repo goes public or Code Security is licensed |
 | `dependency-review.yml` | PR | Dependency Review (licences, advisories). **Paid on private repos [K]:** until then `osv-scanner` and `cargo-deny` (which reads the RustSec advisory database) cover dependencies |
-| `release.yml` | Tag `v*` | `cargo-dist` **[K]** builds for 3 OSes, checksums, our own SBOM and CBOM, artifact attestations **[K]**, draft GitHub release (published only by the owner) |
+| `release.yml` | Tag `v*`; PRs that change the release files (no draft) | Builds for 3 OSes, checksums, our own SBOM and CBOM, licence notices, attestations when the repository is public, draft GitHub release (published only by the owner). §6 |
 
 ---
 
@@ -71,7 +71,14 @@ GitHub Actions. Every gate in [HARNESS.md](HARNESS.md) has a job here. Action ve
 ## 6. Release (CD)
 
 1. The owner decides to release. Version bump PR: `CHANGELOG.md` and **`RULES-CHANGELOG.md`** (every rule added, changed or retired, with the effect on finding ids).
-2. Tag `vX.Y.Z` on `main` → `release.yml` builds, attests and creates a **draft** release.
+2. Tag `vX.Y.Z` on `main` → `release.yml` runs every check of `ci.yml`, builds, and creates a **draft** release. It refuses a tag that is not on `main` or differs from `Cargo.toml`'s version, and a version with no text in `CHANGELOG.md`.
+   - **Targets:** Linux x86-64 and ARM64 (static, musl), Windows x86-64 (static C runtime), macOS on Apple silicon. Intel Macs: not built.
+   - **Each binary** must link nothing beyond the operating system, name no path of the build machine, and pass the `determinism` scans. The four must give the same bytes as each other.
+   - **D10:** the Linux binary is built a second time in another folder, and must be identical. The other targets are not compared yet.
+   - **Each archive** holds `fx`, the licence, and the licence texts of every crate linked into it ([release-files.mjs](../.github/scripts/release-files.mjs)). The build fails when a crate has none.
+   - **SBOM:** CycloneDX 1.7, one per target, of exactly the linked crates. **CBOM:** `fx` on its own shipped sources. It names the cryptographic libraries only: Rust source is not read yet.
+   - **Attestations** need a public repository on the current GitHub plan. The draft's notes say when there are none.
+   - **No release tool:** `cargo-dist` was planned. A workflow and one script do the work, with no third-party tool in the release path.
 3. The owner checks the draft (install test on a clean Windows machine; `fx --version`; a sample scan) and publishes it.
 4. Later: crates.io, Homebrew, `winget`. Each needs the owner's go-ahead the first time.
 
