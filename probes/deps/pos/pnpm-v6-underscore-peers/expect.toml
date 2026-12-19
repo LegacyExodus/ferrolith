@@ -1,0 +1,5 @@
+# The #99 review: pnpm 8.0 wrote lockfile 6.0 with `_` before peers and a
+# patch hash (8.1 on uses `(`). SemVer has no `_`, so the version ends there.
+facts = [
+  { ecosystem = "npm", name = "jose", version = "4.15.0", line = 10 },
+]

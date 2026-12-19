@@ -1,0 +1,5 @@
+# yarn Berry: a patch: entry repeats the package it patches, which is listed too, so it is skipped; a local archive is read.
+facts = [
+  { ecosystem = "npm", name = "typescript", version = "5.6.3", line = 7 },
+  { ecosystem = "npm", name = "vendored-crypto", version = "2.0.0", line = 21 },
+]

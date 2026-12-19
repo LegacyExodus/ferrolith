@@ -1,0 +1,25 @@
+lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      '@acme/crypto-utils': {specifier: workspace:*, version: link:packages/crypto-utils}
+      keytar: {specifier: file:packageMocks/keytar, version: file:packageMocks/keytar}
+      node: {specifier: runtime:22.11.0, version: runtime:22.11.0}
+  packages/crypto-utils: {}
+
+packages:
+
+  keytar@file:packageMocks/keytar:
+    resolution: {directory: packageMocks/keytar, type: directory}
+
+  node@runtime:22.11.0:
+    resolution:
+      type: variations
+      variants:
+        - resolution: {archive: zip, bin: node.exe, integrity: sha256-AAAA, type: binary, url: https://nodejs.org/download/release/v22.11.0/node-v22.11.0-win-x64.zip}
+          targets: [{cpu: x64, os: win32}]
+    version: 22.11.0
+
+snapshots:
+  keytar@file:packageMocks/keytar: {}

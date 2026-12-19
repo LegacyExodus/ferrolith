@@ -1,10 +1,12 @@
 //! X.509 certificates (ARCHITECTURE §3, QUEUE B-01a), read from the file's
-//! bytes alone: PEM blocks in any text file, and DER files. Keys, requests
+//! bytes alone: PEM blocks in any text file, and DER files; also those inside
+//! PKCS #7 and CMS bundles (QUEUE B-01c, `pkcs7.rs`). Keys, requests
 //! and OpenSSH keys are a second extractor, `x509-key` (QUEUE B-01b, `key.rs`
 //! and `ssh.rs`), on the same DER and PEM readers.
 //!
 //! **Facts per certificate** (Q-E8, ADR-0007 §7, ADR-0009 §3), all at the
-//! certificate's range (its PEM block, or its DER element) and joined on
+//! certificate's range (its PEM block, or its DER element; a bundle's at its
+//! PEM block, or its own element in a binary bundle) and joined on
 //! `cert-sha256`, the lowercase hex SHA-256 of the DER:
 //! - one `certificate`: the fingerprint, `pem` or `der`, validity,
 //!   basicConstraints, self-issued, and the two MTC flags. Never the subject
@@ -50,6 +52,7 @@ mod key;
 mod name;
 mod oids;
 mod pem;
+mod pkcs7;
 mod ssh;
 
 use cert::Cert;
@@ -109,15 +112,20 @@ impl Extractor for X509Cert {
     }
 
     fn version(&self) -> u32 {
-        4
+        // 5: certificates inside bundles (B-01c).
+        5
     }
 
-    /// A text file with a certificate PEM label anywhere (certificates live
-    /// in `.pem` files, but also in source code and configuration), or a
-    /// binary file named like a certificate that starts as DER does.
+    /// A text file with a certificate or PKCS #7 / CMS PEM label anywhere
+    /// (certificates live in `.pem` files, but also in source code and
+    /// configuration); a binary file named like a certificate that starts as
+    /// DER does; or any binary file that opens as a `signedData` bundle.
     fn accepts(&self, file: &FileInput<'_>) -> bool {
         if file.is_text() {
-            return pem::has_certificate(file.bytes());
+            return pem::has_label(file.bytes(), &pem::CERT_OR_BUNDLE);
+        }
+        if pkcs7::starts_like_signed_data(file.bytes()) {
+            return true;
         }
         let name = file_name(file);
         DER_NAMES.iter().any(|ext| name.ends_with(ext)) && starts_like_a_certificate(file.bytes())
@@ -138,7 +146,7 @@ impl Extractor for X509Cert {
         };
         if sink.file().is_text() {
             // PEM is ASCII: the file's other bytes, in any encoding, never stop the reader.
-            let (blocks, open) = pem::blocks(bytes);
+            let (blocks, open) = pem::blocks_with(bytes, &pem::CERT_OR_BUNDLE);
             for b in blocks {
                 // Every block costs budget, so a file of broken blocks is bounded too.
                 budget = budget
@@ -149,6 +157,14 @@ impl Extractor for X509Cert {
                     note(b.whole.start);
                     continue;
                 };
+                let label = bytes.get(b.label.clone()).unwrap_or_default();
+                if pem::BUNDLE_LABELS.iter().any(|l| l.as_bytes() == label) {
+                    // Every certificate of the bundle sits at its block.
+                    if !bundle(sink, &der, &mut budget, |_| b.whole.clone(), CertFormat::Pem)? {
+                        note(b.whole.start);
+                    }
+                    continue;
+                }
                 match cert::read(&der, 0..der.len(), &mut budget) {
                     Ok(c) => {
                         if !emit(sink, &der, &c, &b.whole, CertFormat::Pem)? {
@@ -161,6 +177,10 @@ impl Extractor for X509Cert {
             }
             if let Some(at) = open {
                 note(at);
+            }
+        } else if pkcs7::starts_like_signed_data(bytes) {
+            if !bundle(sink, bytes, &mut budget, Clone::clone, CertFormat::Der)? {
+                note(0);
             }
         } else {
             match cert::read(bytes, 0..bytes.len(), &mut budget) {
@@ -242,6 +262,36 @@ fn to_u64(n: usize) -> u64 {
 
 /// Writes one certificate's facts at `at`. Returns false when its validity
 /// cannot be read, so no `certificate` fact was written.
+/// The certificates of the PKCS #7 / CMS bundle that is the whole of `der`,
+/// each at the range `at` gives for its own. False when the bundle, or a
+/// certificate in it, does not read: the readable ones are still written.
+/// A bundle of another content type (enveloped data) holds no certificate
+/// list and gives nothing.
+fn bundle(
+    sink: &mut FactSink<'_>,
+    der: &[u8],
+    budget: &mut u64,
+    at: impl Fn(&Range<usize>) -> Range<usize>,
+    format: CertFormat,
+) -> Result<bool, ExtractError> {
+    let spent = || ExtractError::LimitExceeded(LimitKind::Nodes);
+    let b = match pkcs7::read(der, 0..der.len(), budget) {
+        Ok(Some(b)) => b,
+        Ok(None) => return Ok(true),
+        Err(der::Error::Spent(_)) => return Err(spent()),
+        Err(der::Error::Bad(_)) => return Ok(false),
+    };
+    let mut whole = b.end == der.len();
+    for r in &b.certificates {
+        match cert::read(der, r.clone(), budget) {
+            Ok(c) => whole &= emit(sink, der, &c, &at(r), format)?,
+            Err(der::Error::Spent(_)) => return Err(spent()),
+            Err(der::Error::Bad(_)) => whole = false,
+        }
+    }
+    Ok(whole)
+}
+
 fn emit(
     sink: &mut FactSink<'_>,
     der: &[u8],

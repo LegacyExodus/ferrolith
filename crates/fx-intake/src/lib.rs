@@ -16,7 +16,7 @@ mod read;
 mod walk;
 
 pub use class::{HEAD_BYTES, classify};
-pub use read::open_regular;
+pub use read::{is_text, open_regular};
 pub use walk::{plan, plan_with_threads};
 
 use fx_core::{Digest256, FileInput, PathClass, RelPath, SkipReason, SkipRecord};
@@ -149,7 +149,8 @@ impl FileJob {
         self.class
     }
 
-    /// Text unless a NUL byte appears in the first 8 KiB.
+    /// Text unless a NUL byte appears in the first 8 KiB, or the file starts
+    /// as ASN.1 ([`is_text`]).
     pub fn is_text(&self) -> bool {
         self.is_text
     }

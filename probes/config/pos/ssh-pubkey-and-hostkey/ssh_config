@@ -1,0 +1,7 @@
+# OpenSSH client configuration: signature/key algorithm lists and aliases.
+Host prod.example.com
+  HostKeyAlgorithms ssh-ed25519,ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512
+  PubkeyAcceptedAlgorithms sk-ssh-ed25519@openssh.com,ssh-rsa,ssh-mldsa44-ed25519
+  PubkeyAcceptedKeyTypes=ssh-dss
+  CASignatureAlgorithms ecdsa-sha2-nistp384
+  HostbasedAcceptedAlgorithms rsa-sha2-256

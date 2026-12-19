@@ -659,7 +659,8 @@ fn is_plain_auth_method(raw: &[u8], ipsec: bool) -> bool {
     if v.eq_ignore_ascii_case(b"pubkey") || v.eq_ignore_ascii_case(b"psk") {
         return true;
     }
-    if ipsec && (v.eq_ignore_ascii_case(b"secret") || v.eq_ignore_ascii_case(b"any") || v.eq_ignore_ascii_case(b"never"))
+    if ipsec
+        && (v.eq_ignore_ascii_case(b"secret") || v.eq_ignore_ascii_case(b"any") || v.eq_ignore_ascii_case(b"never"))
     {
         return true;
     }

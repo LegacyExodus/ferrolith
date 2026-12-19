@@ -111,6 +111,23 @@ impl<'a> Draft<'a> {
         self.push(sink, at, alg, known(u.role), params, confidence)
     }
 
+    /// A single-value registry algorithm directive (not a list, so no
+    /// `position` parameter is attached — for example `FingerprintHash`).
+    pub(crate) fn used_single(
+        &self,
+        sink: &mut FactSink<'_>,
+        at: &Range<usize>,
+        id: &'static str,
+        role: Role,
+        name: &str,
+    ) -> Result<(), ExtractError> {
+        let bad = |_| ExtractError::Malformed { at: offset(at.start) };
+        let params = self.params(Some(name));
+        let algorithm = AlgorithmId::new(id).map_err(bad)?;
+        let alg = Resolved::known(algorithm, Via::Config, Confidence::Proven).map_err(bad)?;
+        self.push(sink, at, alg, known(role), params, Confidence::Proven)
+    }
+
     /// A member of a group list that cannot be named: `DEFAULT`
     /// (`config-indirection`) or a name with no registry id
     /// (`unsupported-syntax`). The list states its role, so the role is
@@ -130,7 +147,8 @@ impl<'a> Draft<'a> {
     }
 
     /// An unresolved member of an ordered algorithm list with an explicit role
-    /// (for example strongSwan IPsec proposals or OpenSSH algorithm lists).
+    /// (for example SSH `Ciphers`, `MACs`, `HostKeyAlgorithms`, `KexAlgorithms`,
+    /// or strongSwan IPsec proposals).
     #[expect(
         clippy::too_many_arguments,
         reason = "explicit role and list-placement arguments mirror Draft::member"
@@ -240,7 +258,7 @@ impl<'a> Draft<'a> {
             return self.listed(sink, at, UnresolvedReason::UnsupportedSyntax, None);
         };
         let payload = Payload::ProtocolSetting(ProtocolSetting {
-            protocol: UsageContext::Tls,
+            protocol: self.context,
             setting,
             versions,
             items,

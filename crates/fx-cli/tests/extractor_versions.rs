@@ -186,10 +186,51 @@ const PINS: &[(&str, u32, &str)] = &[
         3,
         "bb12b084ee135d48c332e882880cd664e82c31b14834b664c7d95f59a17097ec",
     ),
+    // B-01c: certificates inside PKCS #7 and CMS bundles.
+    (
+        "x509-cert",
+        5,
+        "2624d100b7e598a15075f7f64f8d474e68b343c87b6f9d5e1deff6b0d3b0c989",
+    ),
+    (
+        "deps-pnpm",
+        2,
+        "12db65ea69b5d2efc14b684256a55dbda708d92c1e3812807d7a969fc5882bba",
+    ),
+    (
+        "deps-pnpm",
+        3,
+        "b2ba11a8856d8a3db004cba6dfc3e534cfbb70f35e5f6e685edce90bc57cf6a1",
+    ),
+    (
+        "deps-pnpm",
+        4,
+        "2e6e2143cbfcff149a3be19e1cbf94160f1a283e42a55549d85b0dec44a1151d",
+    ),
+    (
+        "deps-yarn",
+        2,
+        "63dad5173793abc2959ab1e3f6c4d6633e39b93f4de84c5262b0401d051049f9",
+    ),
+    (
+        "deps-yarn",
+        3,
+        "aef49a8110f7076a1164ab76bd7d563f889761c83fc264ad5b0360ddf306fd87",
+    ),
+    (
+        "deps-yarn",
+        4,
+        "ae6ab537c726e05ae6040ad1173ac3b4b5b766be6d47e75422ac98266e1ee429",
+    ),
+    (
+        "config-ssh",
+        3,
+        "51c6e6f66d455e791745cee54a150441cb2fa328f7416f0421deea0954889a10",
+    ),
     (
         "config-strongswan",
         2,
-        "bdf5f869bc3926283e0a805b9dda0293974aef8ae5faebdd8f82e17efb090840",
+        "b032009e12e290fd78dff2c02aee8adefcfccdd06a7021ed88e325c1e1c4cf67",
     ),
 ];
 

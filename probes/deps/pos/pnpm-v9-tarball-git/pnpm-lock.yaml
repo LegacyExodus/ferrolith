@@ -1,0 +1,29 @@
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    dependencies:
+      node-rsa: {specifier: github:rzcoder/node-rsa#e7e7f7d, version: https://codeload.github.com/rzcoder/node-rsa/tar.gz/e7e7f7d}
+      sjcl: {specifier: git+https://github.com/bitwiseshiftleft/sjcl.git#85caa53, version: git+https://github.com/bitwiseshiftleft/sjcl.git#85caa53}
+      vendored-crypto: {specifier: file:vendor/vendored-crypto-2.0.0.tgz, version: file:vendor/vendored-crypto-2.0.0.tgz}
+
+packages:
+
+  node-rsa@https://codeload.github.com/rzcoder/node-rsa/tar.gz/e7e7f7d:
+    resolution: {tarball: https://codeload.github.com/rzcoder/node-rsa/tar.gz/e7e7f7d}
+    version: 1.1.1
+
+  sjcl@git+https://github.com/bitwiseshiftleft/sjcl.git#85caa53:
+    resolution: {commit: 85caa53, repo: https://github.com/bitwiseshiftleft/sjcl.git, type: git}
+    version: 1.0.8
+
+  vendored-crypto@file:vendor/vendored-crypto-2.0.0.tgz:
+    resolution: {integrity: sha512-AAAA, tarball: file:vendor/vendored-crypto-2.0.0.tgz}
+    version: 2.0.0
+
+snapshots:
+
+  node-rsa@https://codeload.github.com/rzcoder/node-rsa/tar.gz/e7e7f7d: {}
+  sjcl@git+https://github.com/bitwiseshiftleft/sjcl.git#85caa53: {}
+  vendored-crypto@file:vendor/vendored-crypto-2.0.0.tgz: {}

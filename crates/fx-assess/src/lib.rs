@@ -389,6 +389,9 @@ struct Group {
     algorithm: fx_core::AlgorithmId,
     /// Its place in the list, lowest preferred; `None` when not known.
     position: Option<u64>,
+    /// Its OpenSSL group tuple (`/` separates tuples; 1-based). A fact
+    /// without one is in the first: a list without `/` is one tuple.
+    tuple: u64,
     strength: Strength,
 }
 
@@ -437,11 +440,15 @@ fn list_key(fact: &Fact) -> ListKey {
 /// (ADR-0009 §3): OpenSSL's `DEFAULT`, whose groups the build decides, a
 /// name without a registry id, or a group after `DEFAULT`, whose place is
 /// unresolved. Any of them may be quantum-safe.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Open {
     /// The lowest known place of a member whose algorithm is unknown: no
     /// group after it is known to be preferred.
     first_unknown: Option<u64>,
+    /// The tuples that hold a member this build cannot name or place. A
+    /// first tuple among them may hold a classical group, or one the client
+    /// already sent a key share for.
+    tuples: BTreeSet<u64>,
 }
 
 /// Pass 1: what later facts are joined to (ADR-0009 §1).
@@ -496,20 +503,25 @@ impl Index {
                     .params
                     .iter()
                     .any(|(k, v)| k.as_str() == "position" && v.value.is_none());
+                let tuple = int_param(u, "tuple").unwrap_or(1);
                 let list = list_key(fact);
                 if let Some(algorithm) = &u.algorithm.value {
+                    // A group whose place is unresolved follows `DEFAULT`,
+                    // which the build expands into its own tuple members.
                     if unplaced {
-                        self.open.entry(list.clone()).or_default();
+                        self.open.entry(list.clone()).or_default().tuples.insert(tuple);
                     }
                     let group = Group {
                         ev: Ev::of(fact),
                         algorithm: algorithm.clone(),
                         position,
+                        tuple,
                         strength: Strength::of(algorithm),
                     };
                     self.groups.entry(list).or_default().push(group);
                 } else {
                     let open = self.open.entry(list).or_default();
+                    open.tuples.insert(tuple);
                     if let Some(p) = position {
                         open.first_unknown = Some(open.first_unknown.map_or(p, |q| q.min(p)));
                     }
@@ -572,6 +584,10 @@ enum Unsure {
     Generic,
     /// A TLS group list holds members this build cannot name or place.
     OpenList,
+    /// A quantum-safe group is first in a first tuple that also holds a
+    /// classical group: OpenSSL takes any key share in the tuple, but a
+    /// library that orders a tuple by the server's list would not.
+    Library,
 }
 
 /// ADR-0009 §2: every non-empty list holds the resolved value; the size lies
@@ -756,7 +772,7 @@ impl Judge<'_> {
         match why {
             Some(Unsure::KeySize) => self.unknown_size.insert(main.id),
             Some(Unsure::Generic) => self.generic.insert(main.id),
-            Some(Unsure::OpenList) | None => false,
+            Some(Unsure::OpenList | Unsure::Library) | None => false,
         };
         let unsure = why.is_some();
         let acc = self.out.entry((rule, ids)).or_insert_with(|| Acc {
@@ -948,32 +964,63 @@ impl Judge<'_> {
                 })
                 .collect();
             listed.sort_by(|x, y| {
-                (x.position.unwrap_or(u64::MAX), x.ev.span.start, x.ev.id).cmp(&(
+                (x.tuple, x.position.unwrap_or(u64::MAX), x.ev.span.start, x.ev.id).cmp(&(
+                    y.tuple,
                     y.position.unwrap_or(u64::MAX),
                     y.ev.span.start,
                     y.ev.id,
                 ))
             });
             let Some(first) = listed.first() else { continue };
-            // Only a known first place is preferred, and only when no member
-            // this build cannot name comes before it. An open list may prefer
-            // or add a quantum-safe group, so it is never proven "off".
             let open = index.open.get(list);
             let unsure = open.map(|_| Unsure::OpenList);
+            // OpenSSL walks the server's tuples in order. In the first tuple
+            // that shares a group with the client, a key share the client
+            // already sent wins, by the client's order or, with server
+            // preference, the server's; only without one does the server ask
+            // for a group of that tuple again (HelloRetryRequest).
+            // `ssl/statem/extensions_srvr.c` 886-990 at fc9cc24 (Q-E32). So
+            // a client that supports post-quantum always gets it only when
+            // the first tuple holds quantum-safe groups alone (ADR-0009 §3).
+            let head_tuple = listed
+                .iter()
+                .map(|g| g.tuple)
+                .chain(open.into_iter().flat_map(|o| o.tuples.iter().copied()))
+                .min()
+                .unwrap_or(1);
+            let in_head: Vec<&Group> = listed.iter().filter(|g| g.tuple == head_tuple).copied().collect();
+            let head_open = open.is_some_and(|o| o.tuples.contains(&head_tuple));
+            let head_has = |s: Strength| in_head.iter().any(|g| g.strength == s);
+            let head_closed = !head_open && !in_head.is_empty() && !head_has(Strength::Classical);
+            // Only a known first place is preferred, and only when no member
+            // this build cannot name comes before it.
             let preferred = first
                 .position
                 .is_some_and(|p| open.and_then(|o| o.first_unknown).is_none_or(|u| p < u));
             // A generic id is post-quantum with its parameter set unknown:
-            // never compliant (ADR-0008), never "off" either. Preferred, or
-            // the only post-quantum group, it makes the finding interim and
-            // unresolved, on that group.
+            // never compliant (ADR-0008), never "off" either.
             let find = |s: Strength| listed.iter().find(|g| g.strength == s).copied();
-            let (verdict, main, why) = if preferred && first.strength == Strength::QuantumSafe {
-                (Verdict::Compliant, *first, None)
+            let (verdict, main, why) = if head_closed && !head_has(Strength::Generic) {
+                (Verdict::Compliant, in_head.first().copied().unwrap_or(*first), None)
+            } else if head_closed {
+                let g = in_head.iter().find(|g| g.strength == Strength::Generic).copied();
+                (Verdict::Advertised, g.unwrap_or(*first), Some(Unsure::Generic))
             } else if preferred && first.strength == Strength::Generic {
                 (Verdict::Advertised, *first, Some(Unsure::Generic))
             } else if find(Strength::QuantumSafe).is_some() {
-                (Verdict::Advertised, *first, unsure)
+                // One is offered, so never "off". Only the first tuple could
+                // make it "on": an open member of a later one changes nothing,
+                // nor does one after a classical group known to come first.
+                let why = match first.strength {
+                    Strength::QuantumSafe if preferred && first.tuple == head_tuple => {
+                        Some(if head_open { Unsure::OpenList } else { Unsure::Library })
+                    }
+                    Strength::Classical if preferred && first.tuple == head_tuple => None,
+                    Strength::QuantumSafe | Strength::Generic | Strength::Classical => {
+                        head_open.then_some(Unsure::OpenList)
+                    }
+                };
+                (Verdict::Advertised, *first, why)
             } else if let Some(g) = find(Strength::Generic) {
                 (Verdict::Advertised, g, Some(Unsure::Generic))
             } else {

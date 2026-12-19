@@ -38,6 +38,9 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<String>, accepted: &mut u64) {
                 || name.starts_with("haproxy.cfg")
                 || name.ends_with(".cnf")
                 || name.starts_with("openssl.cnf")
+                || name.starts_with("sshd_config")
+                || name.starts_with("ssh_config")
+                || name == "config"
                 || name.starts_with("swanctl.conf")
                 || name.starts_with("ipsec.conf")
         } {
@@ -51,7 +54,7 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<String>, accepted: &mut u64) {
             };
             let Ok(rel_path) = RelPath::new(&rel) else { continue };
             let Ok(raw) = std::fs::read(&path) else { continue };
-            let is_text = !raw[..raw.len().min(8192)].contains(&0);
+            let is_text = fx_intake::is_text(&raw);
             let file = if is_text {
                 FileInput::text(&rel_path, PathClass::Prod, &raw)
             } else {

@@ -9,6 +9,8 @@ Readiness data ([`data/readiness/libraries.toml`](../../data/readiness/libraries
 | Extractor | Files | What becomes a fact |
 |---|---|---|
 | `deps-npm` | `package-lock.json`, `npm-shrinkwrap.json` | **v2, v3** (npm 7+): each installed key of `packages` under a `node_modules` segment (skipping links and versionless optional peer stubs). **v1** (npm 5, 6): each entry of `dependencies`, at every nesting level |
+| `deps-pnpm` | `pnpm-lock.yaml` (lockfile 5.x, 6.x, 9.x) | each key of `packages` in every YAML document, except a local folder, a link or a runtime |
+| `deps-yarn` | `yarn.lock`, v1 and Berry (yarn 2+) | each entry, except a local folder or workspace; Berry `patch:` entries too |
 | `deps-cargo` | `Cargo.lock` (formats 1 to 4) | each `[[package]]` table that has a `source` (registry, sparse registry or git) |
 | `deps-go` | `go.mod` | each `require`, after its `replace`: a module replacement is reported instead of the original |
 | `deps-poetry` | `poetry.lock` | each `[[package]]` except a `directory` source |
@@ -29,6 +31,12 @@ Readiness data ([`data/readiness/libraries.toml`](../../data/readiness/libraries
 | A packages entry under a workspace folder is read | `packages/api/node_modules/jose` is installed | `pos/npm-workspace-nested` |
 | A v1 `file:` version is skipped, its own dependencies are read | a local folder is first-party, its installs are not | `neg/npm-v1-local-file` |
 | A repeated key keeps its last value | `JSON.parse`, and so npm, does the same | `pos/npm-duplicate-key` |
+| pnpm: the key's form follows `lockfileVersion`: `/name/1.0.0_peers` before 6, `/name@1.0.0(peers)` in 6.x, `name@1.0.0` from 9; peers are not part of the version | pnpm's `dependency-path` | `pos/pnpm-v5-slash`, `pos/pnpm-v5-underscore-names`, `pos/pnpm-v6-peers`, `pos/pnpm-v6-underscore-peers`, `pos/pnpm-v9-registry` |
+| pnpm: an entry's `name` and `version` fields win over its key | a tarball or git package's key names its source, not its version | `pos/pnpm-v5-slash`, `pos/pnpm-v9-tarball-git` |
+| pnpm: every YAML document is read | pnpm 10 writes an "env lockfile" first (pnpm itself, config dependencies), then the project's | `pos/pnpm-v9-env-document` |
+| pnpm: a `directory` resolution, a `link:` and a `runtime:` (the Node.js binary) are skipped; `importers` is never read | local folders and workspace projects are first-party (A-9); a runtime is not an npm package | `neg/pnpm-local-and-runtime` |
+| yarn v1: one fact per entry; an `alias@npm:real@^1` specifier installs `real`; `file:` folders and `link:` are skipped, a `file:` archive is read | yarn 1's `stringify.js`; A-9 | `pos/yarn-v1`, `pos/yarn-v1-alias-no-range`, `neg/yarn-v1-local` |
+| yarn Berry (a `__metadata:` line at column 0): by `resolution`; `workspace:`, `link:`, `portal:` and `file:` folders are skipped; `patch:` is skipped, since the package it patches has its own entry | A-9; no package counted twice | `pos/yarn-berry`, `pos/yarn-berry-patch-archive`, `neg/yarn-berry-workspaces` |
 | A Cargo package without `source` is skipped | a workspace member or path crate: first-party | `neg/cargo-workspace-only` |
 | `node_modules/.package-lock.json` is not read | npm's cache of one machine's install, not the project's lockfile | `neg/npm-hidden-lockfile` |
 | Manifests (`package.json`, `Cargo.toml`) are not read | they declare ranges, not exact versions; the stack profile reports them as `declared` (PLAN §10.4) | `neg/package-json`, `neg/cargo-toml` |
@@ -46,8 +54,8 @@ Readiness data ([`data/readiness/libraries.toml`](../../data/readiness/libraries
 | `requirements.in` is not read | it is pip-compile's input, not what is installed | `neg/requirements-in` |
 
 **Each fact:**
-- **span:** for npm, the entry's key (`node_modules/a/node_modules/b`), which is unique in the file, so adding another copy of the same version elsewhere does not renumber this one's id; for Go, the required module path; for Cargo and the Python formats, the version text (after `==` in Pipfile and requirements files);
-- **derivation:** the entry and the version, plus the source (Cargo, Poetry, uv, pylock), the alias (npm v1) or the replacement (Go);
+- **span:** for npm, the entry's key (`node_modules/a/node_modules/b`), which is unique in the file, so adding another copy of the same version elsewhere does not renumber this one's id; likewise pnpm's `packages` key and yarn's entry (v1: its header of specifiers; Berry: its key); for Go, the required module path; for Cargo and the Python formats, the version text (after `==` in Pipfile and requirements files);
+- **derivation:** the entry and the version, plus the source (Cargo, Poetry, uv, pylock), the alias (npm v1, yarn v1), the name field (pnpm), the resolution (yarn Berry) or the replacement (Go);
 - **confidence:** `proven`, because every rule has positive and negative probes (R1); a `go.mod` older than Go 1.17 gives `inferred` (A-10);
 - **context:** unresolved with reason `no-context-signal`, because a lockfile does not say which protocol uses a package (ADR-0006).
 
@@ -55,8 +63,11 @@ A byte order mark is skipped, as the package managers skip it. A CRLF checkout g
 
 ## What is not read yet
 
-- **pnpm, yarn, Maven and Gradle lockfiles:** QUEUE B-04b and B-04d.
-- **A pin without a version** (Q-E11): a Pipfile `git` or `file` entry without one, a PEP 751 package without one, a uv `git`, `url` or `path` package without one, and a requirements `name @ url` line. The contract needs a version, so these are skipped.
+- **Maven and Gradle lockfiles:** QUEUE B-04d.
+- **Lockfile entries no install reaches.** A lockfile may keep entries its `package.json` no longer asks for; they are reported as written. `bun pm migrate`, which resolves from `package.json`, drops 26 such entries in the two larger yarn files measured below.
+- **pnpm 5.x and 6.x keys with a registry host** (`registry.npmjs.org/jose/4.15.0`, `npm.pkg.github.com/@scope/pkg@1.0.0`) and no `name` and `version` fields: the file is listed malformed (the #99 review). Not seen in the corpus.
+- **pnpm runtimes** (`node@runtime:22.11.0`): the Node.js, Deno or Bun binary pnpm installs. It is not an npm package, so it gives no fact; a runtime fact would need its own ecosystem in the contract.
+- **A pin without a version** (Q-E11): a pnpm package keyed by a URL or another protocol with no `version` field (pnpm writes one), a Pipfile `git` or `file` entry without one, a PEP 751 package without one, a uv `git`, `url` or `path` package without one, and a requirements `name @ url` line. The contract needs a version, so these are skipped.
 - **Requirements files under other names.** A file pulled in by `-r` or `-c` with a name outside the patterns above (`base.txt`, `constraints.txt`) is not read; includes are not followed.
 - **Python names are kept as written**, not PEP 503-normalized (`PyJWT`, `pyjwt`); the readiness join (B-05) normalizes.
 - **Development or production scope.** npm marks `dev`, `optional` and `peer` entries, but the fact contract has no field for scope, so all installed packages are reported alike. Adding a field is a contract change (fx-core).
@@ -68,7 +79,9 @@ A byte order mark is skipped, as the package managers skip it. A CRLF checkout g
 |---|---|
 | `max_bytes` | A larger file stops with `limit-exceeded: bytes` before parsing |
 | `max_depth` | A pre-scan counts nesting outside strings (including TOML 1.0.0 4- and 5-quote multiline closings) and TOML comments: brackets, and in TOML also the dotted segments of table headers and keys, which nest tables just as brackets do. Deeper than the budget, or than `PARSER_DEPTH_CEILING` (64), stops with `limit-exceeded: depth`. The parsers' own limits (JSON 128 levels; `toml` 1.2.3's 80 levels) are never reached, so a deep file is never misreported as malformed |
-| `max_nodes` | Each lockfile entry read counts one, including nested v1 entries and Cargo workspace members; each `go.mod` directive; each Python package table; each Pipfile category and entry; each requirements line that is not blank |
+| `max_nodes` | Each lockfile entry read counts one, including nested v1 entries and Cargo workspace members; each `go.mod` directive; each Python package table; each Pipfile category and entry; each requirements line that is not blank; each YAML node (pnpm, yarn Berry: scalar, mapping or sequence); each yarn v1 line that is not blank or a comment |
+
+**YAML** (pnpm, yarn Berry) is read through `saphyr-parser` events into a tree of text values (Q-E10): `5.4` stays `"5.4"`. Collections nest at most the depth budget (and the ceiling). Anything a lockfile writer never writes is `malformed` at its position, never followed: an anchor, an alias, a tag, a key that is not a scalar, a key twice in one mapping (as `js-yaml`, the writers' parser, refuses it), and in yarn Berry a second document. **yarn v1** is read line by line: a header at column 0 ending in `:`, fields two spaces in; a tab, a field before any entry, an unclosed quote, a version twice or an entry with no version is `malformed`.
 
 Text that is not UTF-8 or does not parse, an entry without a version, a value of the wrong shape (an array where npm expects an object), or a name or version the contract refuses (whitespace, control characters, too long) stops with `malformed` at the byte offset. Facts pushed before the stop are kept, and intake lists the file in `skipped.ndjson`.
 
@@ -102,6 +115,16 @@ Text that is not UTF-8 or does not parse, an entry without a version, a value of
 **Mutation proof.** 66 deliberate bugs, one per rule, budget and parsing corner, each made the test suite fail. The list is `ferrolith-workbench/tools/mutate-deps.mjs`:
 - 19 for B-04: npm (8), the shared JSON reader (3), Cargo (1), and the BOM skip, span quotes, depth scans, the depth ceiling and the node and byte budgets (7);
 - 47 for B-04c: Go (20), Poetry, uv and PEP 751 (11), Pipfile (5), requirements files (11).
+
+### pnpm and yarn (B-04b, 2026-12-14)
+
+- **Files:** 27 real pnpm and yarn v1 lockfiles, all distinct: 18 `pnpm-lock.yaml` (17 in the 26-repository corpus: Ghost, grafana, keycloak, home-assistant, 3 vscode, 7 next-auth, 3 deno tests; plus a Ghost benchmark copy on the development machine) and 9 yarn v1 `yarn.lock` (2 deno tests, hono and lodash audit checkouts, 5 from Bun's package cache). Every pnpm file is lockfile 9.0; 7 hold two YAML documents.
+- **Oracle:** `ferrolith-workbench/tools/deps-oracle-b04b.ts`, written from the pnpm and yarn documentation and run on Bun 1.4.4, whose YAML parser is its own (Zig), not `saphyr`. **Result: the same 20,623 dependencies** (17,764 pnpm, 2,859 yarn v1), file by file; no error on either side.
+- **Third-party check:** `bun pm migrate` (Bun's own pnpm and yarn readers, offline) on the 21 files that are not from Bun's cache, each copied alone with its `package.json`: 13 migrated; 8 failed that way (workspaces, and folders that need more of their repository). Every package Bun lists, this crate lists too. This crate lists 43 more: pnpm's env document (16, which Bun does not read), a workspace member's package Bun could not see (1), and lockfile entries Bun re-resolves away (26, above).
+- **yarn Berry:** one real file, yarn's own `yarn.lock` (`yarnpkg/berry` at `b2bd5beafa57`, 748 KB, lockfile version 10, SHA-256 `9ed5f223…`), kept outside the repository. Of 1,926 entries, 1,867 resolve to `npm:`, 1 to a git URL, 49 to `workspace:` and 9 to `patch:`; every patched package also has its own entry. fx and the oracle give the **same 1,868 dependencies**, read in 24 ms. `bun pm migrate` was not run: it needs the 49 workspaces' own `package.json` files.
+- **Probes:** 8 positive, 3 negative, each read the same by the oracle.
+- **Speed** (one release run, development machine): pnpm 6.3 MB in 215 ms, the largest (grafana, 1.06 MB) in 36 ms; yarn v1 784 KB in 12 ms.
+- **Mutation proof (`ferrolith-workbench/tools/mutants-b04b.mjs`):** 34 of 35 hand mutants caught; the first run left 6 alive and each got a test or, for a check that repeated another, a simpler rule. The one left is equivalent: an alias cannot reach its arm, since anchors are refused first and the parser refuses an alias to no anchor.
 
 ### Go and Python (B-04c)
 
