@@ -1016,7 +1016,9 @@ impl Judge<'_> {
                         Some(if head_open { Unsure::OpenList } else { Unsure::Library })
                     }
                     Strength::Classical if preferred && first.tuple == head_tuple => None,
-                    _ => head_open.then_some(Unsure::OpenList),
+                    Strength::QuantumSafe | Strength::Generic | Strength::Classical => {
+                        head_open.then_some(Unsure::OpenList)
+                    }
                 };
                 (Verdict::Advertised, *first, why)
             } else if let Some(g) = find(Strength::Generic) {

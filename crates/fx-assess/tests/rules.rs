@@ -1165,11 +1165,23 @@ fn tls_pq_off_judges_the_first_openssl_tuple() {
         ]),
         (Compliance::NonCompliant, NOT_PROVEN)
     );
-    // The tuple orders the list before the position does.
+    // The tuple orders the list before the position does: X25519 is first,
+    // not the generic id.
     assert_eq!(
         judge(vec![
-            group_in("x25519", Some(2), 1),
-            group_in("x25519mlkem768", Some(1), 2),
+            group_in("ml-kem", Some(1), 2),
+            group_in("x25519mlkem768", Some(2), 2),
+            group_in("x25519", Some(3), 1),
+        ]),
+        proven(Compliance::Interim)
+    );
+    // An unplaced classical group alone in a closed first tuple: not on,
+    // whatever a later open tuple holds.
+    assert_eq!(
+        judge(vec![
+            group_in("x25519", None, 1),
+            group_in("x25519mlkem768", Some(2), 2),
+            in_tuple(unknown_member(Some(3)), 3),
         ]),
         proven(Compliance::Interim)
     );
